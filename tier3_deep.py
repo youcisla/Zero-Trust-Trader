@@ -34,6 +34,7 @@ from pathlib import Path
 
 import marketdata as md
 import process_lock
+import strategy_spec
 import timemachine_mt5 as tm
 
 HERE = Path(__file__).resolve().parent
@@ -54,6 +55,12 @@ def log_run(src: dict, payload: dict) -> None:
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     verdict = ("STAND_DOWN" if payload["stood_down"]
                else "WINNER:" + ",".join(payload["survivors"]))
+    # Older callers build a payload without content identity; the row then
+    # groups by scan_id alone, exactly as it did before strategy_spec existed.
+    ident = (""
+             if not (payload.get("spec_hash") and payload.get("data_hash"))
+             else f"spec_hash={payload['spec_hash']} data_hash={payload['data_hash']} "
+                  f"seed={payload.get('seed')} gate={payload.get('gate')} ")
     line = (f"{stamp} | universe={src.get('symbols_in', '?')} "
             f"tested={src.get('symbols_tested', '?')} "
             f"strategies={src.get('strategies_tested', '?')} "
@@ -65,6 +72,7 @@ def log_run(src: dict, payload: dict) -> None:
             f"trials={payload['trials_declared']} "
             f"cumulative={payload.get('trials_cumulative', payload['trials_declared'])} "
             f"scan_id={payload['scan_id']} "
+            f"{ident}"
             f"permutations={payload['permutations']} | {verdict}")
     # Sign the row into the hash chain: an edited or deleted line breaks
     # verification, which status.py reports loudly. No key = unsigned, stated
@@ -116,7 +124,7 @@ def dedupe(survivors: list[dict], corr_max: float,
     return kept, dropped
 
 
-def _main() -> int:
+def _parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser()
     ap.add_argument("--tier2", default=str(TIER2))
     ap.add_argument("--scan-id", default=None)
@@ -138,7 +146,12 @@ def _main() -> int:
                     choices=[PERMUTATIONS],
                     help="locked at 1000: other values are rejected, never clamped")
     ap.add_argument("--corr-max", type=float, default=0.7)
-    ap.add_argument("--seed", type=int, default=19)
+    # Locked like --permutations. With a free seed, the same bars and trades
+    # clear the 1000-permutation gate at seed 25 (p=0.042) and fail at the
+    # default 19 (p=0.060); retrying seeds until one passes is uncounted
+    # multiple testing. One pre-specified null, or the gate has no meaning.
+    ap.add_argument("--seed", type=int, default=19, choices=[19],
+                    help="locked at 19: other values are rejected, never clamped")
     ap.add_argument("--t-gate", action="store_true",
                     help="gate on the mean-R t instead of the win-rate z. p0=1/(1+rr) "
                          "needs a fixed target; the live exit policy books none, so the "
@@ -151,7 +164,11 @@ def _main() -> int:
     ap.add_argument("--atr-k", type=float, default=1.5)
     ap.add_argument("--rr", type=float, default=1.5)
     ap.add_argument("--json", action="store_true")
-    a = ap.parse_args()
+    return ap
+
+
+def _main(argv: list[str] | None = None) -> int:
+    a = _parser().parse_args(argv)
 
     src = json.loads(Path(a.tier2).read_text())
     top = src.get("top", [])
@@ -162,6 +179,13 @@ def _main() -> int:
     if a.scan_id is not None and src.get("scan_id") != a.scan_id:
         print("Tier 2 scan identity does not match --scan-id; refusing stale evidence")
         return 1
+    # The ledger prices a run by content, not by the caller's UUID: the same
+    # parameters under a reused scan_id are one trial, a changed seed/ATR/RR/
+    # horizon/gate is another. See strategy_spec.
+    spec = strategy_spec.build_spec(a, src)
+    data_manifest = strategy_spec.build_data_manifest(a, src)
+    spec_digest = strategy_spec.spec_hash(spec)
+    data_digest = strategy_spec.spec_hash(data_manifest)
     # Two numbers that must never be conflated:
     #   scan_tests - hypotheses THIS scan tested; this is what the ledger adds
     #   trials     - cumulative hypotheses ever tested; this sets the gate
@@ -206,6 +230,9 @@ def _main() -> int:
         print(STAND_DOWN)
         payload = {"generated_utc": md.now_utc(), "scan_id": scan_id,
                    **tm.source_provenance(),
+                   "spec": spec, "data_manifest": data_manifest,
+                   "spec_hash": spec_digest, "data_hash": data_digest,
+                   "seed": a.seed, "gate": "t" if a.t_gate else "z",
                    "results": [], "passed_both_gates": [], "survivors": [],
                    "correlation_filtered": [], "corr_max": a.corr_max,
                    "stood_down": True, "trials_declared": scan_tests,
@@ -275,6 +302,9 @@ def _main() -> int:
 
     payload = {"generated_utc": md.now_utc(), "scan_id": scan_id,
                **tm.source_provenance(),
+               "spec": spec, "data_manifest": data_manifest,
+               "spec_hash": spec_digest, "data_hash": data_digest,
+               "seed": a.seed, "gate": "t" if a.t_gate else "z",
                "trials_declared": scan_tests,
                "trials_cumulative": trials,
                "z_crit_corrected": zc, "permutations": a.permutations,

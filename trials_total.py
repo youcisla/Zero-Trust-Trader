@@ -40,6 +40,20 @@ LEGACY_TRIALS = 2205
 TOTAL_RE = re.compile(r"\btotal_tests=(\d+)(?=\s|\||$)")
 TRIALS_RE = re.compile(r"\btrials=(\d+)(?=\s|\||$)")
 SCAN_RE = re.compile(r"\bscan_id=([A-Za-z0-9_-]+)(?=\s|\||$)")
+SPEC_RE = re.compile(r"\bspec_hash=([0-9a-f]{8,64})(?=\s|\||$)")
+DATA_RE = re.compile(r"\bdata_hash=([0-9a-f]{8,64})(?=\s|\||$)")
+
+
+def _identity(line: str) -> str:
+    """The content part of a row's identity: "" when the row carries no hashes.
+
+    Rows written before content identity existed have none and group by
+    scan_id alone. New rows carry spec_hash + data_hash: a reused id with
+    changed parameters is a new trial, a rerun is not.
+    """
+    parts = [m.group(1) for m in (SPEC_RE.search(line), DATA_RE.search(line))
+             if m]
+    return ":".join(parts)
 
 
 def read_lines(path: Path | None = None) -> list[str]:
@@ -55,7 +69,11 @@ def read_lines(path: Path | None = None) -> list[str]:
 def total(path: Path | None = None, lines: list[str] | None = None) -> tuple[int, int]:
     """(legacy, logged) — logged prefers total_tests, falls back to trials."""
     logged = 0
-    scans: dict[str, int] = {}
+    # scan_id -> {identity: count}. One FAILED row without hashes and one
+    # completed row with hashes describe the same scan; counting both would
+    # double the bar forever in an append-only ledger. The per-scan merge is
+    # max(bare, sum(hashed)), never their sum.
+    scans: dict[str, dict[str, int]] = {}
     unresolved: set[str] = set()
     log = path or LOG
     if lines is None:
@@ -70,7 +88,9 @@ def total(path: Path | None = None, lines: list[str] | None = None) -> tuple[int
         if m:
             count = int(m.group(1))
             if scan:
-                scans[scan.group(1)] = max(scans.get(scan.group(1), 0), count)
+                buckets = scans.setdefault(scan.group(1), {})
+                ident = _identity(line)
+                buckets[ident] = max(buckets.get(ident, 0), count)
                 if re.search(r"(?:^|\|\s*)TRIALS_RECONCILED\b", line):
                     # One chain check per total(), not one per reconcile row: it
                     # reads the whole ledger every time it runs. The pure chain
@@ -90,7 +110,10 @@ def total(path: Path | None = None, lines: list[str] | None = None) -> tuple[int
             raise ValueError("ledger contains an unverifiable trial count")
     if unresolved:
         raise ValueError("unresolved scan trial count; append verified TRIALS_RECONCILED record")
-    return LEGACY_TRIALS, logged + sum(scans.values())
+    per_scan = sum(max(sum(v for k, v in buckets.items() if k),
+                       buckets.get("", 0))
+                   for buckets in scans.values())
+    return LEGACY_TRIALS, logged + per_scan
 
 
 def required_trials(scan_tests: int, path: Path | None = None,
