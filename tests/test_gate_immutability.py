@@ -60,7 +60,8 @@ class SpecHashTracksWhatWasTested(unittest.TestCase):
         for field, value in {"atr_k": 2.0, "rr": 2.0, "horizon": 48,
                              "donchian": 30, "ema_fast": 21, "ema_slow": 250,
                              "t_gate": True, "session_close": "16:00",
-                             "bars": 5000}.items():
+                             "bars": 5000, "slippage": 0.0002,
+                             "spread_scale": 2.0}.items():
             with self.subTest(field=field):
                 self.assertNotEqual(
                     base, strategy_spec.spec_hash(_spec(**{field: value})))

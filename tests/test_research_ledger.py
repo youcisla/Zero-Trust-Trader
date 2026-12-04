@@ -7,6 +7,7 @@ pretend a failed run succeeded, and never claim integrity it cannot check.
 
 from __future__ import annotations
 
+import json
 import pathlib
 import sys
 import tempfile
@@ -114,10 +115,14 @@ class OutcomeIsRecordedHonestly(unittest.TestCase):
         self.assertEqual(rl.records(self.log), [])
 
     def test_the_summary_follows_the_log_directory(self):
+        root = rl.HERE / "research_summary.json"
+        before = root.read_bytes() if root.exists() else None
         with rl.trial_run("t", path=self.log):
             pass
-        self.assertTrue((self.dir / "research_summary.json").exists())
-        self.assertFalse((rl.HERE / "research_summary.json").exists())
+        summary = json.loads((self.dir / "research_summary.json").read_text())
+        self.assertEqual(summary["records"], 1)
+        # The tree's own summary must not be touched by a redirected log.
+        self.assertEqual(root.read_bytes() if root.exists() else None, before)
 
 
 class ConcurrentAppendsKeepTheChain(unittest.TestCase):

@@ -149,6 +149,15 @@ def _parser() -> argparse.ArgumentParser:
                     choices=[PERMUTATIONS],
                     help="locked at 1000: other values are rejected, never clamped")
     ap.add_argument("--corr-max", type=float, default=0.7)
+    # Execution cost, made explicit. Defaults reproduce the spread-only result;
+    # negative values are refused because a subsidy is not a cost.
+    ap.add_argument("--spread-scale", type=float, default=1.0)
+    ap.add_argument("--slippage", type=float, default=0.0, metavar="PRICE",
+                    help="price units lost per side; one round trip pays two")
+    ap.add_argument("--commission-r", type=float, default=0.0,
+                    help="refused on the gate path until the null pays it too")
+    ap.add_argument("--swap-r", type=float, default=0.0,
+                    help="refused on the gate path until the null pays it too")
     # Locked like --permutations. With a free seed, the same bars and trades
     # clear the 1000-permutation gate at seed 25 (p=0.042) and fail at the
     # default 19 (p=0.060); retrying seeds until one passes is uncounted
@@ -173,6 +182,10 @@ def _parser() -> argparse.ArgumentParser:
 def _main(argv: list[str] | None = None) -> int:
     a = _parser().parse_args(argv)
 
+    for name in ("spread_scale", "slippage", "commission_r", "swap_r"):
+        if getattr(a, name) < 0:
+            print(f"--{name.replace('_', '-')} must be >= 0; a subsidy is not a cost")
+            return 1
     src = json.loads(Path(a.tier2).read_text())
     top = src.get("top", [])
     scan_id = a.scan_id or uuid.uuid4().hex
@@ -272,7 +285,9 @@ def _main(argv: list[str] | None = None) -> int:
                          # test the side Tier 2 actually proposes, not both
                          row.get("side", "both"),
                          a.bars, a.replays, a.seed, 2, 1500, trials,
-                         a.permutations, a.session_close, a.t_gate)
+                         a.permutations, a.session_close, a.t_gate,
+                         spread_scale=a.spread_scale, slippage_px=a.slippage,
+                         commission_r=a.commission_r, swap_r_per_day=a.swap_r)
         if doc is None:
             # Also returned when the present bar has no setup: no proposal is
             # the correct answer even if history is full of trades.

@@ -19,6 +19,8 @@ from __future__ import annotations
 import hashlib
 import json
 
+import cost_model
+
 SPEC_VERSION = 1
 
 
@@ -48,7 +50,13 @@ def build_spec(a, src: dict) -> dict:
         "gate": "t" if a.t_gate else "z",
         "corr_max": a.corr_max,
         "exit_policy": "trail-stop-v1",
-        "cost_model": "current-spread-v1",
+        "cost_model_version": cost_model.VERSION,
+        "spread_scale": getattr(a, "spread_scale", 1.0),
+        # tier3's argparse dest is `slippage`; a wrong name here would let a
+        # cost change reuse the previous run identity.
+        "slippage_px": getattr(a, "slippage", getattr(a, "slippage_px", 0.0)),
+        "commission_r": getattr(a, "commission_r", 0.0),
+        "swap_r_per_day": getattr(a, "swap_r", 0.0),
         "strategies": src.get("strategies"),
     }
 

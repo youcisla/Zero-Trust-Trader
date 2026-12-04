@@ -231,6 +231,8 @@ scheduled — they answer a question on demand.
 | `edge_decay.py` | per-candidate trajectories from that history: times seen, z/t and win-rate trail, a decay flag — empty history is an honest answer |
 | `leakage_audit.py` | structural truncation test: a feature at bar k must not change when bars after k are removed; centered windows and `shift(-1)` are the positive controls |
 | `validation_crosscheck.py` | direct PSR formula checked on boundary cases, and against skfolio when `requirements-validation.txt` is installed in a separate venv; absence is reported, never a pass |
+| `cost_stress.py` | re-runs the shortlist across 0.5×–3× spread and 0–1-spread slippage; reports corrected gate margin and expectancy under each cell |
+| `stability.py` | re-runs the shortlist across local parameter perturbations (Donchian/ATR/RR/horizon); a single passing cell is a spike, not a plateau |
 | `tools/build_public.py` | sanitise a copy into `_publish/`; refuses if it finds a machine path |
 
 Every research entry point (the tools above, the Time Machine CLI) appends a

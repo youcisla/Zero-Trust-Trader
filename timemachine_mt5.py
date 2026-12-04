@@ -42,6 +42,8 @@ from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 
+import cost_model
+import data_snapshot
 import marketdata as md
 import research_ledger
 from strategies.registry import LIVE
@@ -885,7 +887,9 @@ def analyse(symbol, tf="H1", strategy="donchian", don_n=20, ema_fast=50, ema_slo
             atr_k=1.5, rr=1.5, horizon=None, sides="both", bars_n=5000,
             replays=0, seed=19, window=2, pool_bars=1500, n_tests=1,
             permutations=0, close_utc=None, use_t: bool = False,
-            bars_cache: dict | None = None) -> dict | None:
+            bars_cache: dict | None = None, spread_scale: float = 1.0,
+            slippage_px: float = 0.0, commission_r: float = 0.0,
+            swap_r_per_day: float = 0.0, slippage_in_spreads: float = 0.0) -> dict | None:
     """Full Time Machine for one symbol. Returns None when there is nothing to say.
 
     A caller sweeping several families over the same symbol passes one
@@ -912,9 +916,17 @@ def analyse(symbol, tf="H1", strategy="donchian", don_n=20, ema_fast=50, ema_slo
     tick = md.mt5.symbol_info_tick(symbol)
     # One spread per round trip, in price units. Tier 1 already refuses symbols
     # whose spread exceeds 15% of ATR; the backtest now charges what it admits.
-    spread_px = md.tick_spread(tick, offset)
-    if spread_px is None:
+    tick_spread = md.tick_spread(tick, offset)
+    if tick_spread is None:
         return None
+    cost = cost_model.CostModel(
+        spread_price=tick_spread, spread_scale=spread_scale,
+        slippage_price=slippage_px + slippage_in_spreads * tick_spread,
+        commission_r=commission_r, swap_r_per_day=swap_r_per_day)
+    # v1 refuses commission/swap here: the permutation null would not pay them.
+    cost.gate_ready()
+    # Every scanner, and the null, charges the same round trip.
+    spread_px = cost.effective_spread()
 
     if strategy not in LIVE:
         raise ValueError(f"{strategy!r} is not a registered strategy; "
@@ -982,8 +994,12 @@ def analyse(symbol, tf="H1", strategy="donchian", don_n=20, ema_fast=50, ema_slo
     return {
         "symbol": symbol, "timeframe": tf, "strategy": strategy, "rule": rule,
         **source_provenance(),
-        "cost_model": {"spread_source": "validated live ask-bid", "spread_price": spread_px,
-                       "limitations": "Constant current spread; commission, swap, slippage and gaps are not modelled."},
+        "cost_model": {**cost.as_dict(), "hash": cost.sha256(),
+                       "spread_source": "validated live ask-bid",
+                       "limitations": "Spread and slippage are modelled; commission and swap are refused on the gate path; gaps are whatever the bars contain."},
+        # Which bars this result was computed on, so a replay can be matched to
+        # the exact series without storing it.
+        "data": data_snapshot.bars_fingerprint(bars),
         "timestamp_basis": bars.get("timestamp_basis", "synthetic fixture"),
         "timestamp_limitations": "Conversion uses the observed current broker offset; historical broker DST/offset changes require separately verified per-bar offsets.",
         "broker_offset_seconds": offset, "seed": seed,
@@ -1053,12 +1069,21 @@ def main() -> int:
     ap.add_argument("--t-gate", action="store_true",
                     help="gate on the mean-R t instead of the win-rate z "
                          "(required under trailing exits: p0 has no target to hit)")
+    ap.add_argument("--spread-scale", type=float, default=1.0)
+    ap.add_argument("--slippage", type=float, default=0.0, metavar="PRICE")
+    ap.add_argument("--commission-r", type=float, default=0.0)
+    ap.add_argument("--swap-r", type=float, default=0.0)
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
+    for name in ("spread_scale", "slippage", "commission_r", "swap_r"):
+        if getattr(a, name) < 0:
+            ap.error(f"--{name.replace('_', '-')} must be >= 0")
 
     doc = analyse(a.symbol, a.timeframe, a.strategy, a.donchian, a.ema_fast, a.ema_slow,
                   a.atr_k, a.rr, a.horizon, a.sides, a.bars, a.replays, a.seed,
-                  a.window, a.pool_bars, a.trials, a.permutations, None, a.t_gate)
+                  a.window, a.pool_bars, a.trials, a.permutations, None, a.t_gate,
+                  spread_scale=a.spread_scale, slippage_px=a.slippage,
+                  commission_r=a.commission_r, swap_r_per_day=a.swap_r)
     if doc is None:
         print(f"{a.symbol}: no setups or no data", file=sys.stderr)
         return 1
