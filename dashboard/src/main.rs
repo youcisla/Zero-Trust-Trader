@@ -472,6 +472,10 @@ fn build(root: &Path, series: &mut collector::Collector, last_scan_run: Value) -
     // object each. The database is the record; this is the view the UI can read
     // without a SQLite driver in the dashboard binary.
     let desk_history = read_json(&root.join("desk_history.json"));
+    // Derived counts published by research_ledger.py on each research run:
+    // records, promotions, failures, chain state, policy version. Absent until
+    // a research tool has run on this tree - unknown, never zero.
+    let research = read_json(&root.join("research_summary.json"));
     // Where the running scan is. Written by run_funnel.progress() at each stage
     // boundary; absent when no scan has ever run on this tree.
     let progress = read_json(&root.join("scan_progress.json"));
@@ -562,6 +566,7 @@ fn build(root: &Path, series: &mut collector::Collector, last_scan_run: Value) -
         // how it ended, which is the only signal a human can act on.
         "last_scan_run": last_scan_run,
         "ledger": ledger_doc,
+        "research": research,
         "series": series.snapshot(),
         "health": json!({
             "files": health_files,

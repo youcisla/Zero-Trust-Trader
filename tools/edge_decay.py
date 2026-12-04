@@ -20,6 +20,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 HISTORY = ROOT / "candidate_metrics.jsonl"
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import research_ledger  # noqa: E402
 
 
 def load(path: Path) -> list[dict]:
@@ -93,6 +97,7 @@ def report(rows: list[dict]) -> list[str]:
     return lines
 
 
+@research_ledger.research("edge_decay")
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--history", type=Path, default=HISTORY)

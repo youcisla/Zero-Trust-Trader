@@ -63,17 +63,28 @@ def simulate(risk: float, paths: int = 20000, seed: int = 7,
 
 
 if __name__ == "__main__":
-    assert abs(P_WIN * WIN_R - (1 - P_WIN) * LOSS_R - AVG_R) < 0.01, "R model does not reproduce avg R"
-    print(f"edge: {P_WIN:.3f} win @ +{WIN_R}R / {(1-P_WIN):.3f} loss @ -{LOSS_R}R "
-          f"-> {P_WIN*WIN_R-(1-P_WIN)*LOSS_R:+.3f}R per trade")
-    print(f"need: x{TARGET_MULT:.0f} in {DAYS} days = {(TARGET_MULT**(1/DAYS)-1)*100:+.1f}%/day compounded\n")
-    print(f"{'risk/trade':>10} {'P(20x)':>8} {'P(ruin)':>8} {'median end':>11} {'p05':>7} {'p95':>7}")
-    for f in (0.01, 0.02, 0.05, 0.10, 0.20, 0.35, 0.50):
-        s = simulate(f)
-        print(f"{s['risk']*100:>9.0f}% {s['p_20x']*100:>7.2f}% {s['p_ruin']*100:>7.2f}% "
-              f"{s['median_final']:>10.2f}x {s['p05']:>6.2f}x {s['p95']:>6.2f}x")
-    print("\nzero-edge control (p=0.5, +1R/-1R), same 63 trades:")
-    for f in (0.05, 0.20):
-        s = simulate(f, p_win=0.5, win_r=1.0, loss_r=1.0)
-        print(f"{s['risk']*100:>9.0f}% {s['p_20x']*100:>7.2f}% {s['p_ruin']*100:>7.2f}% "
-              f"{s['median_final']:>10.2f}x")
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+    import research_ledger
+
+    with research_ledger.trial_run(
+            "ruin_20x",
+            spec={"target": TARGET_MULT, "days": DAYS, "trades_per_day": TRADES_PER_DAY,
+                  "p_win": P_WIN, "avg_r": AVG_R, "win_r": WIN_R, "loss_r": LOSS_R}):
+        assert abs(P_WIN * WIN_R - (1 - P_WIN) * LOSS_R - AVG_R) < 0.01, "R model does not reproduce avg R"
+        print(f"edge: {P_WIN:.3f} win @ +{WIN_R}R / {(1-P_WIN):.3f} loss @ -{LOSS_R}R "
+              f"-> {P_WIN*WIN_R-(1-P_WIN)*LOSS_R:+.3f}R per trade")
+        print(f"need: x{TARGET_MULT:.0f} in {DAYS} days = {(TARGET_MULT**(1/DAYS)-1)*100:+.1f}%/day compounded\n")
+        print(f"{'risk/trade':>10} {'P(20x)':>8} {'P(ruin)':>8} {'median end':>11} {'p05':>7} {'p95':>7}")
+        for f in (0.01, 0.02, 0.05, 0.10, 0.20, 0.35, 0.50):
+            s = simulate(f)
+            print(f"{s['risk']*100:>9.0f}% {s['p_20x']*100:>7.2f}% {s['p_ruin']*100:>7.2f}% "
+                  f"{s['median_final']:>10.2f}x {s['p05']:>6.2f}x {s['p95']:>6.2f}x")
+        print("\nzero-edge control (p=0.5, +1R/-1R), same 63 trades:")
+        for f in (0.05, 0.20):
+            s = simulate(f, p_win=0.5, win_r=1.0, loss_r=1.0)
+            print(f"{s['risk']*100:>9.0f}% {s['p_20x']*100:>7.2f}% {s['p_ruin']*100:>7.2f}% "
+                  f"{s['median_final']:>10.2f}x")

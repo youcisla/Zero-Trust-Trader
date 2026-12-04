@@ -43,6 +43,8 @@ from functools import lru_cache
 from pathlib import Path
 
 import marketdata as md
+import research_ledger
+from strategies.registry import LIVE
 
 # The live supervisor owns the exit policy. Import it rather than restating it:
 # a backtest that re-implements trailing/break-even measures a strategy nobody
@@ -858,15 +860,6 @@ def _current_setup(strategy, bars, don_n, ema_fast, ema_slow):
         if c[i] < lower[i] and ef[i] < es[i]:
             return "short"
         return None
-    if strategy == "pullback":
-        ef, es = md.ema(c, ema_fast), md.ema(c, ema_slow)
-        if math.isnan(ef[i]) or math.isnan(es[i]):
-            return None
-        if ef[i] > es[i] and bars["l"][i] <= ef[i] and c[i] > ef[i]:
-            return "long"
-        if ef[i] < es[i] and bars["h"][i] >= ef[i] and c[i] < ef[i]:
-            return "short"
-        return None
     if strategy == "rsi":
         r = md.rsi(c, 14)
         if math.isnan(r[i]) or math.isnan(r[i - 1]):
@@ -885,21 +878,12 @@ def _current_setup(strategy, bars, don_n, ema_fast, ema_slow):
         if c[i] > up[i] and c[i - 1] <= up[i - 1]:
             return "short"
         return None
-    if strategy == "macd":
-        line, sig = md.macd(c, 12, 26, 9)
-        if any(math.isnan(v) for v in (line[i], sig[i], line[i - 1], sig[i - 1])):
-            return None
-        if line[i - 1] <= sig[i - 1] and line[i] > sig[i]:
-            return "long"
-        if line[i - 1] >= sig[i - 1] and line[i] < sig[i]:
-            return "short"
-        return None
     raise ValueError(strategy)
 
 
 def analyse(symbol, tf="H1", strategy="donchian", don_n=20, ema_fast=50, ema_slow=200,
             atr_k=1.5, rr=1.5, horizon=None, sides="both", bars_n=5000,
-            replays=10000, seed=19, window=2, pool_bars=1500, n_tests=1,
+            replays=0, seed=19, window=2, pool_bars=1500, n_tests=1,
             permutations=0, close_utc=None, use_t: bool = False,
             bars_cache: dict | None = None) -> dict | None:
     """Full Time Machine for one symbol. Returns None when there is nothing to say.
@@ -932,17 +916,15 @@ def analyse(symbol, tf="H1", strategy="donchian", don_n=20, ema_fast=50, ema_slo
     if spread_px is None:
         return None
 
+    if strategy not in LIVE:
+        raise ValueError(f"{strategy!r} is not a registered strategy; "
+                         f"the funnel tests {list(LIVE)} (strategies/registry.py)")
     if strategy == "donchian":
         trades = scan_donchian(bars, don_n, atr_k, rr, horizon, sides,
                                ema_fast, ema_slow, spread_px, True, close_utc)
         rule = (f"Donchian-{don_n} breakout gated by EMA{ema_fast}/EMA{ema_slow}, "
                 f"stop {atr_k}xATR14, trail+break-even exits, spread {spread_px:g}, "
                 f"{horizon} bars")
-    elif strategy == "pullback":
-        trades = scan_pullback(bars, ema_fast, ema_slow, atr_k, rr, horizon, sides,
-                               spread_px, True, close_utc)
-        rule = (f"EMA{ema_fast}/{ema_slow} pullback, stop {atr_k}xATR14, "
-                f"trail+break-even exits, spread {spread_px:g}, {horizon} bars")
     elif strategy == "rsi":
         trades = scan_rsi(bars, 14, 35.0, 65.0, atr_k, rr, horizon, sides,
                           spread_px, True, close_utc)
@@ -953,11 +935,6 @@ def analyse(symbol, tf="H1", strategy="donchian", don_n=20, ema_fast=50, ema_slo
         trades = scan_bollinger(bars, 20, 2.0, atr_k, rr, horizon, sides,
                                 spread_px, True, close_utc)
         rule = (f"Bollinger-20 2.0sd fade, stop {atr_k}xATR14, "
-                f"trail+break-even exits, spread {spread_px:g}, {horizon} bars")
-    elif strategy == "macd":
-        trades = scan_macd(bars, 12, 26, 9, atr_k, rr, horizon, sides,
-                           spread_px, True, close_utc)
-        rule = (f"MACD 12/26/9 line cross, stop {atr_k}xATR14, "
                 f"trail+break-even exits, spread {spread_px:g}, {horizon} bars")
     else:
         raise ValueError(strategy)
@@ -987,9 +964,16 @@ def analyse(symbol, tf="H1", strategy="donchian", don_n=20, ema_fast=50, ema_slo
     stop = ref - risk_p if side == "long" else ref + risk_p
     target = ref + rr * risk_p if side == "long" else ref - rr * risk_p
 
-    pool = build_pool(bars, tf, pool_bars)
-    start_slot = slot_of(bars["t"][last], tf) % CYCLE[tf]
-    mc = simulate(pool, ref, stop, target, start_slot, horizon, rr, replays, seed, window, side, tf)
+    # The fixed-barrier Monte Carlo is not a gate and every scheduled candidate
+    # paid 10,000 paths for it. It now runs only when a research caller asks
+    # (replays > 0), so a scan costs nothing it cannot use.
+    if replays > 0:
+        pool = build_pool(bars, tf, pool_bars)
+        start_slot = slot_of(bars["t"][last], tf) % CYCLE[tf]
+        mc = simulate(pool, ref, stop, target, start_slot, horizon, rr,
+                      replays, seed, window, side, tf)
+    else:
+        mc = None
 
     perm = (permutation_test(bars, trades, atr_k, rr, horizon, permutations, seed,
                              spread_px, close_utc, live_exits=True, use_t=use_t)
@@ -1041,12 +1025,12 @@ def verdict_line(stat: float, zc: float, name: str = "z") -> str:
     return f"FAIL: {name}={stat:+.2f} does not clear 1.96 — indistinguishable from noise."
 
 
+@research_ledger.research("timemachine_cli")
 def main() -> int:
     ap = argparse.ArgumentParser(description="Time Machine (MT5), any symbol/timeframe.")
     ap.add_argument("--symbol", default="XAUUSD")
     ap.add_argument("--timeframe", default="H1", choices=list(CYCLE))
-    ap.add_argument("--strategy", default="donchian",
-                    choices=["donchian", "pullback", "rsi", "bollinger", "macd"])
+    ap.add_argument("--strategy", default="donchian", choices=list(LIVE))
     ap.add_argument("--donchian", type=int, default=20)
     # These match the funnel's rule (EMA50/EMA200). They used to be 20/50, so a
     # manual run graded a different strategy than the pipeline and said nothing.
@@ -1057,7 +1041,9 @@ def main() -> int:
     ap.add_argument("--horizon", type=int, default=None)
     ap.add_argument("--sides", default="both", choices=["both", "long", "short"])
     ap.add_argument("--bars", type=int, default=5000)
-    ap.add_argument("--replays", type=int, default=10000)
+    ap.add_argument("--replays", type=int, default=0,
+                    help="fixed-barrier Monte Carlo paths; 0 (default) skips it - "
+                         "it is a scenario, not a gate")
     ap.add_argument("--seed", type=int, default=19)
     ap.add_argument("--window", type=int, default=2)
     ap.add_argument("--pool-bars", type=int, default=1500)
@@ -1088,10 +1074,11 @@ def main() -> int:
     print(f"  win rate {h['win_rate']:.1%} vs break-even {s['break_even']:.1%}  ->  z = {s['z']:+.2f}")
     print(f"  avg R {h['avg_R']:+.3f} (t={s['t_stat_R']:+.2f})   avg drawdown {h['avg_mae_R']:.3f}R   "
           f"max drawdown {h['max_drawdown_R']:+.3f}R")
-    print(f"\nMONTE CARLO — SEPARATE FIXED-BARRIER SCENARIO ({m['replays']:,} replays, seed {m['seed']})")
-    print(f"  {m['limitations']}")
-    print(f"  target {m['p_target']:.1%}  stop {m['p_stop']:.1%}  neither {m['p_neither']:.1%}  "
-          f"avg R {m['avg_R']:+.3f}")
+    if m is not None:
+        print(f"\nMONTE CARLO — SEPARATE FIXED-BARRIER SCENARIO ({m['replays']:,} replays, seed {m['seed']})")
+        print(f"  {m['limitations']}")
+        print(f"  target {m['p_target']:.1%}  stop {m['p_stop']:.1%}  neither {m['p_neither']:.1%}  "
+              f"avg R {m['avg_R']:+.3f}")
     print(f"\nCURRENT: {c['side']} near {c['proposed_entry']} stop {c['proposed_stop']} target {c['proposed_target']}")
     gate = s.get("gate") or "z"
     print(f"\n{verdict_line(s['t_stat_R'] if gate == 't' else s['z'], s['z_crit_bonferroni'], gate)}")

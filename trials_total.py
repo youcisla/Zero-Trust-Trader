@@ -351,3 +351,11 @@ if __name__ == "__main__":
     print(f"# legacy={legacy} logged={logged}", flush=True)
     state, detail = verify()
     print(f"# chain={state} {detail}", flush=True)
+    # Imported here, not at module load: research_ledger imports this module.
+    try:
+        import research_ledger
+        info = research_ledger.summary()
+        print(f"# research={info['records']} promoted={info['promoted']} "
+              f"failed={info['failed']} policy=v{info['policy_version']}", flush=True)
+    except (OSError, ValueError) as exc:
+        print(f"# research=unavailable ({exc})", flush=True)

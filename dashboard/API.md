@@ -141,6 +141,14 @@ adds five keys. A missing artifact is `null` or `present:false` — never `0`.
     "total_bytes": 90112,
     "malformed": 0
   },
+  "research": {                      // research_summary.json, written by research_ledger.py
+    "records": 12,                   // research runs recorded, not funnel scans
+    "promoted": 0,                   // runs whose output fed a promotion decision
+    "failed": 1,
+    "chain": "ok",                   // "unsigned" | "broken" | "empty"
+    "detail": "12 signed rows, chain intact",
+    "policy_version": 1              // docs/STRATEGY-PROMOTION.md
+  },
   "series": {                        // in memory only; nothing is written to disk
     "since_ts": 1762776360,          // null on a cold start
     "equity":  {"2h": [[1762776360, 199.92]], "48h": [], "14d": []},

@@ -14,6 +14,7 @@ import tempfile
 import time
 import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -99,7 +100,11 @@ class TestMarketWatch(unittest.TestCase):
                 encoding="utf-8",
             )
             vd.UNIVERSE = universe
-            with contextlib.redirect_stdout(io.StringIO()):
+            # main() is research-decorated; keep the test's row out of the tree.
+            with unittest.mock.patch.object(
+                    vd.research_ledger, "LOG",
+                    Path(tmp) / "research_history.log"), \
+                    contextlib.redirect_stdout(io.StringIO()):
                 vd.main([])
         self.assertEqual(self.state["visible"], {"EURUSD"})
 

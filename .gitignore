@@ -4,6 +4,10 @@
 # The trials ledger's signed head: runtime state beside funnel_history.log.
 ledger_head.json
 ledger_head.json.tmp
+# Derived research-run view beside research_history.log (*.log is ignored above).
+research_summary.json
+research_summary.json.tmp
+research_history.lock
 funnel.lock
 position_manager.lock
 stops.json.lock

@@ -40,12 +40,12 @@ import pandas as pd
 
 import marketdata as md
 import process_lock
+from strategies.registry import LIVE as STRATEGIES
 from timemachine_mt5 import (source_provenance, donchian_trigger,
                              rsi_trigger, bollinger_trigger)
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "tier2_candidates.json"
-STRATEGIES = ("donchian", "rsi", "bollinger")
 
 
 def newest_universe() -> Path:

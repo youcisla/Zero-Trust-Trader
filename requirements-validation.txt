@@ -1,0 +1,10 @@
+# Validation-only oracles. NEVER install into the production tree and never
+# import from the scan path: pip install into a separate venv per
+# docs/audit-2026-12-04.md N14/N15.
+#
+# skfolio is the independent CPCV / PSR / expected-max-Sharpe oracle; its
+# licence is BSD-3-Clause. empyrical-reloaded (Apache-2.0) is the second
+# performance-metric implementation. A disagreement with tools/validation_
+# crosscheck.py blocks adoption of the routine under test, not the fixture.
+skfolio==1.15.10
+empyrical-reloaded==0.5.13

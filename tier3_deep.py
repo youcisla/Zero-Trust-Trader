@@ -141,7 +141,10 @@ def _parser() -> argparse.ArgumentParser:
     ap.add_argument("--trials", type=int, default=None)
     ap.add_argument("--bars", type=int, default=15000,
                     help="closed bars of the selected timeframe for the deep test")
-    ap.add_argument("--replays", type=int, default=10000)
+    # Not a gate: the scan no longer pays 10,000 fixed-barrier paths per
+    # candidate. A research caller asks explicitly (tools/ batch runs), and
+    # that run is recorded in research_history.log.
+    ap.add_argument("--replays", type=int, default=0)
     ap.add_argument("--permutations", type=int, default=PERMUTATIONS,
                     choices=[PERMUTATIONS],
                     help="locked at 1000: other values are rejected, never clamped")

@@ -2433,6 +2433,9 @@ function Trials({d, data}) {
         <div style=${{display: "flex", gap: "24px", alignItems: "baseline", flexWrap: "wrap"}}>
           <div className="kpi"><span className="k">corrected bar</span><span className="v">${d.bar == null ? "—" : num2(d.bar)}</span></div>
           <div className="kpi"><span className="k">cumulative</span><span className="v">${num0(d.cumulative)}</span></div>
+          <div className="kpi"><span className="k">research runs</span>
+            <span className="v">${data.research && data.research.records != null ? num0(data.research.records) : "—"}</span>
+            <span className="h">${data.research && data.research.policy_version != null ? "policy v" + data.research.policy_version : "not recorded"}</span></div>
           <div className="kpi"><span className="k">best today</span><span className="v">${best ? num2(best.t) : "—"}</span>
             <span className="h">${best ? best.k : "nothing deep-tested"}</span></div>
           <div className="kpi"><span className="k">margin</span>

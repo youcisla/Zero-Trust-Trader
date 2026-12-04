@@ -30,6 +30,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import marketdata as md  # noqa: E402
+import research_ledger  # noqa: E402
 import timemachine_mt5 as tm  # noqa: E402
 import trials_total  # noqa: E402
 
@@ -99,6 +100,7 @@ def load_symbols(root: Path, limit: int | None, explicit: list[str] | None) -> l
     return out[:limit] if limit else out
 
 
+@research_ledger.research("batch_backtest")
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="pre-screen the universe (read-only)")
     ap.add_argument("--symbols", default="", help="comma-separated, instead of the universe")

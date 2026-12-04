@@ -229,7 +229,15 @@ scheduled — they answer a question on demand.
 | `desk_scorecard.py` | what the desk decided, how often a note survived the guard, and the escalation rate — `--since` splits it at the moment of a change; reads `desk_history.sqlite` read-only |
 | `record_candidate_metrics.py` | append one scan's per-candidate metrics from `tier3_results.json` to `candidate_metrics.jsonl`; idempotent by `scan_id` |
 | `edge_decay.py` | per-candidate trajectories from that history: times seen, z/t and win-rate trail, a decay flag — empty history is an honest answer |
+| `leakage_audit.py` | structural truncation test: a feature at bar k must not change when bars after k are removed; centered windows and `shift(-1)` are the positive controls |
+| `validation_crosscheck.py` | direct PSR formula checked on boundary cases, and against skfolio when `requirements-validation.txt` is installed in a separate venv; absence is reported, never a pass |
 | `tools/build_public.py` | sanitise a copy into `_publish/`; refuses if it finds a machine path |
+
+Every research entry point (the tools above, the Time Machine CLI) appends a
+signed row to `research_history.log` through `research_ledger.py`, and
+`research_summary.json` carries the counts the dashboard shows beside the funnel
+trials. Neither is on the scan path; `docs/STRATEGY-PROMOTION.md` owns how
+research runs enter a promotion decision.
 
 `batch_backtest.py`, `broker_math.py`, `vol_dispersion.py` and `exit_policy_ab.py`
 need the **MT5 terminal on Windows** — they read live bars, so they fail with

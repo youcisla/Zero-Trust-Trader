@@ -187,6 +187,17 @@ def trials_block() -> None:
         print(f"  total {total}  (legacy {legacy} + logged {logged})")
         print(f"  z bar at this count: {tm.bonferroni_z(total):.2f}")
         print(f"  -> botlab --trials {total}")
+        # Research runs are selection information the funnel never saw. They are
+        # reported beside the funnel count, never silently folded into the bar
+        # (docs/STRATEGY-PROMOTION.md owns how they enter a promotion decision).
+        try:
+            import research_ledger
+            info = research_ledger.summary()
+            print(f"  research runs {info['records']}  promoted {info['promoted']}  "
+                  f"failed {info['failed']}  policy v{info['policy_version']}")
+            print(f"  research chain: {info['chain']} — {info['detail']}")
+        except Exception as exc:
+            print(f"  research ledger unavailable: {exc}")
         # Tamper-evidence: a chain break means the bar may have been lowered.
         # Read-only diagnostic: never seed the anchor from here, the scan does.
         state, detail = trials_total.verify(bootstrap=False)

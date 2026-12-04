@@ -5,6 +5,7 @@ import json
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -96,7 +97,12 @@ class TheReport(unittest.TestCase):
         out = io.StringIO()
         with tempfile.TemporaryDirectory() as tmp:
             missing = Path(tmp) / "candidate_metrics.jsonl"
-            with contextlib.redirect_stdout(out):
+            # main() is decorated by the research ledger; keep the test's write
+            # out of the real research_history.log.
+            with unittest.mock.patch.object(
+                    edge_decay.research_ledger, "LOG",
+                    Path(tmp) / "research_history.log"), \
+                    contextlib.redirect_stdout(out):
                 code = edge_decay.main(["--history", str(missing)])
         self.assertEqual(code, 0)
         self.assertIn("no history yet", out.getvalue())

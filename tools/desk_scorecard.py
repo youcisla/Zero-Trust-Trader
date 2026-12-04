@@ -23,6 +23,12 @@ import sqlite3
 import sys
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import research_ledger  # noqa: E402
+
 
 def _rows(con: sqlite3.Connection, sql: str) -> list[tuple]:
     return con.execute(sql).fetchall()
@@ -124,6 +130,7 @@ def render(doc: dict) -> str:
     return "\n".join(lines)
 
 
+@research_ledger.research("desk_scorecard")
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)

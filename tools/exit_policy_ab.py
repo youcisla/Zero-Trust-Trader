@@ -27,6 +27,7 @@ sys.path.insert(0, str(ROOT))
 
 import MetaTrader5 as mt5  # noqa: E402
 import marketdata as md  # noqa: E402
+import research_ledger  # noqa: E402
 import timemachine_mt5 as tm  # noqa: E402
 
 RR = 1.5
@@ -58,6 +59,7 @@ def summarise(trades, rr):
     }
 
 
+@research_ledger.research("exit_policy_ab")
 def main(symbols):
     md.connect()
     print(f"{'symbol':<9}{'policy':<12}{'n':>5}{'win':>7}{'avgR':>8}"

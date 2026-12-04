@@ -23,12 +23,14 @@ from pathlib import Path
 import MetaTrader5 as mt5
 
 import marketdata as md
+import research_ledger
 
 ROOT = Path(os.environ.get("ZTT_ROOT", ".")).resolve()  # run from the repo root
 UNIVERSE = ROOT / "liquid_universe.json"
 ACCOUNT = 200.0
 
 
+@research_ledger.research("vol_dispersion")
 def main(argv: list[str]) -> int:
     account = ACCOUNT
     if "--account" in argv:
