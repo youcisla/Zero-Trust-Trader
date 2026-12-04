@@ -111,3 +111,30 @@ An identifier was present in an earlier tracked workflow; its removal from the
 working tree does not prove published history is clean. Investigate publication
 history privately before any separately authorized cleanup. No history rewrite
 or remote repository setting was performed here.
+
+## Account-level risk budget
+
+`python risk_budget.py` reports the open book from broker facts: stop risk per
+position, heat by instrument class, gap stress (3x open risk by default), and
+margin level/free margin. It is read-only and has no order authority.
+
+`python risk_budget.py --check` is part of the human approval checklist. Exit
+codes: `0` within budget, `1` breach or unknown risk, `2` the book itself could
+not be read. A position with no stop, or an account fact the terminal did not
+publish, is a breach — never "within budget". Record the check's output (or its
+JSON hash) beside the `APPROVED` decision. The bridge must enforce the same
+limits independently before any real-money use; this tool informs a human, it
+does not gate execution.
+
+## Off-box ledger anchoring
+
+`ledger_head.json` sits beside the ledger it protects, so a same-machine
+rollback can defeat both. Run `python tools/anchor_ledger.py emit --out
+<file> --publish <dir-in-another-failure-domain>` after scans and keep the
+published statement where this machine cannot rewrite it.
+
+`python tools/anchor_ledger.py verify --anchor <file>` recomputes the ledger
+and compares count and chain tail. Exit `0` ok, `1` rollback/truncation/edit,
+`2` unreadable. An unsigned statement (no `ZTT_LEDGER_KEY`) is reported as
+unsigned, never as agreement. Restore drills must verify against the off-box
+statement, not only the on-machine anchor.
