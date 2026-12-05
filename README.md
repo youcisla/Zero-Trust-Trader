@@ -234,6 +234,7 @@ scheduled — they answer a question on demand.
 | `cost_stress.py` | re-runs the shortlist across 0.5×–3× spread and 0–1-spread slippage; reports corrected gate margin and expectancy under each cell |
 | `stability.py` | re-runs the shortlist across local parameter perturbations (Donchian/ATR/RR/horizon); a single passing cell is a spike, not a plateau |
 | `anchor_ledger.py` | emit and verify a signed statement about `funnel_history.log` that can live in another failure domain; catches a same-machine rollback the local anchor cannot |
+| `deadman.py` | external liveness check: engine state, dashboard heartbeat and newest scan, with per-source limits; scans are only expected 05:00–17:00 UTC on weekdays; `--check` exits 1 when anything is stale or missing |
 | `tools/build_public.py` | sanitise a copy into `_publish/`; refuses if it finds a machine path |
 
 Every research entry point (the tools above, the Time Machine CLI) appends a

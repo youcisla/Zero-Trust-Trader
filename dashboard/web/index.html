@@ -1772,8 +1772,14 @@ function History({h}) {
  * the actions are navigation, a research scan, and copies of what is on screen.
  */
 let PALETTE_OPEN = (_mode) => {};
+/** The one write needs the per-process token served by /api/meta: a
+ * cross-origin page cannot read it, and a form cannot set the header. */
+async function scanWrite() {
+  const meta = await (await fetch("/api/meta")).json();
+  return fetch("/api/scan", {method: "POST", headers: {"x-ztt-token": meta.scan_token || ""}});
+}
 const COMMANDS = [
-  ["Run research scan", "POST /api/scan", () => fetch("/api/scan", {method: "POST"})],
+  ["Run research scan", "POST /api/scan", () => scanWrite()],
   ["Copy recent logs", "", () => navigator.clipboard.writeText(document.body.innerText.slice(0, 8000))],
   ["Open latest report", "sandboxed page", () => { location.href = "/api/report/latest"; }],
   ["Open architecture map", "sandboxed page", () => { location.href = "/architecture"; }],
@@ -2957,7 +2963,7 @@ function App() {
   const runScan = useCallback(async () => {
     setRunning(true);
     try {
-      const r = await fetch("/api/scan", {method: "POST"});
+      const r = await scanWrite();
       const body = await r.json().catch(() => ({}));
       // The refusal carries a code now, so the message says which refusal it was.
       if (!r.ok) {

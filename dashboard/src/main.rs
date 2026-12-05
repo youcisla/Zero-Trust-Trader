@@ -73,6 +73,49 @@ struct AppState {
     /// Connected sockets. Snapshots are 130-300 KB cloned per client per beat;
     /// an unbounded count is unbounded local memory.
     clients: Arc<std::sync::atomic::AtomicUsize>,
+    /// Per-process CSRF token for the one write. Served by /api/meta to
+    /// same-origin clients only; a cross-origin page cannot read it, and a
+    /// browser form cannot set the header the handler requires.
+    scan_token: String,
+}
+
+/// Unguessable within this process's lifetime: RandomState is seeded from the
+/// OS, so the value is not derivable from the port, pid or start time alone.
+fn new_scan_token() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    let mut h = RandomState::new().build_hasher();
+    h.write_u64(u64::from(std::process::id()));
+    format!("{:016x}", h.finish())
+}
+
+/// The one write requires both a token a cross-origin page cannot read and a
+/// fetch whose site metadata says same-origin (or a non-browser client).
+fn scan_write_allowed(headers: &HeaderMap, token: &str) -> Result<(), &'static str> {
+    if let Some(site) = headers.get("sec-fetch-site") {
+        let site = site.to_str().unwrap_or("");
+        if site != "same-origin" && site != "none" {
+            return Err("cross-site scan write refused");
+        }
+    }
+    let supplied = headers
+        .get("x-ztt-token")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("");
+    if supplied.is_empty() {
+        return Err("missing x-ztt-token");
+    }
+    let same = supplied.len() == token.len()
+        && supplied
+            .bytes()
+            .zip(token.bytes())
+            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+            == 0;
+    if same {
+        Ok(())
+    } else {
+        Err("bad x-ztt-token")
+    }
 }
 
 /// Append one line to the monitor's own journal. Not the engine's ledger: a
@@ -931,7 +974,14 @@ fn scan_outcome(exit: Option<i32>, ledger_before: u64, ledger_after: u64) -> &'s
 /// `position_manager.py` behind a human APPROVED and the bridge consent gate.
 /// There is deliberately no argument: the button runs exactly what the scheduler
 /// runs, so the UI cannot become a second, differently-configured runner.
-async fn trigger_scan(State(st): State<AppState>) -> Response {
+async fn trigger_scan(State(st): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(reason) = scan_write_allowed(&headers, &st.scan_token) {
+        journal(
+            &st.root,
+            json!({"ts": now_utc(), "event": "post", "outcome": 403, "reason": reason}),
+        );
+        return (StatusCode::FORBIDDEN, reason).into_response();
+    }
     // `python` on PATH is not necessarily this project's interpreter (on this
     // machine it is a tool venv without MetaTrader5). The Windows launcher `py -3`
     // is the portable way to reach the installed 3.x that has the terminal module;
@@ -1245,6 +1295,7 @@ async fn main() {
         scan_running: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         last_run: Arc::new(std::sync::Mutex::new(None)),
         clients: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        scan_token: new_scan_token(),
     };
     tokio::spawn(watch(state.clone()));
 
@@ -1279,6 +1330,9 @@ async fn meta(State(st): State<AppState>) -> Response {
         "product": "Zero-Trust Console",
         "mode": "monitor",
         "writes": ["POST /api/scan"],
+        // Same-origin only (this route is behind local Host/Origin). A page
+        // from another origin cannot read it, so it cannot write the scan.
+        "scan_token": st.scan_token,
         "port": st.port,
         "root_label": "the tree the monitor was launched in",
         "capabilities": {
@@ -1566,6 +1620,27 @@ mod tests {
         .unwrap()
     }
 
+    async fn http_post(port: u16, path: &str, headers: String) -> String {
+        let path = path.to_string();
+        tokio::task::spawn_blocking(move || {
+            use std::io::Write;
+            let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            write!(
+                stream,
+                "POST {path} HTTP/1.1\r\n{headers}Content-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).unwrap();
+            response
+        })
+        .await
+        .unwrap()
+    }
+
     /// Start the real router on an ephemeral port against `root`.
     async fn serve(root: &Path) -> (u16, AppState) {
         let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
@@ -1586,6 +1661,7 @@ mod tests {
             scan_running: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             last_run: Arc::new(std::sync::Mutex::new(None)),
             clients: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            scan_token: new_scan_token(),
         };
         let state = st.clone();
         tokio::spawn(async move {
@@ -1596,6 +1672,14 @@ mod tests {
 
     fn headers(port: u16) -> String {
         format!("Host: localhost:{port}\r\nOrigin: http://localhost:{port}\r\n")
+    }
+
+    /// What the UI sends: the process token from /api/meta, same-origin fetch.
+    fn post_headers(st: &AppState) -> HeaderMap {
+        let mut h = HeaderMap::new();
+        h.insert("x-ztt-token", st.scan_token.parse().unwrap());
+        h.insert("sec-fetch-site", "same-origin".parse().unwrap());
+        h
     }
 
     #[tokio::test]
@@ -1671,6 +1755,59 @@ mod tests {
             body.contains("POST /api/scan"),
             "the only write is named: {body}"
         );
+        assert!(
+            body.contains("\"scan_token\""),
+            "the guard token is served: {body}"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_scan_write_needs_the_token_and_a_same_origin_fetch() {
+        let root = fixture_dir("scan-auth");
+        let (_port, st) = serve(&root).await;
+
+        let missing = trigger_scan(axum::extract::State(st.clone()), HeaderMap::new()).await;
+        assert_eq!(missing.status(), StatusCode::FORBIDDEN);
+
+        let mut cross = HeaderMap::new();
+        cross.insert("x-ztt-token", st.scan_token.parse().unwrap());
+        cross.insert("sec-fetch-site", "cross-site".parse().unwrap());
+        let cross = trigger_scan(axum::extract::State(st.clone()), cross).await;
+        assert_eq!(cross.status(), StatusCode::FORBIDDEN);
+
+        let mut wrong = HeaderMap::new();
+        wrong.insert(
+            "x-ztt-token",
+            "0".repeat(st.scan_token.len()).parse().unwrap(),
+        );
+        wrong.insert("sec-fetch-site", "same-origin".parse().unwrap());
+        let wrong = trigger_scan(axum::extract::State(st.clone()), wrong).await;
+        assert_eq!(wrong.status(), StatusCode::FORBIDDEN);
+
+        // Every refusal leaves a journal row: the monitor's own audit trail.
+        let journal = std::fs::read_to_string(root.join("dashboard_scan.jsonl")).unwrap();
+        assert_eq!(journal.matches("\"outcome\":403").count(), 3, "{journal}");
+    }
+
+    #[tokio::test]
+    async fn the_scan_write_is_guarded_through_the_real_router() {
+        let root = fixture_dir("scan-router");
+        let (port, _st) = serve(&root).await;
+        // A cross-site browser POST carries a foreign Origin; the middleware
+        // refuses it before the handler, so no journal row exists for it.
+        let cross = http_post(
+            port,
+            "/api/scan",
+            format!("Host: localhost:{port}\r\nOrigin: http://evil.example\r\n"),
+        )
+        .await;
+        assert!(cross.starts_with("HTTP/1.1 403"), "{cross}");
+        assert!(!root.join("dashboard_scan.jsonl").exists());
+        // Same origin without the token reaches the handler and is journalled.
+        let no_token = http_post(port, "/api/scan", headers(port)).await;
+        assert!(no_token.starts_with("HTTP/1.1 403"), "{no_token}");
+        let journal = std::fs::read_to_string(root.join("dashboard_scan.jsonl")).unwrap();
+        assert!(journal.contains("\"outcome\":403"), "{journal}");
     }
 
     #[tokio::test]
@@ -1706,7 +1843,7 @@ mod tests {
         let first = http_request(port, "/", headers(port)).await; // warm the router
         assert!(first.starts_with("HTTP/1.1 200"));
 
-        let res = trigger_scan(axum::extract::State(st.clone())).await;
+        let res = trigger_scan(axum::extract::State(st.clone()), post_headers(&st)).await;
         let status = res.status();
         let body = axum::body::to_bytes(res.into_body(), 4096)
             .await
@@ -1727,7 +1864,7 @@ mod tests {
             String::from_utf8_lossy(&body)
         );
 
-        let second = trigger_scan(axum::extract::State(st.clone())).await;
+        let second = trigger_scan(axum::extract::State(st.clone()), post_headers(&st)).await;
         let status = second.status();
         let body = axum::body::to_bytes(second.into_body(), 4096)
             .await
@@ -1769,11 +1906,7 @@ mod tests {
         // two requests arriving together both passed the check and both spawned
         // an interpreter. The claim is atomic now; the loser is refused.
         let root = fixture_dir("scan-race");
-        std::fs::write(
-            root.join("run_funnel.py"),
-            "import time\ntime.sleep(1.0)\n",
-        )
-        .unwrap();
+        std::fs::write(root.join("run_funnel.py"), "import time\ntime.sleep(1.0)\n").unwrap();
         let Some(interp) = ["python3", "python", "py"].into_iter().find(|p| {
             std::process::Command::new(p)
                 .args(["-c", "print('ok')"])
@@ -1789,8 +1922,8 @@ mod tests {
 
         let (_port, st) = serve(&root).await;
         let (first, second) = tokio::join!(
-            trigger_scan(axum::extract::State(st.clone())),
-            trigger_scan(axum::extract::State(st.clone()))
+            trigger_scan(axum::extract::State(st.clone()), post_headers(&st)),
+            trigger_scan(axum::extract::State(st.clone()), post_headers(&st))
         );
         let statuses = [first.status(), second.status()];
         let accepted = statuses
@@ -1906,6 +2039,7 @@ mod tests {
             scan_running: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             last_run: Arc::new(std::sync::Mutex::new(None)),
             clients: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            scan_token: new_scan_token(),
         };
         let server = tokio::spawn(async move {
             axum::serve(listener, router(st)).await.unwrap();
