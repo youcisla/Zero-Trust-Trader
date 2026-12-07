@@ -75,6 +75,23 @@ class TestATR(unittest.TestCase):
     def test_short_series_all_nan(self):
         self.assertTrue(np.all(np.isnan(md.atr([1.0] * 5, [1.0] * 5, [1.0] * 5, 14))))
 
+    def test_the_definition_is_the_simple_mean_not_wilders(self):
+        """Pinned, because it is a choice: TA-Lib, `ta` and MT5 use Wilder.
+
+        TRs here are 2.5, 1.5, 4.5, so ATR(2) is 2.0 then 3.0. Wilder's
+        recurrence would give 3.25 on the third bar - the measured difference
+        the docstring records.
+        """
+        h = np.array([10.0, 12.0, 11.0, 15.0])
+        l = np.array([9.0, 11.0, 10.0, 14.0])
+        c = np.array([9.5, 11.5, 10.5, 14.5])
+        a = md.atr(h, l, c, 2)
+        self.assertAlmostEqual(a[2], 2.0)
+        self.assertAlmostEqual(a[3], 3.0)
+        wilder = (a[2] * 1 + 4.5) / 2
+        self.assertAlmostEqual(wilder, 3.25)
+        self.assertNotAlmostEqual(a[3], wilder)
+
 
 class TestDonchian(unittest.TestCase):
     def test_channel_excludes_the_current_bar(self):

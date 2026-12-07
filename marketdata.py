@@ -214,7 +214,16 @@ def ema(x, n: int) -> np.ndarray:
 
 
 def atr(h, l, c, n: int = 14) -> np.ndarray:
-    """Simple mean of true range over n bars. NaN until n TRs exist."""
+    """Simple mean of true range over n bars. NaN until n TRs exist.
+
+    Deliberately NOT Wilder's smoothed ATR, which TA-Lib, `ta` and the
+    terminal's own iATR compute. Measured against `ta` on a seeded series the
+    two differ persistently (mean |diff| 0.008 on a ~0.5 ATR, see
+    docs/OPEN-HF-SURVEY.md §2). The choice is pinned by
+    tests/test_math.py::TestATR: switching to Wilder moves every stop
+    distance, the spread/ATR veto and the trail step, so it is a counted
+    re-baseline, never a quiet edit.
+    """
     h, l, c = np.asarray(h, float), np.asarray(l, float), np.asarray(c, float)
     out = np.full(h.shape, np.nan)
     if len(h) < n + 1:
