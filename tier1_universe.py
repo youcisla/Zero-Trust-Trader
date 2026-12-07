@@ -184,6 +184,11 @@ def _main() -> int:
                 continue
 
             info = mt5.symbol_info(name)
+            if info is None:
+                # The first read refuses None; a transient IPC miss between the
+                # two must not crash the whole scan on the second.
+                excl[cls]["no_info"] += 1
+                continue
             kept.append({
                 "symbol": name, "class": cls,
                 "spread": round(spread, 6), "atr_d1": round(float(atr_now), 6),
