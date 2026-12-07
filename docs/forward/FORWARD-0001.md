@@ -113,6 +113,20 @@ The logger exists: `forward_log.py record` appends an open event per candidate a
 `tests/test_forward_log*.py`). The log is live - `python forward_log.py status`
 prints the current record.
 
+## Verifying the pre-registration
+
+```bash
+git -c gpg.ssh.allowedSignersFile=docs/forward/allowed_signers tag -v forward-0001
+```
+
+This prints a good SSH signature for the key published in
+`docs/forward/allowed_signers` (ED25519, fingerprint
+`SHA256:hW1LGX8+dMUBmI+NeIp8bQar8KAEmLvO+2typV5hS5w`). A good signature proves
+the tag was made by that key, not *when* it was published - that needs the
+remote ref history or the OTS proof, and the OTS proof is a calendar
+attestation until it is upgraded to the Bitcoin one. Confirm the fingerprint
+through a channel you trust before trusting the key.
+
 ## Running it
 
 `run_forward.cmd` records the newest scan artifact and settles whatever has
