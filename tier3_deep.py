@@ -129,10 +129,11 @@ def _parser() -> argparse.ArgumentParser:
     ap.add_argument("--tier2", default=str(TIER2))
     ap.add_argument("--scan-id", default=None)
     ap.add_argument("--tf", default="M15")
-    ap.add_argument("--horizon", type=int, default=32,
+    ap.add_argument("--horizon", type=int, default=None,
                     help="bars allowed before a trade exits at market; 32 M15 bars = 8h, "
                          "which keeps the thesis intraday and compatible with "
-                         "no-overnight-holds")
+                         "no-overnight-holds. Required when --tf is not M15: 32 bars is "
+                         "32 hours on H1, so the default is only meaningful on M15")
     # A hard session close, not just a horizon: 32 bars from a 16:45 entry runs
     # to 00:45 unless the session end is itself an exit. run_funnel passes the
     # end of its own --window-utc so the two cannot drift apart.
@@ -181,6 +182,14 @@ def _parser() -> argparse.ArgumentParser:
 
 def _main(argv: list[str] | None = None) -> int:
     a = _parser().parse_args(argv)
+    if a.horizon is None:
+        # 32 bars is only "8 hours" on M15. Refuse to silently measure a
+        # different hold on another timeframe; the research CLI's per-tf
+        # HORIZON_DEFAULT is a different question from the pipeline's.
+        if a.tf != "M15":
+            print(f"--horizon is required with --tf {a.tf}: 32 bars is 8h only on M15")
+            return 1
+        a.horizon = 32
 
     for name in ("spread_scale", "slippage", "commission_r", "swap_r"):
         if getattr(a, name) < 0:
@@ -326,8 +335,6 @@ def _main(argv: list[str] | None = None) -> int:
                "trials_declared": scan_tests,
                "trials_cumulative": trials,
                "z_crit_corrected": zc, "permutations": a.permutations,
-               "t_crit_corrected": next((d["significance"].get("t_crit") for d in results
-                                         if d["significance"].get("t_crit")), None),
                "corr_max": a.corr_max, "results": results,
                "passed_both_gates": [d["symbol"] for d in survivors],
                "correlation_filtered": dropped,

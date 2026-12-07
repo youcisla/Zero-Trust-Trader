@@ -62,6 +62,12 @@ PERMUTATIONS = 1000
 CYCLE = {"M15": 96, "M30": 48, "H1": 24, "H4": 6, "D1": 5}
 HORIZON_DEFAULT = {"M15": 96, "M30": 48, "H1": 24, "H4": 12, "D1": 10}
 
+# One definition of each family's rule parameters. Tier 2 proposes the rule,
+# Tier 3 backtests it and _current_setup re-checks the present bar; each used to
+# retype these, so a change in one place silently graded a different strategy.
+RSI_N, RSI_LO, RSI_HI = 14, 35.0, 65.0
+BB_N, BB_K = 20, 2.0
+
 
 # ---------------------------------------------------------------- helpers
 
@@ -214,7 +220,7 @@ def _session_flags(bars, close_utc: str) -> list[bool]:
         return cached[1]
     hour, minute = (int(x) for x in close_utc.split(":"))
     close_min = hour * 60 + minute
-    secs = md.TF_SECONDS.get(bars.get("tf"), 0)
+    secs = md.TF_SECONDS.get(str(bars.get("tf") or ""), 0)
     offset = bars.get("offset", 0)
     flags = [int(float(t) - offset + secs) // 60 % 1440 >= close_min
              for t in bars["t"]]
@@ -535,7 +541,14 @@ def student_t_crit(alpha: float, df: int) -> float:
         return float("inf")
     if not 0.0 < alpha < 1.0:
         raise ValueError("alpha must be in (0, 1)")
-    lo, hi = 0.0, 400.0
+    # Bracket first: the old fixed [0, 400] silently returned 400 for df=1 at a
+    # Bonferroni alpha, where the true value is ~1900 - a bar that is too low is
+    # the one error a gate must never make.
+    lo, hi = 0.0, 1.0
+    while student_t_p(hi, df) > alpha:
+        lo, hi = hi, hi * 2.0
+        if hi > 1e12:
+            return float("inf")
     for _ in range(200):
         mid = (lo + hi) / 2.0
         if student_t_p(mid, df) > alpha:
@@ -595,19 +608,23 @@ def significance(win_rate: float, n_decided: int, rr: float, rs, n_tests: int,
     # actually has. The normal bar stays in the record for comparison.
     df = max(1, len(rs) - 1) if rs else 1
     tc = student_t_crit(0.05 / max(1, n_tests), df) if use_t else None
+    # The "naive" bar belongs to the statistic's own distribution too: 1.96 is
+    # the normal quantile, and under the t gate the un-corrected bar is t(0.05).
+    naive = student_t_crit(0.05, df) if use_t else 1.96
     gate = t if use_t else z
     crit = tc if use_t else zc
     finite_returns = bool(rs) and all(math.isfinite(float(x)) for x in rs)
     mean_r = statistics.mean(float(x) for x in rs) if finite_returns else None
-    profitable = finite_returns and mean_r > 0
+    profitable = mean_r is not None and mean_r > 0
     return {"break_even": round(p0, 4), "z": round(z, 3), "z_crit_naive": 1.96,
+            "naive_crit": round(naive, 3),
             "z_crit_bonferroni": zc, "n_tests": n_tests,
             "t_crit": tc, "df": df if use_t else None,
             "gate": "t" if use_t else "z",
             "mean_net_R": round(mean_r, 6) if mean_r is not None else None,
             "profitable": profitable,
-            "passes_naive": profitable and gate > 1.96,
-            "passes_corrected": profitable and gate > crit,
+            "passes_naive": profitable and gate > naive,
+            "passes_corrected": profitable and crit is not None and gate > crit,
             "t_stat_R": round(t, 3)}
 
 
@@ -863,16 +880,16 @@ def _current_setup(strategy, bars, don_n, ema_fast, ema_slow):
             return "short"
         return None
     if strategy == "rsi":
-        r = md.rsi(c, 14)
+        r = md.rsi(c, RSI_N)
         if math.isnan(r[i]) or math.isnan(r[i - 1]):
             return None
-        if r[i - 1] >= 35.0 and r[i] < 35.0:
+        if r[i - 1] >= RSI_LO and r[i] < RSI_LO:
             return "long"
-        if r[i - 1] <= 65.0 and r[i] > 65.0:
+        if r[i - 1] <= RSI_HI and r[i] > RSI_HI:
             return "short"
         return None
     if strategy == "bollinger":
-        _m, up, lo = md.bollinger(c, 20, 2.0)
+        _m, up, lo = md.bollinger(c, BB_N, BB_K)
         if any(math.isnan(v) for v in (up[i], lo[i], up[i - 1], lo[i - 1])):
             return None
         if c[i] < lo[i] and c[i - 1] >= lo[i - 1]:
@@ -938,15 +955,15 @@ def analyse(symbol, tf="H1", strategy="donchian", don_n=20, ema_fast=50, ema_slo
                 f"stop {atr_k}xATR14, trail+break-even exits, spread {spread_px:g}, "
                 f"{horizon} bars")
     elif strategy == "rsi":
-        trades = scan_rsi(bars, 14, 35.0, 65.0, atr_k, rr, horizon, sides,
+        trades = scan_rsi(bars, RSI_N, RSI_LO, RSI_HI, atr_k, rr, horizon, sides,
                           spread_px, True, close_utc)
-        rule = (f"RSI-14 mean reversion (<35 long / >65 short), stop "
+        rule = (f"RSI-{RSI_N} mean reversion (<{RSI_LO:g} long / >{RSI_HI:g} short), stop "
                 f"{atr_k}xATR14, trail+break-even exits, spread {spread_px:g}, "
                 f"{horizon} bars")
     elif strategy == "bollinger":
-        trades = scan_bollinger(bars, 20, 2.0, atr_k, rr, horizon, sides,
+        trades = scan_bollinger(bars, BB_N, BB_K, atr_k, rr, horizon, sides,
                                 spread_px, True, close_utc)
-        rule = (f"Bollinger-20 2.0sd fade, stop {atr_k}xATR14, "
+        rule = (f"Bollinger-{BB_N} {BB_K:.1f}sd fade, stop {atr_k}xATR14, "
                 f"trail+break-even exits, spread {spread_px:g}, {horizon} bars")
     else:
         raise ValueError(strategy)
@@ -1033,12 +1050,12 @@ def analyse(symbol, tf="H1", strategy="donchian", don_n=20, ema_fast=50, ema_slo
     }
 
 
-def verdict_line(stat: float, zc: float, name: str = "z") -> str:
+def verdict_line(stat: float, zc: float, name: str = "z", naive: float = 1.96) -> str:
     if stat > zc:
         return f"PASS: {name}={stat:+.2f} > corrected {zc:.2f} — survives the multiple-comparisons bar."
-    if stat > 1.96:
-        return f"FAIL: {name}={stat:+.2f} clears a naive 1.96 but not the corrected {zc:.2f} — this is what scanning produces by luck."
-    return f"FAIL: {name}={stat:+.2f} does not clear 1.96 — indistinguishable from noise."
+    if stat > naive:
+        return f"FAIL: {name}={stat:+.2f} clears a naive {naive:.2f} but not the corrected {zc:.2f} — this is what scanning produces by luck."
+    return f"FAIL: {name}={stat:+.2f} does not clear {naive:.2f} — indistinguishable from noise."
 
 
 @research_ledger.research("timemachine_cli")
@@ -1106,7 +1123,7 @@ def main() -> int:
               f"avg R {m['avg_R']:+.3f}")
     print(f"\nCURRENT: {c['side']} near {c['proposed_entry']} stop {c['proposed_stop']} target {c['proposed_target']}")
     gate = s.get("gate") or "z"
-    print(f"\n{verdict_line(s['t_stat_R'] if gate == 't' else s['z'], s['z_crit_bonferroni'], gate)}")
+    print(f"\n{verdict_line(s['t_stat_R'] if gate == 't' else s['z'], s['z_crit_bonferroni'], gate, s.get('naive_crit', 1.96))}")
     print("Simulation from the instrument's own recent bars. Not a prediction.")
     return 0
 

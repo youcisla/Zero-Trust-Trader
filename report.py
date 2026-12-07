@@ -84,7 +84,7 @@ def candidate_card(r: dict) -> str:
 
     g1_detail = (f'{esc(gate)} = {esc(stat)} against a corrected bar of {esc(bar)} '
                  f'({esc(s.get("n_tests"))} cumulative tests). '
-                 f'A naive 1.96 test would have said '
+                 f'A naive {esc(s.get("naive_crit", 1.96))} test would have said '
                  f'{"pass" if s.get("passes_naive") else "fail"} — '
                  f'the bar is what stops a false positive.')
     g2_detail = (f'permutation p = {esc(pval)} over '
