@@ -20,6 +20,8 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
+import kill_switch
+
 HERE = Path(__file__).resolve().parent
 TASKS = ("HermesMT5Funnel", "HermesMT5Rebuild")
 
@@ -86,6 +88,10 @@ def policy_summary(path: Path) -> list[str]:
 def config_block() -> None:
     section("configuration in force")
     print("  run window    : 05:00-17:00 UTC, session matrix narrows families early")
+    # The one fact that overrides everything below it: a human has frozen the
+    # tree. It was reported by the dashboard and the pre-flight but not here.
+    stopped = kill_switch.active()
+    print(f"  kill switch   : {'ACTIVE - ' + stopped if stopped else 'not active'}")
     pin = os.environ.get("MT5_EXPECTED_LOGIN")
     hint = "set (redacted)" if pin else ("not set in THIS shell (the launchers pin it; "
                    "a scan run without it refuses by design)")
