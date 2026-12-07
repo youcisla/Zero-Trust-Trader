@@ -62,7 +62,7 @@ def main() -> int:
     # 2. A 0.01-lot EURUSD entry passes preflight (allowed, pending approval).
     r1 = check_preflight_limits(
         "place_order",
-        OrderRequest(symbol="EURUSD", side="buy", type="market", volume="0.01"),
+        OrderRequest(symbol="EURUSD", side="buy", type="market", volume="0.01"),  # pyright: ignore[reportArgumentType]  (the bridge accepts a decimal string)
         PreflightInputs(notional=Decimal("0.01") * ask),
         cfg,
     )
@@ -71,7 +71,7 @@ def main() -> int:
     # 3. Doubling the size must be refused by the cap, not merely advised.
     r2 = check_preflight_limits(
         "place_order",
-        OrderRequest(symbol="EURUSD", side="buy", type="market", volume="0.02"),
+        OrderRequest(symbol="EURUSD", side="buy", type="market", volume="0.02"),  # pyright: ignore[reportArgumentType]  (the bridge accepts a decimal string)
         PreflightInputs(notional=Decimal("0.02") * ask),
         cfg,
     )
@@ -84,7 +84,7 @@ def main() -> int:
     # 4. The symbol allowlist must refuse an out-of-scope instrument.
     r3 = check_preflight_limits(
         "place_order",
-        OrderRequest(symbol="GBPUSD", side="buy", type="market", volume="0.01"),
+        OrderRequest(symbol="GBPUSD", side="buy", type="market", volume="0.01"),  # pyright: ignore[reportArgumentType]  (the bridge accepts a decimal string)
         PreflightInputs(notional=Decimal("0.01") * Decimal("1.27")),
         cfg,
     )
@@ -97,7 +97,7 @@ def main() -> int:
     # 5. An exit must NEVER be blocked by the entry-side caps.
     r4 = check_preflight_limits(
         "close_position",
-        OrderRequest(symbol="EURUSD", side="sell", type="market", volume="0.01"),
+        OrderRequest(symbol="EURUSD", side="sell", type="market", volume="0.01"),  # pyright: ignore[reportArgumentType]  (the bridge accepts a decimal string)
         PreflightInputs(
             notional=Decimal("100"),
             estimated_realised_loss_on_close=Decimal("-50"),

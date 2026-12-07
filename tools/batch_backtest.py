@@ -35,7 +35,7 @@ import timemachine_mt5 as tm  # noqa: E402
 import trials_total  # noqa: E402
 
 
-def summarise(doc: dict, family: str, symbol: str, klass: str | None) -> dict | None:
+def summarise(doc: dict | None, family: str, symbol: str, klass: str | None) -> dict | None:
     """One analyse() result -> one sweep row. Returns None when nothing fired."""
     if not doc:
         return None

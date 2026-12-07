@@ -99,7 +99,7 @@ def report(rows: list[dict]) -> list[str]:
 
 @research_ledger.research("edge_decay")
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--history", type=Path, default=HISTORY)
     args = ap.parse_args(argv)
     print("\n".join(report(load(args.history))))

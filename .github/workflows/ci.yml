@@ -34,11 +34,10 @@ jobs:
           cache: pip
       - name: Install pinned dependencies
         run: python -m pip install -r requirements-dev.txt
-      # Report-only until the type backlog is cleared; then drop
-      # continue-on-error to make it blocking.
+      # Blocking: the terminal's surface is declared in MetaTrader5.pyi, so a
+      # diagnostic here is a finding in this tree rather than stub noise.
       - name: Type check (pyright)
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.14'
-        continue-on-error: true
         run: python -m pyright
       - name: Guard all tracked files without printing matched values
         env:

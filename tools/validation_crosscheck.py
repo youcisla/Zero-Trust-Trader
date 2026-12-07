@@ -71,7 +71,8 @@ def check_direct() -> list[str]:
 def check_skfolio() -> tuple[str, list[str]]:
     """("absent" | "ok" | "failed", failing case names)."""
     try:
-        from skfolio.stats import probabilistic_sharpe_ratio  # noqa: PLC0415
+        # Optional dev-only oracle (requirements-validation.txt), absent by default.
+        from skfolio.stats import probabilistic_sharpe_ratio  # noqa: PLC0415  # pyright: ignore[reportMissingImports]
     except Exception:
         return "absent", []
     failures = []

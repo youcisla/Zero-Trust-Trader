@@ -308,7 +308,7 @@ def chat(messages: list[dict], key: str, *, model: str | None = None,
         # and a whole-response "every value is a non-negative int" rule turned
         # that harmless addition into every role erroring out at once.
         for field in ("prompt_tokens", "completion_tokens"):
-            if field in usage and (isinstance(usage[field], bool)
+            if usage is not None and field in usage and (isinstance(usage[field], bool)
                                    or not isinstance(usage[field], int) or usage[field] < 0):
                 raise DeskError("model endpoint returned invalid usage metadata")
         meta["model"] = served
@@ -789,7 +789,9 @@ def run(root: Path, feeds: list[str] | None = None, model: str | None = None,
                           ("chief", chief, (facts,))):
         try:
             meta = {}
-            notes["roles"][role] = fn(*arg, key, root, meta, **kw)
+            # Pyright cannot see that `arg` matches each callee's signature in
+            # this two-way dispatch; the calls are correct at runtime.
+            notes["roles"][role] = fn(*arg, key, root, meta, **kw)  # pyright: ignore[reportCallIssue]
         except DeskError as e:
             notes["roles"][role] = {"agent": role, "status": "error", "reason": str(e)}
         role_meta[role] = dict(meta)

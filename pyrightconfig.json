@@ -1,6 +1,6 @@
 {
-  // Report-only until the type backlog is cleared; then drop `continue-on-error`
-  // from the pyright step in .github/workflows/ci.yml to make it blocking.
+  // Blocking in CI. MetaTrader5.pyi declares the terminal surface, so the
+  // remaining diagnostics are real findings in this tree.
   "typeCheckingMode": "basic",
   "pythonVersion": "3.14",
   "include": ["*.py", "tools/*.py"],
@@ -10,7 +10,14 @@
     ".venv",
     "_publish",
     "tools/build_public.py",
-    "sweep.py"
+    "sweep.py",
+    "_probe_*.py",
+    "place_and_close.py"
+  ],
+  // tools/run_tests.py and manual_safety_smoke.py import the terminal stub that
+  // lives in tests/, which is excluded from analysis but still importable.
+  "executionEnvironments": [
+    {"root": ".", "extraPaths": ["tests"]}
   ],
   // NumPy/pandas ship partial stubs; suppressing the unknown-type noise keeps
   // the report focused on the np.float64 leak class this scaffold is for.

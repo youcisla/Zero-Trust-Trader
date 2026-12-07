@@ -132,7 +132,7 @@ def render(doc: dict) -> str:
 
 @research_ledger.research("desk_scorecard")
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
     ap.add_argument("--limit", type=int, default=10)
     ap.add_argument("--since", default=None,
