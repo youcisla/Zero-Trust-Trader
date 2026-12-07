@@ -303,6 +303,12 @@ class CheckForwardSpecRefuses(unittest.TestCase):
         self.refrozen(doc)
         self.assertIn("statistics.alpha_one_sided must be in (0, 0.5)", self.check(doc))
 
+    def test_a_non_numeric_n_min_is_a_refusal_not_a_crash(self):
+        doc = clean_forward_spec()
+        doc["statistics"]["n_min"] = "many"
+        self.refrozen(doc)
+        self.assertIn("statistics.n_min must be declared before the test", self.check(doc))
+
 
 if __name__ == "__main__":
     unittest.main()
