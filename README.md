@@ -565,7 +565,7 @@ lower the significance bar. A keyless clone still proceeds and says so.
 | `test_funnel_wiring` | `--t-gate` reaches tier 3 without appending a row to the production ledger |
 | `test_tier1_scan`, `test_tier2_matrix` | the universe loop (tallies, sort, artifact) and the matrix that owns the hypothesis count |
 | `test_reconcile_trials` | a crashed scan's unknown count is repaired by an appended row, never lowered |
-| `test_status`, `test_make_liquid_edges`, `test_tier2_patterns_edges`, `test_position_manager_edges` | the diagnostic printer, the universe writer, the matrix and the supervisor at their edges - refusals, blind states, malformed artifacts - not just their happy paths |
+| `test_*_edges`, `test_status` | each module at its edges - refusals, blind states, malformed artifacts - not only its happy path |
 
 The dashboard has its own Rust fixture tests (`cd dashboard && cargo test --locked`).
 
