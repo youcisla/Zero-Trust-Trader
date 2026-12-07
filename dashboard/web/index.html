@@ -682,6 +682,13 @@ function protectionLabel(data, ageSecs, transportLive) {
   return data.engine.applied ? "apply enabled · observation current" : "observed only · dry run";
 }
 
+/** The supervisor node's one line. positions null is unknown, never zero:
+ *  the API says a missing array is not flat, and "0 open" would say it is. */
+function supervisorLine(engine) {
+  if (!engine) return "unknown";
+  return engine.positions == null ? "positions unknown" : engine.positions.length + " open";
+}
+
 /** One line of funnel_history.log -> the row the UI needs, or null. Kept as a
  *  fallback for a server that predates the Rust ledger parser. */
 function parseFunnel(line) {
@@ -1261,11 +1268,12 @@ const C = {neon: "#3fb8a6", cyan: "#3b82f6", magenta: "#c264d6", amber: "#e6a545
            red: "#e5484d", dim: "#a3adb8", faint: "#6c7782", line: "#242b32"};
 
 /** Time-axis formatting that follows the span: seconds under an hour, clock
- *  under a day, dates beyond. A flat 40-second capture must not read "19:25"
- *  five times. */
+ *  under three days, dates beyond. A flat 40-second capture must not read
+ *  "19:25" five times. Every caller hands it MILLISECONDS (the unit a time
+ *  axis and `new Date()` use), so the thresholds are milliseconds too. */
 function timeAxis(points) {
   const span = points && points.length > 1 ? (points[points.length - 1][0] - points[0][0]) : 0;
-  const mode = span < 3600 ? "time" : span < 86400 * 3 ? "daytime" : "date";
+  const mode = span < 3_600_000 ? "time" : span < 86_400_000 * 3 ? "daytime" : "date";
   const fmt = (v) => {
     const d = new Date(v);
     if (mode === "time") return d.toLocaleTimeString(undefined, {hour: "2-digit", minute: "2-digit", second: "2-digit"});
@@ -1327,7 +1335,8 @@ function equityOption(points, bar) {
        areaStyle: {color: "rgba(255,77,94,.07)"}});
   }
   return baseOption({
-    xAxis: timeAxis(points),
+    // milliseconds, like the series below and every other timeAxis caller.
+    xAxis: timeAxis(points.map((p) => [p[0] * 1000, p[1]])),
     yAxis: yAxis,
     series: series,
     legend: {show: false},
@@ -1462,7 +1471,8 @@ function nodeStats(id, d, x) {
     case "consent":
       return {s: "human only", c: "types APPROVED · bridge holds the token"};
     case "supervisor":
-      return {s: eng ? (eng.positions || []).length + " open" : "unknown",
+      // positions null is unknown, never zero (supervisorLine says so once).
+      return {s: supervisorLine(eng),
               c: d.engine_age_s == null ? "no engine state" : "state " + fmtDur(d.engine_age_s) + " old",
               tone: d.engine_age_s == null ? nodeTone(false, false) : d.engine_age_s > 120 ? "warn" : "live"};
     default: return {s: "", c: ""};
@@ -3040,7 +3050,7 @@ function App() {
           onClick=${runScan}
           title="runs exactly what the scheduler runs; it takes the same lock">
           ${scanLive ? "scan running…" : running ? "starting…" : "▶ Run scan now"}</button>
-        ${lastRun ? html`<span className=${"badge " + (runState === "completed" ? "pass" : runState === "failed" ? "fail" : "")}
+        ${lastRun ? html`<span className=${"badge " + (runState === "completed" ? "pass" : runState === "failed" ? "bad" : "")}
           title=${"pid " + (lastRun.pid || "?") + " · started " + (lastRun.started_utc || "?") +
                   (lastRun.finished_utc ? " · finished " + lastRun.finished_utc : "")}>
           ${runState === "running" ? "running" : runState === "noop" ? "no-op (lock/window)" :

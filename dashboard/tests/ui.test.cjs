@@ -18,6 +18,7 @@ const EXPORTS = ['scanCurrent', 'scanRunState', 'transportFresh', 'protectionLab
   'ledgerRows', 'pipeline', 'edgeCounts', 'edgeStates', 'computeDrawdown', 'drawdownAxis',
   'nodeTone', 'bonferroniMirror',
   'sessionState', 'derive', 'fmtDur', 'fmtTok', 'todayStats', 'num2', 'signed', 'backoffMs',
+  'money', 'num0', 'pct', 'supervisorLine',
   'heatFrac', 'heatRgb', 'HEAT_METRICS', 'esc', 'jevComparison', 'chainRoles', 'historyCells',
   'deskGraph', 'inspectorFields', 'deskAdapters'];
 
@@ -91,6 +92,28 @@ test('dry run, applied, refusing and stale observations have distinct labels', (
   data.engine.ok = false;
   assert.match(h.protectionLabel(data, 1, true), /refusing/);
   assert.match(h.protectionLabel(null, null, true), /unknown/);
+});
+
+test('the supervisor line never reads an unknown book as flat', () => {
+  assert.equal(h.supervisorLine(null), 'unknown');
+  assert.equal(h.supervisorLine({positions: null}), 'positions unknown');
+  assert.equal(h.supervisorLine({positions: []}), '0 open');
+  assert.equal(h.supervisorLine({positions: [{}, {}]}), '2 open');
+});
+
+test('the formatters keep null apart from zero', () => {
+  // money and num0 go through toLocaleString, so the separators and decimal
+  // mark are the machine's locale: assert structure, never one locale's text.
+  assert.equal(h.money(null), '—');
+  assert.match(h.money(0, 'EUR'), /^0[.,]00 EUR$/);
+  assert.match(h.money(1234.5, 'EUR'), /^1.234[.,]50 EUR$/);
+  assert.equal(h.num0(null), '—');
+  assert.equal(h.num0(0), '0');
+  assert.match(h.num0(12345), /^12.?345$/);
+  // pct uses toFixed, which is locale-independent.
+  assert.equal(h.pct(null), '—');
+  assert.equal(h.pct(0.1234), '12.3%');
+  assert.equal(h.pct(0.1234, 0), '12%');
 });
 
 test('a fresh engine doc without ok or positions is unknown, never flat', () => {

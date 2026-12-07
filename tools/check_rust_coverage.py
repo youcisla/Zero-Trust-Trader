@@ -21,12 +21,12 @@ import sys
 # A few points under the measured values (see dashboard/API.md); the point is to
 # catch a regression, not to freeze the number.
 FLOORS = {
-    "src/main.rs": 88.0,
+    "src/main.rs": 90.0,
     "src/ledger.rs": 98.0,
     "src/health.rs": 98.0,
     "src/collector.rs": 95.0,
 }
-TOTAL_FLOOR = 92.0
+TOTAL_FLOOR = 93.0
 
 
 def coverage_by_file(doc: dict) -> dict[str, float]:

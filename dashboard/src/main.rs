@@ -1431,6 +1431,20 @@ mod tests {
     }
 
     #[test]
+    fn an_array_key_that_is_not_an_array_is_passed_through() {
+        // The cap only applies to arrays; a malformed artifact must not lose
+        // the field entirely.
+        let out = trim_stage(
+            &json!({"all_hits": "not an array", "scan_id": "abc"}),
+            &["scan_id", "all_hits"],
+            &["all_hits"],
+            20,
+        );
+        assert_eq!(out["all_hits"], "not an array");
+        assert_eq!(out["scan_id"], "abc");
+    }
+
+    #[test]
     fn tail_reads_the_end_of_a_file_larger_than_its_window() {
         let p = tmp("tail.log");
         let mut body = String::new();
@@ -1453,6 +1467,32 @@ mod tests {
         std::fs::write(&empty, "").unwrap();
         assert_eq!(tail(&empty, 3), Some(vec![]));
         std::fs::remove_file(&empty).ok();
+    }
+
+    #[test]
+    fn tail_keeps_the_last_line_of_a_file_with_no_trailing_newline() {
+        // A log whose last write is complete content (not a newline) must not
+        // lose its newest row: `lines()` drops the empty trailing piece, never
+        // the unterminated last one.
+        let p = tmp("tail-nonewline.log");
+        std::fs::write(&p, "first\nsecond\nlast without newline").unwrap();
+        let got = tail(&p, 2).expect("file exists");
+        assert_eq!(
+            got,
+            vec!["second".to_string(), "last without newline".to_string()]
+        );
+        std::fs::remove_file(&p).ok();
+    }
+
+    #[test]
+    fn tail_of_one_line_longer_than_its_window_is_empty_not_a_fragment() {
+        // The window cuts mid-line and there is no newline to resynchronise on:
+        // the honest answer is "no complete line in the window", never half a
+        // row that would parse as a fabricated one.
+        let p = tmp("tail-oneline.log");
+        std::fs::write(&p, "x".repeat(20 * 1024)).unwrap();
+        assert_eq!(tail(&p, 3), Some(vec![]));
+        std::fs::remove_file(&p).ok();
     }
 
     #[test]
@@ -1602,6 +1642,27 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[test]
+    fn matching_scan_ids_with_an_unfinished_verdict_are_incomplete() {
+        // Identity can agree and the artifacts be fresh while the newest row
+        // says the scan failed: `current` must stay false and the reason must
+        // name incompleteness, not a mismatch.
+        let root = fixture_dir("scan-incomplete");
+        for name in ["tier2_candidates.json", "tier3_results.json"] {
+            std::fs::write(root.join(name), "{}").unwrap();
+        }
+        let t2 = json!({"scan_id": "fixture"});
+        let t3 = json!({"scan_id": "fixture"});
+        let row = "2026-11-09T12:00:00Z | scan_id=fixture | FAILED preflight".to_string();
+        let scan = scan_state(&root, &t2, &t3, Some(&vec![row]));
+        assert_eq!(scan["current"], false, "{scan}");
+        assert_eq!(
+            scan["reason"], "latest scan is incomplete or failed",
+            "{scan}"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     async fn http_request(port: u16, path: &str, headers: String) -> String {
         let path = path.to_string();
         tokio::task::spawn_blocking(move || {
@@ -1740,6 +1801,23 @@ mod tests {
             cleared["kill_switch"].is_null(),
             "clearing it clears the field"
         );
+
+        // The environment is the other source the engine honours, and it is
+        // checked before the marker file. Kept in this test rather than a
+        // second one: the variable is process-wide and tests run in parallel,
+        // so a separate test would race this one's "null" assertions.
+        std::env::set_var("ZTT_KILL_SWITCH", "1");
+        let from_env = build(&root, &mut series, Value::Null);
+        // Only the exact value "1" freezes: a stray "0" must not stop trading.
+        std::env::set_var("ZTT_KILL_SWITCH", "0");
+        let zero = build(&root, &mut series, Value::Null);
+        std::env::remove_var("ZTT_KILL_SWITCH");
+        assert_eq!(
+            from_env["kill_switch"],
+            json!("ZTT_KILL_SWITCH=1 in the environment"),
+            "{from_env}"
+        );
+        assert!(zero["kill_switch"].is_null(), "0 is not a freeze: {zero}");
     }
 
     #[tokio::test]
@@ -2165,6 +2243,38 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
+    #[tokio::test]
+    async fn every_vendor_asset_is_served_with_its_type_and_an_unknown_name_is_404() {
+        // Each embedded asset is a route with a real content type; a name the
+        // router does not know is a 404, not the htm fallback (that arm exists
+        // only for the three literals the routes pass in).
+        let root = fixture_dir("vendor");
+        let (port, _st) = serve(&root).await;
+        for path in [
+            "/vendor/react.production.min.js",
+            "/vendor/react-dom.production.min.js",
+            "/vendor/htm.umd.js",
+            "/vendor/echarts.min.js",
+        ] {
+            let response = http_request(port, path, headers(port)).await;
+            let head = response.to_ascii_lowercase();
+            assert!(response.starts_with("HTTP/1.1 200"), "{path}: {head}");
+            assert!(
+                head.contains("content-type: application/javascript"),
+                "{path} is script, not text: {head}"
+            );
+            // Hash-pinned bytes: the one cacheable response in the process.
+            assert!(head.contains("immutable"), "{path}: {head}");
+        }
+        let unknown = http_request(port, "/vendor/unknown.js", headers(port)).await;
+        assert!(
+            unknown.starts_with("HTTP/1.1 404"),
+            "{}",
+            &unknown[..unknown.len().min(80)]
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
     /// Advance paused time one step and let the runtime poll whoever became
     /// ready. The watch loop is an infinite 1 s timer, so a test of it must
     /// spend virtual seconds, never real ones.
@@ -2302,6 +2412,28 @@ mod tests {
             symbols[0].get("private").is_none(),
             "an unlisted field survived"
         );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_verdict_row_appears_once_on_the_event_rail() {
+        // The rail is deduplicated on identity, not on the wall-clock second:
+        // the watch loop rebuilds every second and the same ledger row must
+        // stay one event across builds.
+        let root = fixture_dir("series-event");
+        std::fs::write(
+            root.join("funnel_history.log"),
+            "2026-11-09T12:00:00Z | universe=10 scan_id=abc | STAND_DOWN sig=x\n",
+        )
+        .unwrap();
+        let mut series = collector::Collector::new();
+        build(&root, &mut series, Value::Null);
+        build(&root, &mut series, Value::Null);
+        let events = series.snapshot()["events"].as_array().unwrap().clone();
+        assert_eq!(events.len(), 1, "one row, one event: {events:?}");
+        assert_eq!(events[0]["kind"], "verdict");
+        assert_eq!(events[0]["label"], "STAND_DOWN");
+        assert_eq!(events[0]["scan_id"], "abc");
         std::fs::remove_dir_all(root).unwrap();
     }
 
@@ -2498,6 +2630,28 @@ mod tests {
         std::fs::write(reports.join("c.html"), "<p>newest</p>").unwrap();
         assert_eq!(latest_report_body(&root).unwrap().unwrap(), "<p>newest</p>");
         std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_reports_path_that_is_not_a_directory_is_an_error_not_an_absence() {
+        // NotFound is the honest "no reports yet"; anything else must stay an
+        // error so the route answers 503 instead of pretending nothing ran.
+        let root = fixture_dir("report-notdir");
+        std::fs::write(root.join("reports"), "not a directory").unwrap();
+        assert!(latest_report_body(&root).is_err());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn a_journal_that_cannot_be_opened_does_not_panic() {
+        // The journal is the monitor's own record, never the engine's ledger;
+        // failing to write it must not fail the scan.
+        let root = tmp("journal-notdir");
+        let content = "a file, so root/dashboard_scan.jsonl cannot be opened";
+        std::fs::write(&root, content).unwrap();
+        journal(&root, json!({"event": "post"}));
+        assert_eq!(std::fs::read_to_string(&root).unwrap(), content);
+        std::fs::remove_file(&root).ok();
     }
 
     /// Raw-socket WebSocket client: the server's `client` loop is what is under
