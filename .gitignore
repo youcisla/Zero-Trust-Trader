@@ -79,6 +79,8 @@ desk_history.json
 !docs/desk-history.jsonl
 # The forward log's writer lock (process_lock leaves the file in place).
 docs/forward/*.lock
+# The demo pilot's own decision ledger (runtime, like the funnel's).
+demo_pilot.jsonl
 
 # Written by run_funnel.progress() every scan; the dashboard reads it live.
 scan_progress.json

@@ -203,6 +203,13 @@ distinguishable from new ones.
     objects exist locally, so which signed tag is the authoritative record is
     the owner's call. Its signature and the OTS proof were verified on the
     original machine only.
+12. **Settlement counts bars, not wall-clock time.** A trade ends on a bar whose
+    close passes the session time, but an instrument whose own market shut
+    earlier (a European share at ~16:30 UTC) never produces such a bar, and the
+    32-bar horizon stops advancing while the market is closed - so its shadow
+    trade can stay open for a day or more after the session. Observed live on
+    2026-12-07: one trade still open at 18:25 UTC. Fixing it changes how R is
+    measured for the affected trades, so it is an amendment, not an edit.
 
 The mixed open/close log also cannot be fed straight to
 `tools/bootstrap_ci.py`, which expects one object per line with an `R`: a
