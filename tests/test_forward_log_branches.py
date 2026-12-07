@@ -50,8 +50,10 @@ class ReadRowsIdentity(unittest.TestCase):
         # The symbol guard belongs to open rows only: a close row is identified
         # by its signal_id alone.
         with tempfile.TemporaryDirectory() as d:
-            rows = fl.read_rows(write_log(d, [{"event": "close", "signal_id": "a"}]))
-        self.assertEqual(rows, [{"event": "close", "signal_id": "a"}])
+            rows = fl.read_rows(write_log(d, [
+                {"event": "open", "signal_id": "a", "symbol": "EURUSD"},
+                {"event": "close", "signal_id": "a", "R": 0.5}]))
+        self.assertEqual([r["event"] for r in rows], ["open", "close"])
 
 
 if __name__ == "__main__":

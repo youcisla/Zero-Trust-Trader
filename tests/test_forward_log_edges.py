@@ -28,6 +28,7 @@ from _mt5stub import install  # noqa: E402
 
 install()
 
+import _forward_fixtures as ffi  # noqa: E402
 import forward_log as fl  # noqa: E402
 
 SPEC = fl.load_spec()
@@ -85,7 +86,7 @@ class ReadRows(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             log = pathlib.Path(d) / "signals.jsonl"
             log.write_text('{"event": "open", "signal_id": "a", "symbol": "EURUSD"}\n\n'
-                           '{"event": "close", "signal_id": "a"}\n',
+                           '{"event": "close", "signal_id": "a", "R": 0.5}\n',
                            encoding="utf-8")
             rows = fl.read_rows(log)
         self.assertEqual([r["event"] for r in rows], ["open", "close"])
@@ -236,6 +237,7 @@ class MainRecord(unittest.TestCase):
             log = pathlib.Path(d) / "nested" / "signals.jsonl"
             results = pathlib.Path(d) / "tier3_results.json"
             doc = payload(candidate())
+            doc["spec"] = ffi.scan_spec()
             doc["generated_utc"] = "2026-12-07 10:01:44"
             results.write_text(json.dumps(doc), encoding="utf-8")
             out = io.StringIO()
@@ -345,21 +347,30 @@ class MainStatus(unittest.TestCase):
         self.assertIn("open 0 | closed 0 | n_min", out)
         self.assertIn("mean R -", out)
 
-    def test_status_means_only_the_numeric_closed_R(self):
+    def test_status_means_the_closed_R(self):
         rows = [
             {"event": "open", "signal_id": "a", "symbol": "EURUSD"},
             {"event": "close", "signal_id": "a", "R": 1.5},
-            {"event": "close", "signal_id": "b", "R": 0.5},
-            {"event": "close", "signal_id": "c", "R": None},
-            {"event": "close", "signal_id": "d", "R": "n/a"},
             {"event": "open", "signal_id": "e", "symbol": "XAUUSD"},
         ]
         with tempfile.TemporaryDirectory() as d:
             rc, out = self._status(write_rows(pathlib.Path(d) / "signals.jsonl",
                                               rows))
         self.assertEqual(rc, 0)
-        self.assertIn("open 1 | closed 4 | n_min", out)
-        self.assertIn("mean R +1.0000", out)
+        self.assertIn("open 1 | closed 1 | n_min", out)
+        self.assertIn("mean R +1.5000", out)
+
+    def test_a_close_that_cannot_be_a_settled_trade_is_refused(self):
+        # A null or non-numeric R, or a close with no open, is corruption:
+        # status must not quietly average around it.
+        for bad in ({"event": "close", "signal_id": "b", "R": 0.5},
+                    {"event": "close", "signal_id": "a", "R": None},
+                    {"event": "close", "signal_id": "a", "R": "n/a"}):
+            with self.subTest(bad=bad), tempfile.TemporaryDirectory() as d:
+                rows = [{"event": "open", "signal_id": "a", "symbol": "EURUSD"}, bad]
+                rc, out = self._status(write_rows(pathlib.Path(d) / "signals.jsonl", rows))
+                self.assertEqual(rc, 1)
+                self.assertIn("refused", out)
 
 
 class MainRefusals(unittest.TestCase):

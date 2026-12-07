@@ -31,6 +31,7 @@ from _mt5stub import install  # noqa: E402
 
 install()
 
+import _forward_fixtures  # noqa: E402
 import forward_log as fl  # noqa: E402
 import process_lock  # noqa: E402
 
@@ -89,7 +90,9 @@ def payload(*results, scan_id: str = "scan1", spec: dict | None = None) -> dict:
 
 def write_artifact(directory: str, scan_id: str, symbols: list[str]) -> pathlib.Path:
     path = pathlib.Path(directory) / f"{scan_id}.json"
-    doc = payload(*[candidate(s) for s in symbols], scan_id=scan_id)
+    doc = payload(*[candidate(s) for s in symbols], scan_id=scan_id,
+                  spec=_forward_fixtures.scan_spec())
+    doc["generated_utc"] = "2026-12-07 10:01:44"
     path.write_text(json.dumps(doc), encoding="utf-8")
     return path
 
@@ -205,7 +208,7 @@ class LogTransactions(unittest.TestCase):
             self.assertTrue(process_lock.acquire(lock, 60))
             try:
                 self.assertEqual(
-                    fl.main(["record", "--log", str(log), "--results", str(results)]), 3)
+                    fl.main(["record", "--log", str(log), "--results", str(results)]), 4)
                 self.assertFalse(log.exists())
             finally:
                 process_lock.release(lock)

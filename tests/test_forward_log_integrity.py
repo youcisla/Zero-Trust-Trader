@@ -189,15 +189,14 @@ class SignalTime(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(rows[0]["signal_utc"], "2026-12-07T10:01:44Z")
 
-    def test_a_fixture_without_a_claimed_identity_keeps_the_fallback(self):
-        # A payload that carries no spec_hash is a unit fixture, not a scan
-        # artifact: the helper's `now` fallback still applies. A production
-        # artifact always carries the hash (tier3 writes it beside the spec).
+    def test_the_cli_refuses_an_artifact_with_no_identity(self):
+        # A production artifact must say what it ran and when, even when it
+        # carries no spec_hash at all. The helper's fallback is tested below.
         with tempfile.TemporaryDirectory() as d:
             log = pathlib.Path(d) / "log.jsonl"
             results = write_artifact(d, payload(candidate(), spec=scan_spec()))
             rc, _ = run_record(log, results)
-        self.assertEqual(rc, 0)
+        self.assertEqual(rc, 1)
 
     def test_the_helper_falls_back_to_now_only_when_not_required(self):
         self.assertEqual(fl._stamp({}, "NOW"), "NOW")

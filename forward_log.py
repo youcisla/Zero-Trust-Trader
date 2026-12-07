@@ -50,13 +50,12 @@ def load_spec(path: Path = SPEC) -> dict:
 def validate_events(rows: list[dict], name: str = "log") -> None:
     """Refuse an event stream that cannot be a real forward log.
 
-    Every row this logger writes carries the frozen spec's hash, so a row with
-    a string ``spec_hash`` is one of ours and a row without one is a foreign or
-    legacy line whose structure read_rows already checked. On our own rows the
-    stream must be a sequence of one open per signal followed by at most one
-    close: no second open, no close without its open, no open after that
-    signal's close, a finite R on every close, and one spec hash per log (rows
-    from two protocols are not one record).
+    The stream must be a sequence of one open per signal followed by at most one
+    close: no second open, no close without its open, no second close, no open
+    after that signal's close, and a finite R on every close. Rows that carry a
+    spec hash must all carry the same one - rows from two protocols are not one
+    record - and every row is checked, hashed or not: an unhashed orphan close
+    is exactly as impossible as a hashed one.
     """
     hashes = {r["spec_hash"] for r in rows if isinstance(r.get("spec_hash"), str)}
     if len(hashes) > 1:
@@ -65,8 +64,6 @@ def validate_events(rows: list[dict], name: str = "log") -> None:
     opened: set[str] = set()
     closed: set[str] = set()
     for n, row in enumerate(rows, 1):
-        if not isinstance(row.get("spec_hash"), str):
-            continue
         sid = row["signal_id"]
         event = row.get("event")
         if event == "open":
@@ -78,6 +75,8 @@ def validate_events(rows: list[dict], name: str = "log") -> None:
         elif event == "close":
             if sid not in opened:
                 raise Refused(f"{name} line {n}: close event for {sid} has no open")
+            if sid in closed:
+                raise Refused(f"{name} line {n}: second close event for {sid}")
             value = row.get("R")
             if (not isinstance(value, (int, float)) or isinstance(value, bool)
                     or not math.isfinite(value)):
@@ -364,22 +363,18 @@ def _record(a, spec: dict) -> int:
     lock = _acquire_log_lock(a.log)
     if lock is None:
         print(f"another forward-log writer holds {_log_lock_path(a.log).name}; not recording now")
-        return 3
+        return 4
     try:
         rows = read_rows(a.log)
         if not a.results.exists():
             raise Refused(f"no scan artifact at {a.results.name}")
         payload = json.loads(a.results.read_text(encoding="utf-8"))
         now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        # A payload that carries a spec_hash claims to be a production scan:
-        # it must say both what it ran and when it was generated. A payload
-        # without one is a unit fixture (the distinction _check_scan_spec
-        # already draws) and keeps the helper's fallback. A malformed time is
-        # refused whenever one is supplied at all.
-        claimed = "spec_hash" in payload
-        signal_utc = _stamp(payload, now,
-                            required=claimed or "generated_utc" in payload)
-        new = record(payload, spec, rows, signal_utc, require_spec=claimed)
+        # The CLI is the production path: it always requires the artifact to
+        # say what it ran and when it was generated, however bare the payload
+        # looks. The fixture tolerance lives in the pure helpers only.
+        signal_utc = _stamp(payload, now, required=True)
+        new = record(payload, spec, rows, signal_utc, require_spec=True)
         append_rows(new, a.log)
         print(f"recorded {len(new)} shadow signal(s); {len(open_by_symbol(rows + new))} open")
         return 0
