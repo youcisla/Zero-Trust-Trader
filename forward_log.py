@@ -103,6 +103,7 @@ def record(payload: dict, spec: dict, rows: list[dict], signal_utc: str) -> list
     """The open rows this scan adds - pure, so the rules are testable without a terminal."""
     check_payload(payload, spec)
     busy = {r["symbol"] for r in open_by_symbol(rows).values()}
+    known = {r.get("signal_id") for r in rows}
     out, seen = [], set()
     for row in payload.get("results") or []:
         cur = row.get("current") or {}
@@ -110,9 +111,11 @@ def record(payload: dict, spec: dict, rows: list[dict], signal_utc: str) -> list
         if side not in ("long", "short"):
             continue
         symbol = row["symbol"]
-        # One open shadow trade per symbol: a second signal is the same bet, and
-        # counting it twice would inflate n without adding information.
-        if symbol in busy or symbol in seen:
+        signal_id = f"{payload.get('scan_id')}:{symbol}:{row.get('strategy')}:{side}"
+        # One open shadow trade per symbol, and never the same signal twice: a
+        # scheduled record runs against the same artifact every 15 minutes, and
+        # an append-only log cannot take a duplicate back.
+        if symbol in busy or symbol in seen or signal_id in known:
             continue
         ask, bid = cur.get("reference_ask"), cur.get("reference_bid")
         if not (isinstance(ask, (int, float)) and isinstance(bid, (int, float))) or ask <= bid:
@@ -129,7 +132,7 @@ def record(payload: dict, spec: dict, rows: list[dict], signal_utc: str) -> list
             continue  # no identified entry bar: cannot be settled later
         seen.add(symbol)
         out.append({
-            "event": "open", "signal_id": f"{payload.get('scan_id')}:{symbol}:{row.get('strategy')}:{side}",
+            "event": "open", "signal_id": signal_id,
             "signal_utc": signal_utc, "scan_id": payload.get("scan_id"),
             "symbol": symbol, "family": row.get("strategy"), "side": side,
             "tf": row.get("timeframe"), "bar_t": bar_t,
@@ -215,19 +218,29 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if a.command == "settle":
             import marketdata as md
-            md.connect()
-            offset = md.broker_offset()
-            cache: dict = {}
-
-            def bars_for(symbol: str):
-                if symbol not in cache:
-                    cache[symbol] = md.fetch(symbol, spec["scan"]["timeframe"], 5000, offset)
-                return cache[symbol]
-
+            import process_lock
+            # The terminal is single-occupancy: a settle that reads bars while
+            # a scan is running is how IPC timeouts and zero spreads happen.
+            lock = HERE / "funnel.lock"
+            if not process_lock.acquire(lock, 40 * 60):
+                print("another research process holds funnel.lock; not settling now")
+                return 3
             try:
-                new = settle(rows, spec, bars_for)
+                md.connect()
+                offset = md.broker_offset()
+                cache: dict = {}
+
+                def bars_for(symbol: str):
+                    if symbol not in cache:
+                        cache[symbol] = md.fetch(symbol, spec["scan"]["timeframe"], 5000, offset)
+                    return cache[symbol]
+
+                try:
+                    new = settle(rows, spec, bars_for)
+                finally:
+                    md.release_auto_selected()
             finally:
-                md.release_auto_selected()
+                process_lock.release(lock)
             append_rows(new, a.log)
             print(f"settled {len(new)} shadow trade(s); {len(open_by_symbol(rows + new))} still open")
             return 0

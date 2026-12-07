@@ -110,6 +110,22 @@ The logger exists: `forward_log.py record` appends an open row per candidate and
 `settle` closes it with the supervisor exit policy (tests in
 `tests/test_forward_log.py`). No signal has been logged yet.
 
+## Running it
+
+`run_forward.cmd` records the newest scan artifact and settles whatever has
+finished. Settlement takes `funnel.lock` and refuses while a scan owns the
+terminal, so the two never read bars at once.
+
+Registering it is a human step - it changes this machine's scheduler, which this
+tree never does as a side effect. From the execution directory:
+
+```powershell
+schtasks /create /tn HermesMT5ForwardLog /sc minute /mo 15 /tr "<this tree>\run_forward.cmd"
+```
+
+Until that task exists, signals accumulate only when someone runs
+`python forward_log.py record` by hand.
+
 ## Limits, stated
 
 - σ comes from three symbols, one family (Donchian), one day of bars. A wider

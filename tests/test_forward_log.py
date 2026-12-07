@@ -13,6 +13,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 import numpy as np
 
@@ -93,6 +94,13 @@ class Record(unittest.TestCase):
                 fl.record({**payload(candidate("EURUSD", "donchian", "long")), **bad},
                           SPEC, [], "2026-12-07T01:00:00Z")
 
+    def test_the_same_scan_is_never_recorded_twice(self):
+        # A scheduled record runs against the same artifact every 15 minutes.
+        payload_doc = payload(candidate("EURUSD", "donchian", "long"))
+        first = fl.record(payload_doc, SPEC, [], "2026-12-07T01:00:00Z")
+        self.assertEqual(len(first), 1)
+        self.assertEqual(fl.record(payload_doc, SPEC, first, "2026-12-07T01:00:00Z"), [])
+
     def test_a_candidate_without_an_identified_entry_bar_is_skipped(self):
         row = candidate("EURUSD", "donchian", "long")
         row["data"] = {}
@@ -109,6 +117,14 @@ class Record(unittest.TestCase):
 
 
 class Settle(unittest.TestCase):
+    def test_settle_refuses_the_terminal_when_a_scan_holds_it(self):
+        with tempfile.TemporaryDirectory() as d:
+            log = pathlib.Path(d) / "signals.jsonl"
+            with mock.patch("process_lock.acquire", return_value=False), \
+                 mock.patch.object(fl, "settle") as settle:
+                self.assertEqual(fl.main(["settle", "--log", str(log)]), 3)
+                settle.assert_not_called()
+
     def _open(self, side="long"):
         return fl.record(payload(candidate("SYN", "donchian", side)), SPEC, [],
                          "2026-12-07T01:00:00Z")
