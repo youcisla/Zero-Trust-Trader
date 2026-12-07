@@ -38,11 +38,12 @@ class TheDirectFormula(unittest.TestCase):
     def test_the_built_in_checks_pass(self):
         self.assertEqual(vc.check_direct(), [])
 
-    def test_the_external_oracle_reports_its_absence_honestly(self):
-        state, failures = vc.check_skfolio()
-        self.assertIn(state, ("absent", "ok", "failed"))
-        if state == "absent":
-            self.assertEqual(failures, [])
+    def test_the_external_oracles_report_their_absence_honestly(self):
+        for check in (vc.check_skfolio, vc.check_quantstats):
+            state, failures = check()
+            self.assertIn(state, ("absent", "ok", "failed"))
+            if state == "absent":
+                self.assertEqual(failures, [])
 
 
 if __name__ == "__main__":

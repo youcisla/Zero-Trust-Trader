@@ -94,19 +94,56 @@ def check_skfolio() -> tuple[str, list[str]]:
     return ("failed" if failures else "ok"), failures
 
 
+def check_quantstats() -> tuple[str, list[str]]:
+    """("absent" | "ok" | "failed", failing case names) - the second PSR oracle.
+
+    QuantStats is a maintained, widely used implementation. It annualises the
+    Sharpe by sqrt(periods) before applying the PSR formula, so `periods=1` is
+    what makes it the same quantity as ours. A disagreement can be their sample
+    variance convention or ours - it is a finding to explain either way, not
+    automatically their bug.
+    """
+    try:
+        # Optional dev-only oracle (requirements-validation.txt), absent by default.
+        from quantstats import stats as qs  # noqa: PLC0415  # pyright: ignore[reportMissingImports]
+    except Exception:
+        return "absent", []
+    failures = []
+    rng = np.random.default_rng(11)
+    series = {
+        "zero-mean": rng.normal(0.0, 0.01, 500),
+        "positive": rng.normal(0.03, 0.01, 500),
+        "skewed": rng.normal(0.01, 0.01, 500) + np.r_[5.0, np.zeros(499)],
+    }
+    for name, r in series.items():
+        try:
+            theirs = float(qs.probabilistic_sharpe_ratio(r, periods=1))
+        except Exception as exc:
+            failures.append(f"{name}: oracle raised {type(exc).__name__}")
+            continue
+        ours = psr(r)
+        if not abs(theirs - ours) <= 1e-3:
+            failures.append(f"{name}: ours {ours:.6f} vs quantstats {theirs:.6f}")
+    return ("failed" if failures else "ok"), failures
+
+
 def main() -> int:
     failures = check_direct()
     for name in failures:
         print(f"  FAIL direct: {name}")
-    state, oracle_failures = check_skfolio()
-    for name in oracle_failures:
-        print(f"  FAIL skfolio: {name}")
+    states = {}
+    for label, check in (("skfolio", check_skfolio), ("quantstats", check_quantstats)):
+        state, oracle_failures = check()
+        states[label] = state
+        for name in oracle_failures:
+            print(f"  FAIL {label}: {name}")
     print(f"  direct formula: {'ok' if not failures else 'FAILED'}")
-    print(f"  external oracle: {state}")
-    if state == "absent":
+    for label, state in states.items():
+        print(f"  external oracle {label}: {state}")
+    if all(state == "absent" for state in states.values()):
         print("  (install requirements-validation.txt in a separate venv to "
               "compare; absence is reported, never a pass)")
-    ok = not failures and state != "failed"
+    ok = not failures and "failed" not in states.values()
     print("validation crosscheck:", "ok" if ok else "FAILED")
     return 0 if ok else 1
 

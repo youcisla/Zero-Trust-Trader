@@ -8,3 +8,7 @@
 # crosscheck.py blocks adoption of the routine under test, not the fixture.
 skfolio==1.15.10
 empyrical-reloaded==0.5.13
+# QuantStats (Apache-2.0): the second PSR implementation, checked by
+# tools/validation_crosscheck.py with periods=1 so it measures the same
+# non-annualised Sharpe.
+quantstats==0.0.86
