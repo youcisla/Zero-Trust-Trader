@@ -319,6 +319,15 @@ class MaintenanceBlockTests(TreeCase):
 
 
 class TasksBlockTests(TreeCase):
+    def setUp(self):
+        super().setUp()
+        # These exercise the Windows branch on every runner: the real check is
+        # `sys.platform != "win32"`, so a Linux CI would otherwise return early
+        # and every assertion below would fail for the wrong reason.
+        patcher = mock.patch.object(status.sys, "platform", "win32")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_non_windows_skips(self):
         with mock.patch.object(status.sys, "platform", "linux"):
             text, _ = render(status.tasks_block)
