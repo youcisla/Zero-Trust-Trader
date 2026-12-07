@@ -69,7 +69,7 @@ jobs:
           python -m ruff format --check
           tools/vol_dispersion.py tools/broker_math.py tests/test_tools_market_watch.py
       # The aggregate floor was 58 when the measured number was 62; it is now
-      # three points under the measured 91 after the edge-suite pass, so a real
+      # three points under the measured 92 after the edge-suite pass, so a real
       # regression fails instead of hiding in the slack. A per-file floor on the
       # money path stops a new untested module from hiding behind a well-tested
       # old one; every value was verified against a clean full-suite run.
@@ -78,8 +78,8 @@ jobs:
         run: |
           python -m coverage run --branch --source=. --omit="tests/*,tools/*,dashboard/*" -m unittest discover -s tests
           python -m coverage report --include="*.py" --omit="tests/*,tools/*" | tee coverage.txt
-          if ! python -m coverage report --include="*.py" --omit="tests/*,tools/*" --fail-under=88; then
-            echo "::error title=coverage::the aggregate fell below the 88% floor"
+          if ! python -m coverage report --include="*.py" --omit="tests/*,tools/*" --fail-under=89; then
+            echo "::error title=coverage::the aggregate fell below the 89% floor"
             exit 1
           fi
           for spec in position_manager.py:95 tier2_patterns.py:95 make_liquid.py:95 timemachine_mt5.py:95 trials_total.py:85 desk.py:95 run_funnel.py:95 marketdata.py:95 backup_market_watch.py:95 desk_store.py:95 report_funnel.py:95 forward_log.py:90 tier1_universe.py:95 strategy_spec.py:95 policy_check.py:95; do
