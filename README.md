@@ -637,3 +637,4 @@ the dashboard/diagnostics, not in static README examples.
 | [docs/PRIOR-ART.md](docs/PRIOR-ART.md) | other trading/agent software, what we took and what we refused |
 | [dashboard/API.md](dashboard/API.md) | every HTTP route and the snapshot contract |
 | [docs/forward/FORWARD-0001.md](docs/forward/FORWARD-0001.md) | the pre-registered forward test: frozen spec, power-derived sample, retirement rule |
+| [docs/COVERAGE.md](docs/COVERAGE.md) | the coverage floors, the measured numbers, and the terminal condition that classifies every remaining gap |
