@@ -12,12 +12,13 @@ if not exist ".venv\Scripts\python.exe" (
 )
 REM Settle before record: close finished shadow trades first, then open new
 REM ones on the newest artifact. settle takes funnel.lock itself and refuses
-REM while a scan owns the terminal; exit 3 (terminal busy) is benign - the next
-REM 15-minute run settles - so it does not fail this launcher. Any other
-REM non-zero exit is propagated and stops the run.
+REM while a scan owns the terminal (exit 3) or another forward-log writer holds
+REM the log lock (exit 4). Both are benign: the next 15-minute run retries, so
+REM neither fails this launcher. Any other non-zero exit is propagated.
 ".venv\Scripts\python.exe" forward_log.py settle >> forward_scheduler.out 2>&1
 set "SETTLE_RC=%ERRORLEVEL%"
 if "%SETTLE_RC%"=="3" set "SETTLE_RC=0"
+if "%SETTLE_RC%"=="4" set "SETTLE_RC=0"
 if not "%SETTLE_RC%"=="0" exit /b %SETTLE_RC%
 REM record reads the scan artifact (no terminal) and refuses a stale one.
 ".venv\Scripts\python.exe" forward_log.py record >> forward_scheduler.out 2>&1

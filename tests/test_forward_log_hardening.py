@@ -230,7 +230,7 @@ class LogTransactions(unittest.TestCase):
                 with mock.patch("process_lock.acquire", side_effect=acquire), \
                      mock.patch("process_lock.release"), \
                      mock.patch("marketdata.connect") as connect:
-                    self.assertEqual(fl.main(["settle", "--log", str(log)]), 3)
+                    self.assertEqual(fl.main(["settle", "--log", str(log)]), 4)
                     connect.assert_not_called()
             finally:
                 process_lock.release(lock)

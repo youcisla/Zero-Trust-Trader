@@ -166,6 +166,29 @@ distinguishable from new ones.
    one day (`statistics.sigma_source`).
 6. **The 17:00 UTC session close is a weekday clock rule**, not an exchange
    calendar: no holidays and no early closes.
+7. **Retrospective admission.** A candidate skipped because its symbol had an
+   open shadow trade can be recorded later from the same artifact once that
+   trade closes. There is no persisted per-candidate decision, and `exit_utc`
+   cannot establish historical non-overlap because it is processing time.
+8. **Capture completeness.** The recorder reads only the latest
+   `tier3_results.json`: a scan overwritten between runs is lost, and nothing
+   records which scans were captured, so the denominator is not durable.
+9. **The analysis is not yet defined.** How settled events are extracted from
+   the mixed open/close log, how censored trades at the 90-day cutoff are
+   treated, the exact rounding of the half-sample look, and the
+   dependence-aware diagnostics all have to be specified and reviewed before
+   the registered test is computed. `tools/bootstrap_ci.py` cannot read the
+   mixed log as it stands.
+10. **Fill realism.** A stop fills at the stop price even when a bar gaps
+    through it, and commission, swap and slippage are zero in the frozen cost
+    model. The realized-cost condition in the success rule cannot be
+    established without demo fills (TCA); absent fills are *unknown*, not zero
+    slippage.
+11. **Provenance.** The published tag `forward-0001` (`170fa73`) points at
+    `8d44d122` and carries this file's hash, but two superseded draft tag
+    objects exist locally, so which signed tag is the authoritative record is
+    the owner's call. Its signature and the OTS proof were verified on the
+    original machine only.
 
 The mixed open/close log also cannot be fed straight to
 `tools/bootstrap_ci.py`, which expects one object per line with an `R`: a

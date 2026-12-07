@@ -47,6 +47,47 @@ def load_spec(path: Path = SPEC) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def validate_events(rows: list[dict], name: str = "log") -> None:
+    """Refuse an event stream that cannot be a real forward log.
+
+    Every row this logger writes carries the frozen spec's hash, so a row with
+    a string ``spec_hash`` is one of ours and a row without one is a foreign or
+    legacy line whose structure read_rows already checked. On our own rows the
+    stream must be a sequence of one open per signal followed by at most one
+    close: no second open, no close without its open, no open after that
+    signal's close, a finite R on every close, and one spec hash per log (rows
+    from two protocols are not one record).
+    """
+    hashes = {r["spec_hash"] for r in rows if isinstance(r.get("spec_hash"), str)}
+    if len(hashes) > 1:
+        raise Refused(f"{name} mixes spec hashes {sorted(hashes)}: "
+                      "rows from different protocols")
+    opened: set[str] = set()
+    closed: set[str] = set()
+    for n, row in enumerate(rows, 1):
+        if not isinstance(row.get("spec_hash"), str):
+            continue
+        sid = row["signal_id"]
+        event = row.get("event")
+        if event == "open":
+            if sid in closed:
+                raise Refused(f"{name} line {n}: open event for {sid} after its close")
+            if sid in opened:
+                raise Refused(f"{name} line {n}: second open event for {sid}")
+            opened.add(sid)
+        elif event == "close":
+            if sid not in opened:
+                raise Refused(f"{name} line {n}: close event for {sid} has no open")
+            value = row.get("R")
+            if (not isinstance(value, (int, float)) or isinstance(value, bool)
+                    or not math.isfinite(value)):
+                raise Refused(f"{name} line {n}: close event for {sid} has "
+                              f"R={value!r}, not a finite number")
+            closed.add(sid)
+        else:
+            raise Refused(f"{name} line {n}: {event!r} is not an open/close event")
+
+
 def read_rows(path: Path = LOG) -> list[dict]:
     if not path.exists():
         return []
@@ -67,6 +108,7 @@ def read_rows(path: Path = LOG) -> list[dict]:
         if row["event"] == "open" and not isinstance(row.get("symbol"), str):
             raise Refused(f"{path.name} line {n} has no symbol")
         rows.append(row)
+    validate_events(rows, path.name)
     return rows
 
 
@@ -106,7 +148,7 @@ def open_by_symbol(rows: list[dict]) -> dict[str, dict]:
     return out
 
 
-def _check_scan_spec(payload: dict, spec: dict) -> None:
+def _check_scan_spec(payload: dict, spec: dict, require_spec: bool = False) -> None:
     """The artifact's own spec must be the frozen configuration, field by field.
 
     ``payload["spec"]`` is ``strategy_spec.build_spec()`` at scan time: the
@@ -114,13 +156,18 @@ def _check_scan_spec(payload: dict, spec: dict) -> None:
     frozen spec - or is absent - means these signals are not evidence for the
     pre-registration, so each one is refused by name.
 
-    A payload with no spec at all is tolerated only when it also carries no
-    ``spec_hash``: that is a unit fixture, not a scan artifact. A real artifact
-    always has both, so a missing spec beside a claimed identity is a refusal.
+    ``require_spec`` is the production rule: the CLI refuses an artifact that
+    cannot say what it ran, even one that also carries no ``spec_hash``. The
+    tolerance below exists only for unit fixtures. When the artifact carries
+    both a spec and a claimed ``spec_hash``, the hash must identify that spec:
+    a claimed identity that does not hash to its own document names a protocol
+    the artifact was not produced by, which is worse than no claim at all.
     """
     scan, exit_spec, cost = spec["scan"], spec["exit"], spec["cost_model"]
     doc = payload.get("spec")
     if doc is None:
+        if require_spec:
+            raise Refused("scan spec is missing: a production artifact must say what it ran")
         if "spec" in payload or "spec_hash" in payload:
             raise Refused("scan spec is missing: the artifact does not say what it ran")
         return
@@ -155,9 +202,15 @@ def _check_scan_spec(payload: dict, spec: dict) -> None:
     for family in strategies:
         if family not in scan["families"]:
             raise Refused(f"scan spec strategies has {family!r}, which the spec never froze")
+    claimed = payload.get("spec_hash")
+    if claimed is not None:
+        import strategy_spec
+        actual = strategy_spec.spec_hash(doc)
+        if claimed != actual:
+            raise Refused(f"scan spec_hash {claimed!r} does not identify its spec ({actual})")
 
 
-def check_payload(payload: dict, spec: dict) -> None:
+def check_payload(payload: dict, spec: dict, require_spec: bool = False) -> None:
     """The scan must be the frozen configuration, or its signals are not the test."""
     scan, stats = spec["scan"], spec["statistics"]
     gate = "t" if payload.get("gate") == "t" else "z"
@@ -175,12 +228,13 @@ def check_payload(payload: dict, spec: dict) -> None:
             raise Refused(f"{row.get('symbol')}: family {row.get('strategy')} is not in the spec")
     if stats["n_min"] <= 0:  # a spec that never states its sample cannot be tested
         raise Refused("spec has no n_min")
-    _check_scan_spec(payload, spec)
+    _check_scan_spec(payload, spec, require_spec=require_spec)
 
 
-def record(payload: dict, spec: dict, rows: list[dict], signal_utc: str) -> list[dict]:
+def record(payload: dict, spec: dict, rows: list[dict], signal_utc: str,
+           require_spec: bool = False) -> list[dict]:
     """The open rows this scan adds - pure, so the rules are testable without a terminal."""
-    check_payload(payload, spec)
+    check_payload(payload, spec, require_spec=require_spec)
     # An artifact is evidence for the moment it was made. If the log already
     # holds a newer signal, this one is stale (an old file retried after a
     # newer scan was recorded) and must be refused, not appended out of order:
@@ -271,16 +325,22 @@ def settle(rows: list[dict], spec: dict, bars_for) -> list[dict]:
     return out
 
 
-def _stamp(payload: dict, now: str) -> str:
+def _stamp(payload: dict, now: str, *, required: bool = False) -> str:
     """The scan's own UTC time when it has one, so a row is dated by the signal.
 
     `generated_utc` is written by tier3 as "YYYY-MM-DD HH:MM:SS"; a row logged
-    minutes later must not claim the later time.
+    minutes later must not claim the later time. ``required`` is the production
+    rule: an artifact that cannot say when it was generated is refused rather
+    than dated by the moment it happened to be read. The ``now`` fallback stays
+    for the pure helper's unit tests.
     """
     raw = str(payload.get("generated_utc") or "")
     try:
         return datetime.strptime(raw, "%Y-%m-%d %H:%M:%S").strftime("%Y-%m-%dT%H:%M:%SZ")
     except ValueError:
+        if required:
+            raise Refused(f"scan artifact has no usable generated_utc ({raw!r}): "
+                          "a row must be dated by the signal, not by when it was read")
         return now
 
 
@@ -310,8 +370,16 @@ def _record(a, spec: dict) -> int:
         if not a.results.exists():
             raise Refused(f"no scan artifact at {a.results.name}")
         payload = json.loads(a.results.read_text(encoding="utf-8"))
-        new = record(payload, spec, rows,
-                     _stamp(payload, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
+        now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        # A payload that carries a spec_hash claims to be a production scan:
+        # it must say both what it ran and when it was generated. A payload
+        # without one is a unit fixture (the distinction _check_scan_spec
+        # already draws) and keeps the helper's fallback. A malformed time is
+        # refused whenever one is supplied at all.
+        claimed = "spec_hash" in payload
+        signal_utc = _stamp(payload, now,
+                            required=claimed or "generated_utc" in payload)
+        new = record(payload, spec, rows, signal_utc, require_spec=claimed)
         append_rows(new, a.log)
         print(f"recorded {len(new)} shadow signal(s); {len(open_by_symbol(rows + new))} open")
         return 0
@@ -331,7 +399,7 @@ def _settle(a, spec: dict) -> int:
         lock = _acquire_log_lock(a.log)
         if lock is None:
             print(f"another forward-log writer holds {_log_lock_path(a.log).name}; not settling now")
-            return 3
+            return 4
         try:
             rows = read_rows(a.log)
             md.connect()
