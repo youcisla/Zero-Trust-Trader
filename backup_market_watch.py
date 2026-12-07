@@ -41,6 +41,10 @@ def artifact_symbols() -> set[str]:
         except Exception as e:
             print(f"  ! {fname}: {e}")
             continue
+        if not isinstance(doc, dict):
+            # A valid JSON list is not a scan artifact; .get on it used to raise.
+            print(f"  ! {fname}: not a JSON object")
+            continue
         for key in ("top", "all_hits", "deduped"):
             for row in doc.get(key, []) or []:
                 if isinstance(row, dict) and row.get("symbol"):
@@ -55,31 +59,41 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--restore", action="store_true")
     a = ap.parse_args()
-    mt5.initialize()
+    if not mt5.initialize():
+        # It used to be ignored, and symbols_get() is None on a dead terminal:
+        # the command died with a TypeError and no message.
+        print(f"terminal unavailable: {mt5.last_error()}")
+        return 2
+    try:
+        if a.restore:
+            if not OUT.exists():
+                print(f"no backup at {OUT}")
+                return 1
+            try:
+                rows = json.loads(OUT.read_text())["symbols"]
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                print(f"backup unreadable: {e}")
+                return 1
+            n = sum(1 for r in rows if mt5.symbol_select(r["name"], True))
+            print(f"restored {n}/{len(rows)} symbols into Market Watch")
+            return 0
 
-    if a.restore:
-        if not OUT.exists():
-            print(f"no backup at {OUT}")
-            return 1
-        rows = json.loads(OUT.read_text())["symbols"]
-        n = sum(1 for r in rows if mt5.symbol_select(r["name"], True))
-        print(f"restored {n}/{len(rows)} symbols into Market Watch")
+        ours = artifact_symbols()
+        rows = [{"name": s.name, "path": s.path, "description": s.description}
+                for s in mt5.symbols_get() or []
+                if s.visible and s.name not in ours]
+        rows.sort(key=lambda r: r["name"])
+        OUT.write_text(json.dumps(
+            {"_note": "Market Watch symbols not owned by the MT5 funnel. Restore with "
+                      "python backup_market_watch.py --restore",
+             "saved_utc": __import__("datetime").datetime.now(
+                 __import__("datetime").timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
+             "count": len(rows), "symbols": rows}, indent=2) + "\n")
+        print(f"wrote {OUT.name}: {len(rows)} personal symbols")
         return 0
-
-    ours = artifact_symbols()
-    rows = [{"name": s.name, "path": s.path, "description": s.description}
-            for s in mt5.symbols_get()
-            if s.visible and s.name not in ours]
-    rows.sort(key=lambda r: r["name"])
-    OUT.write_text(json.dumps(
-        {"_note": "Market Watch symbols not owned by the MT5 funnel. Restore with "
-                  "python backup_market_watch.py --restore",
-         "saved_utc": __import__("datetime").datetime.now(
-             __import__("datetime").timezone.utc).strftime("%Y-%m-%d %H:%M:%S"),
-         "count": len(rows), "symbols": rows}, indent=2) + "\n")
-    print(f"wrote {OUT.name}: {len(rows)} personal symbols")
-    mt5.shutdown()
-    return 0
+    finally:
+        # Both paths, not only the backup path.
+        mt5.shutdown()
 
 
 if __name__ == "__main__":
