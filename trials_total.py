@@ -245,9 +245,14 @@ def _load_anchor(log: Path) -> dict | None:
         data = json.loads(p.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             raise ValueError("not an object")
-        int(data["count"])
-        str(data["signed_tail"])
-        str(data["sig"])
+        # Types are part of the anchor, not a detail to coerce: the signature is
+        # an f-string over count|tail, so a type-only edit ("10" for 10) keeps it
+        # valid and then `int < str` crashed verify(). Refuse instead, so it
+        # reports broken.
+        if (type(data["count"]) is not int
+                or not isinstance(data["signed_tail"], str)
+                or not isinstance(data["sig"], str)):
+            raise ValueError("anchor fields have the wrong type")
         return data
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise ValueError(f"ledger anchor is unreadable: {exc}") from exc
