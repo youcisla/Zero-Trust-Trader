@@ -55,13 +55,15 @@ class TheUniverseSentence(unittest.TestCase):
     def test_one_number_for_the_universe(self):
         import json
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        canon = re.findall(r"1,711 quoted → \d+ tradable[^.]*?(\d+) liquid", readme)
+        # The quoted/tradable counts move with the broker; the liquid count is
+        # the one the universe artifact also holds, so that is what is compared.
+        canon = re.findall(r"[\d,]+ quoted → [\d,]+ tradable[^.]*?([\d,]+) liquid", readme)
         self.assertTrue(canon, "README.md lost its canonical universe sentence")
         universe = ROOT / "liquid_universe.json"
         if not universe.exists():
             self.skipTest("runtime artifact absent (fresh clone or CI)")
         count = json.loads(universe.read_text(encoding="utf-8"))["count"]
-        self.assertEqual(int(canon[0]), count,
+        self.assertEqual(int(canon[0].replace(",", "")), count,
                          f"README says {canon[0]} liquid, liquid_universe.json says {count}")
 
 
