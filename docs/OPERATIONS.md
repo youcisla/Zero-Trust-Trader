@@ -126,6 +126,26 @@ JSON hash) beside the `APPROVED` decision. The bridge must enforce the same
 limits independently before any real-money use; this tool informs a human, it
 does not gate execution.
 
+## Recovering a crashed scan's trial count
+
+A scan that dies before its stage artifact can be read logs
+`total_tests=UNKNOWN scan_id=<id>`. From that moment `trials_total.total()`
+refuses every later scan: an unknown count could be hiding trials, and the bar
+must never be computed from an undercount. The id belongs to a finished run, so
+nothing in the pipeline can resolve it; the repair is one appended, signed row:
+
+```bash
+python tools/reconcile_trials.py --scan-id <id> --total-tests <n>
+python tools/reconcile_trials.py --scan-id <id> --total-tests <n> --dry-run
+```
+
+Take `<n>` from the failed scan's own `tier2_candidates.json` (`total_tests`) when
+it exists; if it does not, use a documented upper bound for the symbols and
+families that ran and say so in `--reason`. The tool refuses an unknown id, a
+scan that is already resolved, a count below one already recorded, and a broken
+chain, and it advances the anchor with the row. Keep the crashed row: it is part
+of the history, and the reconciled row is the repair, not a replacement.
+
 ## Off-box ledger anchoring
 
 `ledger_head.json` sits beside the ledger it protects, so a same-machine
