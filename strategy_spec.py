@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 
 import cost_model
 
@@ -74,3 +75,47 @@ def build_data_manifest(a, src: dict) -> dict:
         "strategies": src.get("strategies"),
         "shortlist": shortlist,
     }
+
+
+# Every section a pre-registered forward spec needs to be decidable before it
+# starts (docs/forward/FORWARD-0001.json is the first one).
+FORWARD_REQUIRED = (
+    "forward_id", "created_utc", "question", "primary_metric", "universe_rule",
+    "data_sources", "cost_model", "scan", "exit", "signal", "statistics",
+    "duration", "operational_slos", "retirement_rule", "success_rule",
+    "shadow_log", "pre_registration", "spec_hash",
+)
+
+
+def forward_spec_hash(spec: dict) -> str:
+    """The pre-registration hash: canonical spec with `spec_hash` removed, first 32 hex."""
+    body = {k: v for k, v in spec.items() if k != "spec_hash"}
+    return hashlib.sha256(canonical(body).encode()).hexdigest()[:32]
+
+
+def check_forward_spec(path: Path) -> list[str]:
+    """Problems with a pre-registered forward spec; empty when it is verifiable.
+
+    A pre-registration is evidence only if a third party can recompute its hash
+    and every field the protocol needs is present. An unreadable file, a hash
+    mismatch, or an empty retirement rule is a refusal, never a warning.
+    """
+    try:
+        spec = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return [f"{path.name}: unreadable ({exc})"]
+    if not isinstance(spec, dict):
+        return [f"{path.name}: not a JSON object"]
+    problems = [f"missing field: {k}" for k in FORWARD_REQUIRED if k not in spec]
+    if "spec_hash" in spec and forward_spec_hash(spec) != spec["spec_hash"]:
+        problems.append(f"spec_hash does not verify: recorded {spec['spec_hash']}, "
+                        f"file hashes to {forward_spec_hash(spec)}")
+    stats = spec.get("statistics") or {}
+    if stats and not (0 < float(stats.get("alpha_one_sided", 0)) < 0.5):
+        problems.append("statistics.alpha_one_sided must be in (0, 0.5)")
+    if stats and int(stats.get("n_min", 0)) <= 0:
+        problems.append("statistics.n_min must be declared before the test")
+    rules = spec.get("retirement_rule")
+    if isinstance(rules, list) and not rules:
+        problems.append("retirement_rule is empty: a test with no stop is not pre-registered")
+    return problems

@@ -234,6 +234,7 @@ scheduled — they answer a question on demand.
 | `cost_stress.py` | re-runs the shortlist across 0.5×–3× spread and 0–1-spread slippage; reports corrected gate margin and expectancy under each cell |
 | `stability.py` | re-runs the shortlist across local parameter perturbations (Donchian/ATR/RR/horizon); a single passing cell is a spike, not a plateau |
 | `walkforward.py` | purged walk-forward windows: which bars train, which test, and the gap a look-ahead label needs before the boundary |
+| `forward_check.py` | verify a pre-registered forward-test spec: its hash recomputes from the file, every required field exists, and the retirement rule is not empty |
 | `bootstrap_ci.py` | stationary-bootstrap 95% interval on mean R from a list of R values (JSON/JSONL/CSV); autocorrelation-aware, diagnostic only, never a gate |
 | `forward_power.py` | trades needed for 80%/90% power to detect a given mean R and dispersion; the forward-test sample is declared from this before it starts |
 | `anchor_ledger.py` | emit and verify a signed statement about `funnel_history.log` that can live in another failure domain; catches a same-machine rollback the local anchor cannot |
@@ -632,3 +633,4 @@ the dashboard/diagnostics, not in static README examples.
 | [docs/ALTERNATIVES.md](docs/ALTERNATIVES.md) | the charting platforms, and why none changes the source |
 | [docs/PRIOR-ART.md](docs/PRIOR-ART.md) | other trading/agent software, what we took and what we refused |
 | [dashboard/API.md](dashboard/API.md) | every HTTP route and the snapshot contract |
+| [docs/forward/FORWARD-0001.md](docs/forward/FORWARD-0001.md) | the pre-registered forward test: frozen spec, power-derived sample, retirement rule |

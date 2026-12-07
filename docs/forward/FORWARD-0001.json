@@ -1,0 +1,167 @@
+{
+ "forward_id": "FORWARD-0001",
+ "policy_version": 1,
+ "created_utc": "2026-12-07",
+ "question": "Does the Tier 3 shortlist have positive net mean R on bars it has never seen?",
+ "primary_metric": "net mean R per closed shadow trade",
+ "universe_rule": "liquid_universe.json at signal time; rebuilt daily, never edited by hand",
+ "data_sources": {
+  "bars": "MetaTrader5 M15 closed bars via marketdata.fetch (the broker that fills the orders)",
+  "spread": "validated live ask-bid at signal time via marketdata.tick_spread",
+  "offset": "marketdata.broker_offset (freshest of a probe set, rounded to 30 min)"
+ },
+ "cost_model": {
+  "version": "cm-v1",
+  "spread": "one round trip, charged on entry for a long and on exit for a short",
+  "commission_r": 0.0,
+  "swap_r_per_day": 0.0,
+  "limitations": "gaps are whatever the bars contain; no queue, latency or slippage beyond the spread"
+ },
+ "scan": {
+  "timeframe": "M15",
+  "entry_window_utc": "05:00-17:00",
+  "session_matrix": [
+   [
+    "05:00",
+    "08:00",
+    [
+     "donchian"
+    ]
+   ],
+   [
+    "08:00",
+    "13:00",
+    [
+     "donchian",
+     "bollinger"
+    ]
+   ],
+   [
+    "13:00",
+    "17:00",
+    [
+     "donchian",
+     "rsi",
+     "bollinger"
+    ]
+   ]
+  ],
+  "families": [
+   "donchian",
+   "rsi",
+   "bollinger"
+  ],
+  "donchian": {
+   "n": 20,
+   "ema_fast": 50,
+   "ema_slow": 200
+  },
+  "rsi": {
+   "n": 14,
+   "low": 35.0,
+   "high": 65.0
+  },
+  "bollinger": {
+   "n": 20,
+   "k": 2.0
+  },
+  "atr": {
+   "n": 14,
+   "stop_k": 1.5,
+   "definition": "simple mean of true range"
+  },
+  "rr": 1.5,
+  "shortlist_max": 5,
+  "corr_max": 0.7
+ },
+ "exit": {
+  "policy": "trail-stop-v1",
+  "horizon_bars": 32,
+  "session_close_utc": "17:00",
+  "cfg": {
+   "be_r": 1.0,
+   "be_lock_r": 0.0,
+   "trail_k": 2.0,
+   "initial_k": 2.0,
+   "min_step_atr": 0.1
+  }
+ },
+ "signal": {
+  "unit": "one Tier 3 candidate with a proposed side",
+  "entry_fill": "the quote at signal time: ask for a long, bid for a short (the reference the deep test publishes)",
+  "stop": "entry -/+ 1.5 x ATR14 at the signal bar",
+  "overlap_rule": "at most one open shadow trade per symbol; a second signal on that symbol is not a new observation",
+  "survivors": "recorded descriptively; no claim until their own sample reaches n_min"
+ },
+ "statistics": {
+  "hypothesis": "mean R > 0",
+  "alpha_one_sided": 0.05,
+  "power": 0.8,
+  "mu_min_R": 0.1,
+  "sigma_R": 1.615,
+  "sigma_source": "pooled sample sd of R over 1,339 donchian shadow trades on EURUSD, XAUUSD and BTCUSD (2026-12-07)",
+  "n_min": 1613,
+  "n_at_90_power": 2234,
+  "interim_look": "one futility look at n_min/2: stop if the one-sided 95% upper bound on mean R is below 0; no efficacy claim is made there",
+  "final_test": "one one-sided t test at n_min, alpha 0.05, no peeking between"
+ },
+ "duration": {
+  "starts": "the first recorded shadow signal",
+  "max_days": 90,
+  "if_underpowered": "report undetermined; a single extension needs a new pre-registration, never a silent one"
+ },
+ "operational_slos": {
+  "scan_cadence": "at least 90% of in-window 15-min slots attempted or cleanly no-opped on the lock",
+  "dashboard": "heartbeat younger than 60 s",
+  "integrity": "ledger chain verifies at every scan; zero unresolved severity-1 incidents"
+ },
+ "retirement_rule": [
+  "at n_min with the lower 95% bound on mean R <= 0: retire the strategy search, keep the machinery as a demonstrator, publish the negative result",
+  "at max_days with fewer than n_min trades: undetermined; no promotion and no extension without a new pre-registration",
+  "any unresolved severity-1 incident: the clock stops until it is closed",
+  "no parameter sweep on the same record after a failure"
+ ],
+ "success_rule": [
+  "lower 95% bound on mean R > 0 at n_min",
+  "the realized cost surface is inside the model (spread recorded per trade; no commission or swap charged)",
+  "no unresolved severity-1 incident",
+  "then - and only then - a survivor-level test is pre-registered, and any execution decision still needs the human APPROVED and the bridge consent"
+ ],
+ "shadow_log": {
+  "path": "docs/forward/signals-0001.jsonl",
+  "append_only": true,
+  "row_fields": [
+   "event",
+   "signal_id",
+   "signal_utc",
+   "bar_t",
+   "scan_id",
+   "symbol",
+   "family",
+   "side",
+   "tf",
+   "entry_px",
+   "spread_px",
+   "stop_px",
+   "risk_px",
+   "atr14",
+   "z",
+   "t",
+   "p_perm",
+   "z_crit",
+   "trials_cumulative",
+   "exit_utc",
+   "exit_reason",
+   "exit_px",
+   "R",
+   "spec_hash"
+  ],
+  "forbidden": "no account number, server name, ticket or order id: no order is ever placed"
+ },
+ "pre_registration": {
+  "hash_rule": "sha256 of strategy_spec.canonical(spec) with the spec_hash field removed, first 32 hex",
+  "external_timestamp": "signed git tag forward-0001 (SSH/ED25519) on the commit that publishes this file; an RFC 3161 / OpenTimestamps stamp is still pending and must be published before the first signal",
+  "logger": "forward_log.py: record after each scan, settle after the exit (docs/forward/signals-0001.jsonl; tests/test_forward_log.py)"
+ },
+ "spec_hash": "63afa51b623157b96f44b16064629be6"
+}

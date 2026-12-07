@@ -1,0 +1,125 @@
+# FORWARD-0001 - pre-registered forward test
+
+**Machine-readable spec:** [`FORWARD-0001.json`](FORWARD-0001.json) - the frozen
+parameters, the power analysis and the decision rules.
+**Spec hash (sha256, 32 hex):** `63afa51b623157b96f44b16064629be6`
+**Verify:** `python tools/forward_check.py`
+
+This is the forward-evidence protocol the 2026-12-04 audit asks for
+(`docs/audit-2026-12-04.md`, N4 and Phase 4) and the one the last review said a
+professional would start before adding anything else. It is written *before* the
+first signal, which is the only thing that makes it evidence.
+
+---
+
+## The question
+
+> Does the Tier 3 shortlist have positive net mean R on bars it has never seen?
+
+One question, one primary metric (mean R per closed shadow trade, after the
+spread), one test. Everything else is descriptive.
+
+## Why the shortlist, and not only the survivors
+
+The final gate is the thing being demonstrated, so the instinct is to forward-test
+only survivors. That test cannot be powered: at the current cumulative bar
+(≈5.18 over 221,546 trials) the expected number of survivors is approximately
+zero, so "n = 1,613" would be a promise with no arrival rate behind it. The
+shortlist - the candidates Tier 3 actually deep-tests, with a proposed side -
+arrives at about five per scan, and it is still selected (the best of the matrix),
+so it is the right thing to ask first: *does the selection have any forward edge
+at all?* If it does, a survivor-level test is the next pre-registration. If it
+does not, the families are retired and the gate never mattered.
+
+Survivors are still recorded, descriptively. No claim is made from them until
+their own sample reaches the same `n_min`.
+
+## The frozen spec
+
+Everything that can change a verdict is in `FORWARD-0001.json` and hashed:
+timeframe, session matrix, family parameters, ATR definition and stop multiple,
+horizon, session close, exit configuration, permutation count, seed, correlation
+cap, shortlist size, cost-model version, universe rule, entry rule, overlap rule,
+primary metric, alpha, power, `n_min`, duration, SLOs and the retirement rule.
+
+The hash rule, stated so anyone can recompute it: sha256 of
+`strategy_spec.canonical(spec)` with the `spec_hash` field removed, first 32 hex.
+`python tools/forward_check.py` does exactly that and also refuses a spec that is
+missing a required field or an empty retirement rule.
+
+## Sample size
+
+Measured, not assumed: the pooled sample standard deviation of R over 1,339
+Donchian shadow trades on EURUSD, XAUUSD and BTCUSD is **σ = 1.615** (2026-12-07,
+the live exit policy, spread charged). With a minimum edge worth detecting of
+**μ = 0.10 R**, one-sided α = 0.05:
+
+| Power | Trades needed |
+| --- | --- |
+| 80% | **1,613** |
+| 90% | 2,234 |
+
+At the shortlist's upper bound of five candidates per scan and 48 in-window
+scans, 1,613 trades is about a week; at 50 eligible trades a day it is about a
+month. **Maximum duration: 90 days**, which is a stop, not a target.
+
+## The shadow protocol
+
+No order is placed, ever. For each Tier 3 candidate with a proposed side the
+protocol records a hypothetical fill and follows it with the supervisor's own
+exit rules:
+
+- **entry**: the quote at signal time - ask for a long, bid for a short - as
+  the deep test published it;
+- **stop**: entry ∓ 1.5 × ATR14 at the signal bar;
+- **exit**: `position_manager.next_stop` (trail, break-even), the 17:00 UTC
+  session close, or the 32-bar horizon - the live policy, not a fixed target;
+- **overlap**: at most one open shadow trade per symbol. A second signal on a
+  busy symbol is not a second observation, so it is not recorded as one.
+
+Each row is one line of `docs/forward/signals-0001.jsonl` with the fields in the
+spec: signal time, the entry bar timestamp the scan evaluated, scan id, symbol, family, side, entry, spread, stop, risk, ATR,
+z, t, permutation p, the corrected bar and cumulative trials at the time, then
+the exit time, reason, price and R. No account number, server name, ticket or
+order id - none of those exist in a shadow.
+
+## Monitoring and decision
+
+- **One interim look**, at `n_min / 2`, for futility only: stop if the one-sided
+  95% upper bound on mean R is below zero. No efficacy claim is made there.
+- **One final test** at `n_min`: a one-sided t test of mean R > 0 at α = 0.05.
+  No peeking between looks.
+- **Success** requires the lower 95% bound above zero, the realized cost surface
+  inside the model, and no unresolved severity-1 incident. Even then it promotes
+  only to a pre-registered survivor-level test; any execution decision still
+  needs the human `APPROVED` and the bridge consent.
+- **Retirement**: a failed primary test retires the strategy search, keeps the
+  machinery as the demonstrator, and publishes the negative result. No parameter
+  sweep on the same record afterwards. A 90-day limit with too few trades is
+  *undetermined*, never a promotion.
+
+## What is not in place yet (OPEN, and it blocks the start)
+
+1. **External timestamp.** The signed tag `forward-0001` (SSH/ED25519) covers the
+   commit that publishes this spec. The RFC 3161 / OpenTimestamps stamp of
+   `FORWARD-0001.json` is still pending - the OTS client cannot load OpenSSL on
+   this machine - and must be published before the first signal.
+2. The spec must be committed and tagged *before* the first signal, and the tag
+   is the start line.
+
+The logger itself now exists: `forward_log.py record` appends an open row per
+candidate and `settle` closes it with the supervisor exit policy (tests in
+`tests/test_forward_log.py`). No signal has been logged yet.
+
+## Limits, stated
+
+- σ comes from three symbols, one family (Donchian), one day of bars. A wider
+  sample would change `n_min`, which is why it is declared here rather than
+  discovered later.
+- Shadow fills are hypothetical: the entry is a bar close plus the recorded
+  spread, not a fill. This is why the cost model is part of the decision rule.
+- The shortlist is not the survivor set. A positive result here says the
+  selection has forward edge, not that the final gate does.
+- Overlapping signals are only partly removed by the one-per-symbol rule; the
+  final analysis should report the stationary-bootstrap interval beside the
+  parametric one.
