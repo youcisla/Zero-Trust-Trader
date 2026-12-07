@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 
 # Conservative defaults, stated so they can be argued with.
 LIMITS = {"max_open_risk_pct": 2.0, "max_class_risk_pct": 1.0,
@@ -65,10 +66,12 @@ def assess(positions, infos: dict, account, limits: dict | None = None) -> dict:
         equity = float(account.equity)
     except (AttributeError, TypeError, ValueError):
         return {"state": "unknown", "reason": "equity unavailable"}
-    if equity <= 0:
+    # NaN compares False with <=, so it used to skip every percentage check and
+    # report within_budget: True. A non-finite equity is an unknown book.
+    if not math.isfinite(equity) or equity <= 0:
         # A percentage of nothing is not a limit: 0 equity would silently skip
         # every percentage check.
-        return {"state": "unknown", "reason": f"nonpositive equity ({equity})"}
+        return {"state": "unknown", "reason": f"nonpositive or non-finite equity ({equity})"}
     currency = str(getattr(account, "currency", "") or "")
     rows = [position_risk(p, infos.get(str(p.symbol)), currency) for p in positions]
     priced = [r for r in rows if r["risk"] is not None]
@@ -79,7 +82,13 @@ def assess(positions, infos: dict, account, limits: dict | None = None) -> dict:
         heat[r["class"]] = round(heat.get(r["class"], 0.0) + r["risk"], 2)
     margin_level = getattr(account, "margin_level", None)
     margin_level = float(margin_level) if margin_level not in (None, 0) else None
-    free = float(getattr(account, "margin_free", 0.0) or 0.0)
+    if margin_level is not None and not math.isfinite(margin_level):
+        margin_level = None  # NaN would compare False with every limit
+    try:
+        free = float(getattr(account, "margin_free", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        free = float("nan")
+    free_out = round(free, 2) if math.isfinite(free) else None
     stress = round(open_risk * float(limits["gap_stress_multiple"]), 2)
     pct = (lambda v: round(100.0 * v / equity, 2)) if equity > 0 else (lambda v: None)
     breach = []
@@ -100,7 +109,7 @@ def assess(positions, infos: dict, account, limits: dict | None = None) -> dict:
         "positions": rows, "open_risk": open_risk,
         "open_risk_pct": pct(open_risk), "class_heat": heat,
         "gap_stress": stress, "gap_stress_pct": pct(stress),
-        "margin_level": margin_level, "margin_free": round(free, 2),
+        "margin_level": margin_level, "margin_free": free_out,
         "limits": limits, "breaches": breach,
         "within_budget": not breach,
     }
