@@ -13,9 +13,12 @@ from __future__ import annotations
 import sys
 from decimal import Decimal
 
-from mt5_mcp.config import load_config
-from mt5_mcp.policy.preflight import PreflightInputs, check_preflight_limits
-from mt5_mcp.types import OrderRequest
+# The bridge is an external package that lives on the trading machine and is
+# deliberately not a dependency of this tree, so CI cannot resolve it. Typed
+# against the installed copy where present; unresolved is a known absence.
+from mt5_mcp.config import load_config  # pyright: ignore[reportMissingImports]
+from mt5_mcp.policy.preflight import PreflightInputs, check_preflight_limits  # pyright: ignore[reportMissingImports]
+from mt5_mcp.types import OrderRequest  # pyright: ignore[reportMissingImports]
 
 
 def requires_approval(cfg, volume: Decimal, price: Decimal) -> bool:
