@@ -2,7 +2,7 @@
 
 **Machine-readable spec:** [`FORWARD-0001.json`](FORWARD-0001.json) - the frozen
 parameters, the power analysis and the decision rules.
-**Spec hash (sha256, 32 hex):** `63afa51b623157b96f44b16064629be6`
+**Spec hash (sha256, 32 hex):** `125fa1756ca463e40594541fbe4a631a`
 **Verify:** `python tools/forward_check.py`
 
 This is the forward-evidence protocol the 2026-12-04 audit asks for
@@ -98,17 +98,16 @@ order id - none of those exist in a shadow.
   sweep on the same record afterwards. A 90-day limit with too few trades is
   *undetermined*, never a promotion.
 
-## What is not in place yet (OPEN, and it blocks the start)
+## Before the first signal
 
 1. **External timestamp.** The signed tag `forward-0001` (SSH/ED25519) covers the
-   commit that publishes this spec. The RFC 3161 / OpenTimestamps stamp of
-   `FORWARD-0001.json` is still pending - the OTS client cannot load OpenSSL on
-   this machine - and must be published before the first signal.
-2. The spec must be committed and tagged *before* the first signal, and the tag
-   is the start line.
+   commit that publishes this spec, and `FORWARD-0001.json.ots` is an
+   OpenTimestamps proof of the file (three calendar attestations, pending Bitcoin
+   confirmation - upgrade it with `ots upgrade` later).
+2. The spec must stay committed and tagged; the tag is the start line.
 
-The logger itself now exists: `forward_log.py record` appends an open row per
-candidate and `settle` closes it with the supervisor exit policy (tests in
+The logger exists: `forward_log.py record` appends an open row per candidate and
+`settle` closes it with the supervisor exit policy (tests in
 `tests/test_forward_log.py`). No signal has been logged yet.
 
 ## Limits, stated

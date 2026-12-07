@@ -160,8 +160,8 @@
  },
  "pre_registration": {
   "hash_rule": "sha256 of strategy_spec.canonical(spec) with the spec_hash field removed, first 32 hex",
-  "external_timestamp": "signed git tag forward-0001 (SSH/ED25519) on the commit that publishes this file; an RFC 3161 / OpenTimestamps stamp is still pending and must be published before the first signal",
+  "external_timestamp": "signed git tag forward-0001 (SSH/ED25519) on the commit that publishes this file, and an OpenTimestamps proof beside it (FORWARD-0001.json.ots; upgrade it to the Bitcoin attestation later) - both published before the first signal",
   "logger": "forward_log.py: record after each scan, settle after the exit (docs/forward/signals-0001.jsonl; tests/test_forward_log.py)"
  },
- "spec_hash": "63afa51b623157b96f44b16064629be6"
+ "spec_hash": "125fa1756ca463e40594541fbe4a631a"
 }
