@@ -57,6 +57,12 @@ def read_rows(path: Path = LOG) -> list[dict]:
             raise Refused(f"{path.name} line {n} is not JSON: {exc}") from exc
         if not isinstance(row, dict) or row.get("event") not in ("open", "close"):
             raise Refused(f"{path.name} line {n} is not an open/close row")
+        # Identity is required by every reader downstream: a row without it used
+        # to raise a bare KeyError from open_by_symbol, outside main's handler.
+        if not isinstance(row.get("signal_id"), str):
+            raise Refused(f"{path.name} line {n} has no signal_id")
+        if row["event"] == "open" and not isinstance(row.get("symbol"), str):
+            raise Refused(f"{path.name} line {n} has no symbol")
         rows.append(row)
     return rows
 
@@ -73,10 +79,20 @@ def append_rows(rows: list[dict], path: Path = LOG) -> None:
 
 
 def open_by_symbol(rows: list[dict]) -> dict[str, dict]:
-    """signal_id -> open row, for every open row that has no close row yet."""
+    """signal_id -> open row, for every open row that has no close row yet.
+
+    Refuses a row without identity instead of letting a later subscript raise a
+    bare KeyError: the log is append-only, so a corrupt row is a fact to report.
+    """
     closed = {r.get("signal_id") for r in rows if r["event"] == "close"}
-    return {r["signal_id"]: r for r in rows
-            if r["event"] == "open" and r.get("signal_id") not in closed}
+    out = {}
+    for r in rows:
+        if r["event"] != "open" or r.get("signal_id") in closed:
+            continue
+        if not isinstance(r.get("signal_id"), str) or not isinstance(r.get("symbol"), str):
+            raise Refused("log row has no signal_id/symbol")
+        out[r["signal_id"]] = r
+    return out
 
 
 def check_payload(payload: dict, spec: dict) -> None:
