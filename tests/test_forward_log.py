@@ -137,5 +137,15 @@ class Settle(unittest.TestCase):
         self.assertEqual(fl.settle(self._open(), SPEC, lambda symbol: None), [])
 
 
+class Stamp(unittest.TestCase):
+    def test_a_row_is_dated_by_the_scan_when_it_has_a_time(self):
+        self.assertEqual(fl._stamp({"generated_utc": "2026-12-07 10:01:44"},
+                                   "2026-12-07T10:07:00Z"), "2026-12-07T10:01:44Z")
+
+    def test_a_missing_or_garbled_scan_time_falls_back_to_now(self):
+        self.assertEqual(fl._stamp({}, "NOW"), "NOW")
+        self.assertEqual(fl._stamp({"generated_utc": "not a time"}, "NOW"), "NOW")
+
+
 if __name__ == "__main__":
     unittest.main()

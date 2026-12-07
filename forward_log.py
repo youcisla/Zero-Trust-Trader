@@ -180,6 +180,19 @@ def settle(rows: list[dict], spec: dict, bars_for) -> list[dict]:
     return out
 
 
+def _stamp(payload: dict, now: str) -> str:
+    """The scan's own UTC time when it has one, so a row is dated by the signal.
+
+    `generated_utc` is written by tier3 as "YYYY-MM-DD HH:MM:SS"; a row logged
+    minutes later must not claim the later time.
+    """
+    raw = str(payload.get("generated_utc") or "")
+    try:
+        return datetime.strptime(raw, "%Y-%m-%d %H:%M:%S").strftime("%Y-%m-%dT%H:%M:%SZ")
+    except ValueError:
+        return now
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -195,7 +208,8 @@ def main(argv: list[str] | None = None) -> int:
             if not a.results.exists():
                 raise Refused(f"no scan artifact at {a.results.name}")
             payload = json.loads(a.results.read_text(encoding="utf-8"))
-            new = record(payload, spec, rows, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
+            new = record(payload, spec,
+                         rows, _stamp(payload, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
             append_rows(new, a.log)
             print(f"recorded {len(new)} shadow signal(s); {len(open_by_symbol(rows + new))} open")
             return 0
