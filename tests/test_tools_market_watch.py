@@ -101,10 +101,12 @@ class TestMarketWatch(unittest.TestCase):
             )
             vd.UNIVERSE = universe
             # main() is research-decorated; keep the test's row out of the tree.
-            with unittest.mock.patch.object(
-                    vd.research_ledger, "LOG",
-                    Path(tmp) / "research_history.log"), \
-                    contextlib.redirect_stdout(io.StringIO()):
+            with (
+                unittest.mock.patch.object(
+                    vd.research_ledger, "LOG", Path(tmp) / "research_history.log"
+                ),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
                 vd.main([])
         self.assertEqual(self.state["visible"], {"EURUSD"})
 

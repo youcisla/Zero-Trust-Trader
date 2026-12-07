@@ -103,7 +103,10 @@ jobs:
         with:
           workspaces: dashboard
       - name: Install the pinned advisory scanner
-        run: cargo install cargo-audit --locked --version 0.21.0
+        # 0.21 cannot parse advisories written with CVSS 4.0, so the step failed
+        # on the database rather than on a dependency (2026-12-07). 0.23 is the
+        # first release on a rustsec that understands it.
+        run: cargo install cargo-audit --locked --version 0.23.0
       - name: Build, test and lint locked dashboard dependencies
         working-directory: dashboard
         run: |

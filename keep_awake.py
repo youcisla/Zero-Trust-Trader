@@ -39,7 +39,9 @@ def _set(flags: int) -> int | None:
     if not WINDOWS:
         return None
     try:
-        return ctypes.windll.kernel32.SetThreadExecutionState(flags)
+        # ctypes.windll exists only on Windows; the WINDOWS guard above is the
+        # runtime check, and pyright cannot narrow through a bool constant.
+        return ctypes.windll.kernel32.SetThreadExecutionState(flags)  # pyright: ignore[reportAttributeAccessIssue]
     except Exception:
         return None
 
