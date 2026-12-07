@@ -14,7 +14,11 @@ null, foreign, wrong-port and duplicate authority headers are refused with 403
 before any snapshot is sent. Ordinary same-origin GETs and native local clients
 may omit Origin. No remote proxy or non-browser WebSocket client is supported.
 
-Responses are not cacheable. The UI embeds local JavaScript assets, disables
+Everything is `no-store` except two deliberate exceptions: the hash-pinned
+`/vendor/*` assets are `immutable` for a year (they cannot change without their
+manifest changing), and `/architecture` carries an `ETag` and answers
+`304 Not Modified` when the client already holds it. Every response also carries
+`X-Content-Type-Options: nosniff`. The UI embeds local JavaScript assets, disables
 framing and does not require an internet connection. Local-process access is not
 a user-authentication boundary; the same user must protect the producer files.
 
@@ -23,8 +27,8 @@ a user-authentication boundary; the same user must protect the producer files.
 | GET route | Response | Failure behavior |
 | --- | --- | --- |
 | `/` | Embedded dashboard HTML | Subject to local Host/Origin policy |
-| `/architecture` | Embedded generated architecture HTML | Built with the binary |
-| `/api/meta` | The contract: `schema_version`, the single write, and the four capabilities that are false (`execution`, `approval`, `sizing`, remote bind) | — |
+| `/architecture` | Embedded generated architecture HTML | Built with the binary. Carries an `ETag`; a matching `If-None-Match` gets **304** with an empty body. Its own sandbox CSP (`allow-scripts`) gives it no origin authority, so it cannot read `/api/snapshot` |
+| `/api/meta` | The contract: `schema_version`, `product`, `mode`, `writes`, `scan_token` for the one write, `port`, `root_label`, and `capabilities` — `scan`, `logs`, `report`, `architecture` are true and `execution`, `approval`, `sizing` are always false. It also never binds a remote address, which is a property of how the server listens rather than a payload field | — |
 | `/api/snapshot` | Cached JSON snapshot, stamped with `schema_version` (currently **1**) | Missing or invalid producer data is null/unknown |
 
 `alerts[]` carries `{id, severity, message, since_ts}`. `severity` is one of
@@ -42,7 +46,7 @@ node suite asserts the three it maps.
 | `/vendor/react-dom.production.min.js` | Embedded JavaScript | No runtime CDN |
 | `/vendor/htm.umd.js` | Embedded JavaScript | No runtime CDN |
 | `/vendor/echarts.min.js` | Embedded chart library, sha256 in `web/vendor/PROVENANCE.json` | No runtime CDN |
-| `POST /api/scan` | **The only write in this process.** Requires `x-ztt-token` equal to the `scan_token` served by `/api/meta`, and rejects a present `Sec-Fetch-Site` other than `same-origin` or `none`. Every outcome carries a `code`: `started`, `scan_running`, `debounced`, `script_missing`, `spawn_failed`. Spawns `run_funnel.py --window-utc 05:00-17:00 --t-gate` with no other argument | 202 with `pid`; **403** from the local Host/Origin check before the handler runs (not journalled there), or from the handler without/bad token (journalled `outcome:403`); **409** while a scan is alive; **429** within 5 s of a successful spawn; **503** if the script is missing; **500** if the interpreter cannot be spawned. A 409 does **not** consume the 5 s debounce; a failed spawn does not either. The funnel's own lock, window and demo pre-flight still decide whether anything runs |
+| `POST /api/scan` | **The only write in this process.** Requires `x-ztt-token` equal to the `scan_token` served by `/api/meta`, and rejects a present `Sec-Fetch-Site` other than `same-origin` or `none`. The JSON outcomes carry a `code`: `started`, `scan_running`, `debounced`, `script_missing`, `spawn_failed`; the 403 from the local Host/Origin check is plain text and happens before the handler runs. Spawns `run_funnel.py --window-utc 05:00-17:00 --t-gate` with no other argument | 202 with `pid`; **403** from the local Host/Origin check (not journalled there), or from the handler without/bad token (journalled `outcome:403`); **409** while a scan is alive; **429** within 5 s of a successful spawn; **503** if the script is missing; **500** if the interpreter cannot be spawned. A 409 does **not** consume the 5 s debounce; a failed spawn does not either. The funnel's own lock, window and demo pre-flight still decide whether anything runs |
 
 Unknown log names return 404. Routes support only read methods; there are no
 order, settings, file-write or command messages. Axum provides normal HEAD
@@ -60,6 +64,7 @@ error; it does not call a partial export complete.
 
 The top-level fields are:
 
+- `schema_version`: the snapshot contract version (currently **1**).
 - `ts`: snapshot production time in Unix seconds.
 - `engine`: null, or a display-only object with `ok`, `applied`, `error`,
   `account` and `positions`. The account retains display equity, balance,
@@ -72,9 +77,21 @@ The top-level fields are:
   The reader selects the newest generation, falling back to the legacy name.
 - `equity`, `balance`, `currency`, `server`, `positions`: display summaries;
   null is unknown, while a confirmed empty positions array yields count zero.
-- `tier2`, `tier3`, `agent`: parsed JSON artifacts, or null when absent,
-  unreadable, malformed or larger than the 2 MB input limit. Artifacts can be
-  historical; their presence does not establish current evidence.
+  `currency` is the empty string when the terminal will not name one.
+- `tier2`, `tier3`, `agent`: projected JSON artifacts - only the keys the UI
+  renders, with long arrays capped (`all_hits` at 20 rows) - or null when
+  absent, unreadable, malformed or larger than the 2 MB input limit. Artifacts
+  can be historical; their presence does not establish current evidence.
+- `kill_switch`: null, or the reason automation is frozen (`ZTT_KILL_SWITCH=1`
+  in the environment, or `KILL_SWITCH` at the tree root). The monitor only
+  reports it; it never creates or removes the marker.
+- `desk_history`, `progress`: the `desk_history.json` and `scan_progress.json`
+  artifacts, or null. `progress` is where a running scan is; `desk_history` is
+  what the advisory desk said.
+- `last_scan_run`: null, or the last `POST /api/scan` outcome
+  (`pid`, `started_utc`, `running`, `exit`, `outcome`, `finished_utc`), where
+  `outcome` is `completed`, `noop` or `failed` - `started` alone was never an
+  outcome.
 - `funnel`, `actions`, `mcp`: at most 12 nonempty log rows read from a bounded
   final 16 KiB window. Null means unavailable; an empty array means an existing
   empty log.
@@ -117,7 +134,8 @@ and load profiling require separate synthetic-fixture checks.
 ## Snapshot v2 (additive)
 
 Every field that existed before is unchanged, including its null semantics. v2
-adds five keys. A missing artifact is `null` or `present:false` — never `0`.
+adds six keys: `universe`, `ledger`, `research`, `series`, `alerts`, `health`.
+A missing artifact is `null` or `present:false` — never `0`.
 
 ```jsonc
 {
@@ -126,7 +144,7 @@ adds five keys. A missing artifact is `null` or `present:false` — never `0`.
     "count": 120,                    // null when absent
     "generated_utc": "2026-11-10T09:41:00Z",
     "by_class": {"FX": 19, "SHARES": 83, ...},
-    "symbols": [{"symbol": "EURUSD", "class": "FX", "spread_pct_atr": 1.81, "mean_tick_volume": 1314.5}]
+    "symbols": [{"symbol": "EURUSD", "class": "FX", "spread_pct_atr": 1.81, "mean_tick_volume": 1314.5, "h1_days": 300.0, "bar_age_min": 3.2}]
   },
   "ledger": {
     "present": true,
@@ -134,6 +152,7 @@ adds five keys. A missing artifact is `null` or `present:false` — never `0`.
       {"ts": "2026-11-10T10:29:41Z", "universe": 120, "tested": 119, "total_tests": 238,
        "triggering": 15, "deduped": 1, "shortlist": 4, "passed_both": 0,
        "cumulative": 11080, "scan_id": "3844a179...", "permutations": 1000,
+       "strategies": 2, "trials": 238,
        "verdict": "STAND_DOWN", "winners": [], "signed": true, "detail": null}
     ],
     "window_bytes": 524288,          // the parser reads a bounded tail

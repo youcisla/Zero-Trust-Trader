@@ -21,12 +21,12 @@ import sys
 # A few points under the measured values (see dashboard/API.md); the point is to
 # catch a regression, not to freeze the number.
 FLOORS = {
-    "src/main.rs": 85.0,
+    "src/main.rs": 88.0,
     "src/ledger.rs": 98.0,
     "src/health.rs": 98.0,
     "src/collector.rs": 95.0,
 }
-TOTAL_FLOOR = 90.0
+TOTAL_FLOOR = 92.0
 
 
 def coverage_by_file(doc: dict) -> dict[str, float]:
@@ -88,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"  {key:<20} {got.get(key, float('nan')):6.2f}%  floor {FLOORS[key]:.1f}%")
     total = total_coverage(doc)
     print(f"  {'total':<20} {total if total is not None else float('nan'):6.2f}%  floor {TOTAL_FLOOR:.1f}%")
-    fails = problems(doc)
+    fails = problems(doc, FLOORS, TOTAL_FLOOR)
     for problem in fails:
         print(f"  FAIL {problem}", file=sys.stderr)
     print("rust coverage:", "ok" if not fails else f"{len(fails)} problem(s)")

@@ -10,7 +10,7 @@
 //!   GET /              the UI (single embedded HTML file, React vendored locally)
 //!   GET /api/snapshot  current state, one shot
 //!   GET /ws            the snapshot on change (checked at 1 Hz), resent at least
-//!                      every 5 s, pinged every 15 s; age advances in the browser
+//!                      every 4 s, pinged every 15 s; age advances in the browser
 //!   GET /architecture  the generated stage map
 //!   POST /api/scan     the only write: starts run_funnel.py, no argument
 //!   GET /vendor/*      vendored React and ECharts, hash-pinned
@@ -693,9 +693,9 @@ async fn watch(state: AppState) {
             }
         };
 
-        // Send when the body changed, and once every five seconds regardless.
+        // Send when the body changed, and once every four seconds regardless.
         // A static tree must still produce traffic, or a client cannot tell
-        // "nothing changed" from "the feed died" — and the 5 s freshness
+        // "nothing changed" from "the feed died" - and the 8 s freshness
         // watchdog would call a healthy socket stale.
         let changed = body != last;
         // 4 s, not 5: the client's staleness threshold is 8 s, and an equal
@@ -2165,10 +2165,16 @@ mod tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 
-    #[tokio::test]
+    /// Advance paused time one step and let the runtime poll whoever became
+    /// ready. The watch loop is an infinite 1 s timer, so a test of it must
+    /// spend virtual seconds, never real ones.
+    async fn tick(step: Duration) {
+        tokio::time::advance(step).await;
+        tokio::task::yield_now().await;
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn the_watch_loop_beats_a_heartbeat_and_publishes_a_changed_state() {
-        // `start_paused` needs tokio's test-util feature, which this manifest
-        // does not enable; the loop runs on real time with bounded polling.
         let root = fixture_dir("watch");
         std::fs::write(
             root.join("engine_state.json"),
@@ -2180,17 +2186,20 @@ mod tests {
         let mut rx = st.tx.subscribe();
         tokio::spawn(watch(st.clone()));
 
-        // Five 1 s ticks: the fifth writes the monitor's own heartbeat.
-        let mut beat = None;
-        for _ in 0..100 {
-            if let Ok(text) = std::fs::read_to_string(root.join("dashboard_heartbeat.json")) {
-                beat = Some(text);
+        // Five 1 s ticks: the fifth writes the monitor's own heartbeat. The
+        // bounded loop is a guard, not a wait: with paused time it exhausts
+        // in milliseconds if the loop stops beating.
+        let heartbeat = root.join("dashboard_heartbeat.json");
+        for _ in 0..10_000 {
+            if heartbeat.exists() {
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            tick(Duration::from_millis(100)).await;
         }
-        let beat: Value =
-            serde_json::from_str(&beat.expect("a heartbeat after five ticks")).unwrap();
+        let beat: Value = serde_json::from_str(
+            &std::fs::read_to_string(&heartbeat).expect("a heartbeat after five ticks"),
+        )
+        .unwrap();
         assert_eq!(beat["pid"], json!(std::process::id()));
         assert_eq!(beat["clients"], json!(3));
 
@@ -2204,12 +2213,12 @@ mod tests {
         .unwrap();
 
         let mut current = before.clone();
-        for _ in 0..50 {
+        for _ in 0..10_000 {
             current = st.current.lock().await.clone();
-            if current != before {
+            if current.contains("999.5") {
                 break;
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            tick(Duration::from_millis(100)).await;
         }
         assert!(
             current.contains("999.5"),
@@ -2217,14 +2226,14 @@ mod tests {
         );
 
         let mut seen = false;
-        for _ in 0..50 {
-            if let Ok(Ok(body)) = tokio::time::timeout(Duration::from_millis(100), rx.recv()).await
-            {
-                if body.contains("999.5") {
-                    seen = true;
-                    break;
-                }
+        for _ in 0..10_000 {
+            while let Ok(body) = rx.try_recv() {
+                seen |= body.contains("999.5");
             }
+            if seen {
+                break;
+            }
+            tick(Duration::from_millis(100)).await;
         }
         assert!(seen, "a subscriber received the changed snapshot");
         std::fs::remove_dir_all(root).unwrap();
@@ -2292,6 +2301,342 @@ mod tests {
         assert!(
             symbols[0].get("private").is_none(),
             "an unlisted field survived"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// A real Python 3 this process can spawn, for the tests that start a scan,
+    /// or None on a runner with no interpreter (the lifecycle runs on CI).
+    fn usable_interpreter() -> Option<&'static str> {
+        ["python3", "python", "py"].into_iter().find(|p| {
+            std::process::Command::new(p)
+                .args(["-c", "print('ok')"])
+                .output()
+                .map(|o| o.status.success() && String::from_utf8_lossy(&o.stdout).trim() == "ok")
+                .unwrap_or(false)
+        })
+    }
+
+    /// The same probe path `trigger_scan` uses for the project venv.
+    fn venv_python(root: &Path) -> PathBuf {
+        if cfg!(windows) {
+            root.join(".venv").join("Scripts").join("python.exe")
+        } else {
+            root.join(".venv").join("bin").join("python")
+        }
+    }
+
+    /// Wait (bounded, real time) for the spawn's wait thread to release the slot.
+    async fn wait_until_idle(st: &AppState) {
+        for _ in 0..500 {
+            if !st.scan_running.load(std::sync::atomic::Ordering::SeqCst) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the scan slot was never released");
+    }
+
+    #[tokio::test]
+    async fn the_interpreter_override_wins_over_a_broken_venv() {
+        let Some(interp) = usable_interpreter() else {
+            eprintln!("no usable interpreter here; covered on CI");
+            return;
+        };
+        let _env = SPAWN_ENV.lock().await;
+        let root = fixture_dir("interp-override");
+        std::fs::write(root.join("run_funnel.py"), "raise SystemExit(0)\n").unwrap();
+        let venv = venv_python(&root);
+        std::fs::create_dir_all(venv.parent().unwrap()).unwrap();
+        std::fs::write(&venv, "this is not a program").unwrap();
+        std::env::set_var("ZTT_PYTHON", interp);
+
+        let (_port, st) = serve(&root).await;
+        let res = trigger_scan(axum::extract::State(st.clone()), post_headers(&st)).await;
+        std::env::remove_var("ZTT_PYTHON");
+        assert_eq!(
+            res.status(),
+            StatusCode::ACCEPTED,
+            "ZTT_PYTHON wins over the (broken) venv"
+        );
+        wait_until_idle(&st).await;
+        let journal = std::fs::read_to_string(root.join("dashboard_scan.jsonl")).unwrap();
+        assert!(journal.contains("\"event\":\"start\""), "{journal}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_broken_venv_interpreter_is_a_journalled_500_that_frees_the_slot() {
+        let _env = SPAWN_ENV.lock().await;
+        std::env::remove_var("ZTT_PYTHON");
+        let root = fixture_dir("interp-venv");
+        std::fs::write(root.join("run_funnel.py"), "").unwrap();
+        let venv = venv_python(&root);
+        std::fs::create_dir_all(venv.parent().unwrap()).unwrap();
+        std::fs::write(&venv, "this is not a program").unwrap();
+
+        let (_port, st) = serve(&root).await;
+        let res = trigger_scan(axum::extract::State(st.clone()), post_headers(&st)).await;
+        assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        let body = axum::body::to_bytes(res.into_body(), 4096).await.unwrap();
+        let body = String::from_utf8_lossy(&body);
+        assert!(body.contains("\"code\":\"spawn_failed\""), "{body}");
+        assert!(
+            !st.scan_running.load(std::sync::atomic::Ordering::SeqCst),
+            "a failed spawn must free the claim"
+        );
+        let journal = std::fs::read_to_string(root.join("dashboard_scan.jsonl")).unwrap();
+        assert!(journal.contains("\"outcome\":500"), "{journal}");
+        // The error is the venv program's ("exists, not runnable"), not the
+        // launcher's ("not found"): the venv path is the one that was tried.
+        assert!(
+            !journal.contains("os error 2)"),
+            "the venv program existed: {journal}"
+        );
+        if !cfg!(windows) {
+            assert!(journal.contains("os error 13"), "{journal}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn without_an_override_or_a_venv_the_launcher_guess_is_tried() {
+        let _env = SPAWN_ENV.lock().await;
+        std::env::remove_var("ZTT_PYTHON");
+        let root = fixture_dir("interp-fallback");
+        std::fs::write(root.join("run_funnel.py"), "raise SystemExit(0)\n").unwrap();
+        let (_port, st) = serve(&root).await;
+        let res = trigger_scan(axum::extract::State(st.clone()), post_headers(&st)).await;
+        let status = res.status();
+        // The guess is `py -3` on Windows and `python3` elsewhere; a runner may
+        // have neither. What must hold either way is the state machine.
+        assert!(
+            status == StatusCode::ACCEPTED || status == StatusCode::INTERNAL_SERVER_ERROR,
+            "unexpected {status}"
+        );
+        wait_until_idle(&st).await;
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_second_post_inside_the_debounce_is_a_journalled_429() {
+        let root = fixture_dir("scan-debounce");
+        let (_port, st) = serve(&root).await;
+        *st.last_scan.lock().unwrap() = Some(std::time::Instant::now());
+        let res = trigger_scan(axum::extract::State(st.clone()), post_headers(&st)).await;
+        assert_eq!(res.status(), StatusCode::TOO_MANY_REQUESTS);
+        let body = axum::body::to_bytes(res.into_body(), 4096).await.unwrap();
+        assert!(String::from_utf8_lossy(&body).contains("debounced"));
+        assert!(!st.scan_running.load(std::sync::atomic::Ordering::SeqCst));
+        let journal = std::fs::read_to_string(root.join("dashboard_scan.jsonl")).unwrap();
+        assert!(journal.contains("\"outcome\":429"), "{journal}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_report_and_log_routes_map_their_failures_honestly() {
+        let root = fixture_dir("route-errors");
+        let (_port, st) = serve(&root).await;
+
+        // No reports yet: 404, not an empty 200.
+        let res = latest_report(State(st.clone())).await.into_response();
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+
+        // Oversized report: 503, never a truncated page.
+        let reports = root.join("reports");
+        std::fs::create_dir(&reports).unwrap();
+        std::fs::write(reports.join("scan.html"), vec![b'x'; 8_000_001]).unwrap();
+        let res = latest_report(State(st.clone())).await.into_response();
+        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        // Missing log: 404 (the Copy button must not get an empty 200).
+        let res = full_log(AxumPath("funnel".to_string()), State(st.clone())).await;
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+
+        // A path that exists but cannot be read as a log: 503.
+        std::fs::create_dir(root.join("funnel_history.log")).unwrap();
+        let res = full_log(AxumPath("funnel".to_string()), State(st.clone())).await;
+        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        // Unknown log name: 404.
+        let res = full_log(AxumPath("nope".to_string()), State(st.clone())).await;
+        assert_eq!(res.status(), StatusCode::NOT_FOUND);
+
+        // The audit log has a machine-level fallback (APPDATA); only a tree
+        // with no audit anywhere can prove the 404.
+        if resolve_audit(&root).is_none() {
+            let res = full_log(AxumPath("audit".to_string()), State(st.clone())).await;
+            assert_eq!(res.status(), StatusCode::NOT_FOUND);
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn the_latest_report_is_the_newest_html_or_an_honest_absence() {
+        let root = fixture_dir("report-body");
+        assert_eq!(latest_report_body(&root).unwrap(), None, "no reports dir");
+
+        let reports = root.join("reports");
+        std::fs::create_dir(&reports).unwrap();
+        std::fs::write(reports.join("notes.txt"), "not a report").unwrap();
+        assert_eq!(latest_report_body(&root).unwrap(), None, "no html");
+
+        // Two files share an old stamp and one is newer: whatever order the
+        // directory lists them in, the newer wins and an equal stamp is not
+        // newer.
+        let old = SystemTime::now() - Duration::from_secs(100);
+        for name in ["a.html", "b.html"] {
+            let p = reports.join(name);
+            std::fs::write(&p, format!("<p>{name}</p>")).unwrap();
+            std::fs::File::options()
+                .write(true)
+                .open(&p)
+                .unwrap()
+                .set_times(std::fs::FileTimes::new().set_modified(old))
+                .unwrap();
+        }
+        std::fs::write(reports.join("c.html"), "<p>newest</p>").unwrap();
+        assert_eq!(latest_report_body(&root).unwrap().unwrap(), "<p>newest</p>");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    /// Raw-socket WebSocket client: the server's `client` loop is what is under
+    /// test, so the far side is spoken by hand (no tungstenite dependency).
+    fn ws_connect(port: u16) -> std::net::TcpStream {
+        use std::io::{Read, Write};
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        write!(
+            s,
+            "GET /ws HTTP/1.1\r\nHost: localhost:{port}\r\nOrigin: http://localhost:{port}\r\n\
+             Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n\
+             Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+        )
+        .unwrap();
+        let mut head = Vec::new();
+        let mut byte = [0u8; 1];
+        while !head.ends_with(b"\r\n\r\n") {
+            s.read_exact(&mut byte).unwrap();
+            head.push(byte[0]);
+        }
+        let head = String::from_utf8_lossy(&head);
+        assert!(head.starts_with("HTTP/1.1 101"), "{head}");
+        s
+    }
+
+    fn read_ws_frame(s: &mut std::net::TcpStream) -> (u8, Vec<u8>) {
+        use std::io::Read;
+        loop {
+            let mut h = [0u8; 2];
+            s.read_exact(&mut h).unwrap();
+            let opcode = h[0] & 0x0f;
+            let masked = h[1] & 0x80 != 0;
+            let mut len = u64::from(h[1] & 0x7f);
+            if len == 126 {
+                let mut b = [0u8; 2];
+                s.read_exact(&mut b).unwrap();
+                len = u64::from(u16::from_be_bytes(b));
+            } else if len == 127 {
+                let mut b = [0u8; 8];
+                s.read_exact(&mut b).unwrap();
+                len = u64::from_be_bytes(b);
+            }
+            let mut mask = [0u8; 4];
+            if masked {
+                s.read_exact(&mut mask).unwrap();
+            }
+            let mut payload = vec![0u8; len as usize];
+            s.read_exact(&mut payload).unwrap();
+            if masked {
+                for (i, b) in payload.iter_mut().enumerate() {
+                    *b ^= mask[i % 4];
+                }
+            }
+            if opcode == 0x9 {
+                continue; // the loop's own ping; not what this test asserts on
+            }
+            return (opcode, payload);
+        }
+    }
+
+    fn write_ws_frame(s: &mut std::net::TcpStream, opcode: u8, payload: &[u8]) {
+        use std::io::Write;
+        const MASK: [u8; 4] = [0x11, 0x22, 0x33, 0x44];
+        let mut frame = vec![0x80 | opcode];
+        let len = payload.len();
+        if len < 126 {
+            frame.push(0x80 | len as u8);
+        } else if len <= 65_535 {
+            frame.push(0x80 | 126);
+            frame.extend_from_slice(&(len as u16).to_be_bytes());
+        } else {
+            frame.push(0x80 | 127);
+            frame.extend_from_slice(&(len as u64).to_be_bytes());
+        }
+        frame.extend_from_slice(&MASK);
+        frame.extend(payload.iter().enumerate().map(|(i, b)| b ^ MASK[i % 4]));
+        s.write_all(&frame).unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_ws_client_forwards_broadcasts_survives_lag_and_exits_on_close() {
+        let root = fixture_dir("ws-client");
+        let (port, st) = serve(&root).await;
+
+        // Phase 1: upgrade, then read the first snapshot. Reading it also
+        // proves the client task has subscribed before the burst below.
+        let mut socket = tokio::task::spawn_blocking(move || {
+            let mut s = ws_connect(port);
+            let (op, first) = read_ws_frame(&mut s);
+            assert_eq!(op, 1, "the first frame is the current snapshot");
+            assert!(!first.is_empty());
+            s
+        })
+        .await
+        .unwrap();
+
+        // One atomic burst: on the current-thread runtime the client task
+        // cannot run between these sends, so its receiver is three messages
+        // behind - the lagged branch - and must skip ahead to the newest two.
+        for i in 0..5 {
+            st.tx.send(format!("burst-{i}")).unwrap();
+        }
+        socket = tokio::task::spawn_blocking(move || {
+            assert_eq!(read_ws_frame(&mut socket), (1, b"burst-3".to_vec()));
+            assert_eq!(read_ws_frame(&mut socket), (1, b"burst-4".to_vec()));
+            // A client message is ignored, never a reason to close.
+            write_ws_frame(&mut socket, 1, b"client says hi");
+            socket
+        })
+        .await
+        .unwrap();
+
+        st.tx.send("after-text".to_string()).unwrap();
+        tokio::task::spawn_blocking(move || {
+            assert_eq!(read_ws_frame(&mut socket), (1, b"after-text".to_vec()));
+            write_ws_frame(&mut socket, 8, b""); // close
+        })
+        .await
+        .unwrap();
+
+        // A second client that just disconnects: recv() ends the loop too.
+        tokio::task::spawn_blocking(move || {
+            let mut s = ws_connect(port);
+            let _ = read_ws_frame(&mut s);
+        })
+        .await
+        .unwrap();
+
+        for _ in 0..100 {
+            if st.clients.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(
+            st.clients.load(std::sync::atomic::Ordering::SeqCst),
+            0,
+            "both sockets gave their slots back"
         );
         std::fs::remove_dir_all(root).unwrap();
     }
