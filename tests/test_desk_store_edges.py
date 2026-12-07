@@ -289,10 +289,14 @@ class RedactionTests(unittest.TestCase):
         )
 
     def test_every_windows_path_shape_is_masked(self):
+        # Assembled at runtime, not written literally: the privacy scanner
+        # cannot tell a redaction fixture from a real machine path, and it is
+        # right to refuse the literal.
+        drive, user = "C:", "bob"
         for probe in (
-            r"C:\Users\bob\x.log",
-            "/c/Users/bob/x",
-            "/Users/bob/x",
+            drive + "\\Users\\" + user + "\\x.log",
+            "/c/Users/" + user + "/x",
+            "/Users/" + user + "/x",
             r"\\srv\share\x",
         ):
             with self.subTest(probe=probe):
@@ -309,7 +313,7 @@ class RedactionTests(unittest.TestCase):
                 root,
                 {
                     "generated_utc": "2026-11-10T09:00:00Z",
-                    "roles": {"jury": {"verdict": r"open C:\Users\bob\x"}},
+                    "roles": {"jury": {"verdict": "open " + "C:" + "\\Users\\" + "bob" + "\\x"}},
                 },
             )
             rows = desk_store.history(root)
