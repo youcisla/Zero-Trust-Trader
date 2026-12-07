@@ -421,6 +421,17 @@ def _main() -> int:
             in_window(a.window_utc, datetime.now(timezone.utc))
         except ValueError as exc:
             ap.error(str(exc))
+    # --at-utc/--target-utc used to be unpacked with a bare int() split, so a
+    # typo raised a ValueError traceback instead of a usage refusal.
+    for flag in ("at_utc", "target_utc"):
+        value = getattr(a, flag)
+        if value:
+            try:
+                hh, mm = (int(x) for x in value.split(":"))
+                if not (0 <= hh < 24 and 0 <= mm < 60):
+                    raise ValueError
+            except ValueError:
+                ap.error(f"--{flag.replace('_', '-')} must be HH:MM")
 
     if a.preflight:
         return preflight_report()
