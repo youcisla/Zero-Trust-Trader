@@ -124,6 +124,17 @@ def required_trials(scan_tests: int, path: Path | None = None,
     return sum(total(path, lines)) + scan_tests
 
 
+def _key_value(raw: str | None) -> bytes | None:
+    """A key is a non-empty string, unquoted the same way `run_funnel.load_env` does.
+
+    An empty `ZTT_LEDGER_KEY=` (the line `.env.example` ships) is NOT a key: it
+    used to come back as b"" and sign the chain with a value everyone knows,
+    while verify() reported ok. No key is the honest state; a fake one is worse.
+    """
+    value = (raw or "").strip().strip('"').strip("'")
+    return value.encode() if value else None
+
+
 def ledger_key(environ=None) -> bytes | None:
     """Signing key for the ledger chain: env var first, then ./.env (gitignored).
 
@@ -131,14 +142,15 @@ def ledger_key(environ=None) -> bytes | None:
     disk it sits on - `verify()` reports that honestly rather than pretending.
     """
     env = os.environ if environ is None else environ
-    k = env.get("ZTT_LEDGER_KEY")
+    k = _key_value(env.get("ZTT_LEDGER_KEY"))
     if k:
-        return k.encode()
+        return k
     f = HERE / ".env"
     if f.exists():
         for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
-            if line.strip().startswith("ZTT_LEDGER_KEY="):
-                return line.split("=", 1)[1].strip().strip('"').encode()
+            line = line.strip()
+            if line.startswith("ZTT_LEDGER_KEY="):
+                return _key_value(line.split("=", 1)[1])
     return None
 
 
@@ -198,6 +210,16 @@ def _chain_state(lines: list[str], key: bytes | None) -> tuple[str, str]:
             return "broken", f"chain breaks at line {lineno} - the ledger was edited"
         prev = sig.strip()
     return "ok", f"{len(signed)} signed rows, chain intact"
+
+
+def chain_state(lines: list[str], key: bytes | None) -> tuple[str, str]:
+    """The hash chain alone: ("ok" | "unsigned" | "broken", detail).
+
+    verify() also needs a countable ledger and a matching anchor, which an
+    unresolved scan count makes impossible by design. A repair tool has to be
+    able to say "the chain is intact, the count is what is missing".
+    """
+    return _chain_state(lines, key)
 
 
 def _anchor_path(log: Path) -> Path:

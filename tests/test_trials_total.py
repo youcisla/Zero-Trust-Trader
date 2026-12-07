@@ -53,5 +53,34 @@ class CleanLedgerCount(unittest.TestCase):
                 tt.LOG = original
 
 
+class LedgerKey(unittest.TestCase):
+    """An empty key is no key, and the value is unquoted like load_env does."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.original = tt.HERE
+        tt.HERE = pathlib.Path(self.tmp.name)
+        self.addCleanup(setattr, tt, "HERE", self.original)
+
+    def test_an_empty_env_value_is_not_a_key(self):
+        self.assertIsNone(tt.ledger_key({"ZTT_LEDGER_KEY": ""}))
+        self.assertIsNone(tt.ledger_key({"ZTT_LEDGER_KEY": "   "}))
+
+    def test_an_empty_dotenv_value_is_not_a_key(self):
+        # .env.example ships exactly this line; copying it must not "sign".
+        (tt.HERE / ".env").write_text("ZTT_LEDGER_KEY=\n", encoding="utf-8")
+        self.assertIsNone(tt.ledger_key({}))
+
+    def test_quotes_are_stripped_like_the_scanner_does(self):
+        (tt.HERE / ".env").write_text("ZTT_LEDGER_KEY='abc123'\n", encoding="utf-8")
+        self.assertEqual(tt.ledger_key({}), b"abc123")
+        self.assertEqual(tt.ledger_key({"ZTT_LEDGER_KEY": '"abc123"'}), b"abc123")
+
+    def test_an_empty_env_value_falls_back_to_dotenv(self):
+        (tt.HERE / ".env").write_text("ZTT_LEDGER_KEY=fromdisk\n", encoding="utf-8")
+        self.assertEqual(tt.ledger_key({"ZTT_LEDGER_KEY": ""}), b"fromdisk")
+
+
 if __name__ == "__main__":
     unittest.main()
