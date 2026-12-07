@@ -404,6 +404,9 @@ def write_state(doc: dict, keep: int = 2) -> bool:
     one must not turn cleanup into an error.
     """
     tmp = HERE / f".engine_state.{os.getpid()}.tmp"
+    if keep < 1:
+        # `[:-0]` is `[:0]`: zero used to prune nothing instead of everything.
+        raise ValueError("keep must be at least 1")
     tmp.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
     # Nanoseconds, not milliseconds: two writes inside the same tick must not
     # race for the same name, and a rename onto an existing file is exactly the
