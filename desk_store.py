@@ -60,7 +60,7 @@ CREATE INDEX IF NOT EXISTS answers_role ON answers(role, run_id);
 # ever echoed it. The database is committed, so the check runs before the write.
 # Shapes that have actually appeared: a Windows drive path, an MSYS /c/Users path,
 # a POSIX /Users path and a UNC share.
-_PATH = re.compile(r"[A-Za-z]:\\[^\s\"']+|/[A-Za-z]/Users/[^\s\"']+|/Users/[^\s\"']+|\\\\[^\s\"']+")
+_PATH = re.compile(r"[A-Za-z]:[\\/][^\s\"']+|/[A-Za-z]/Users/[^\s\"']+|/Users/[^\s\"']+|\\\\[^\s\"']+")
 # Any account-shaped 8-digit token. Over-redaction is the safe direction for a
 # committed artifact: a price or a token count can be lost, a login cannot.
 _LOGIN = re.compile(r"\b\d{8}\b")
@@ -88,8 +88,14 @@ def _secrets(root: Path) -> list[str]:
 
 def connect(root: Path) -> sqlite3.Connection:
     con = sqlite3.connect(root / DB)
-    con.execute("PRAGMA foreign_keys = ON")
-    con.executescript(SCHEMA)
+    try:
+        con.execute("PRAGMA foreign_keys = ON")
+        con.executescript(SCHEMA)
+    except BaseException:
+        # A corrupt database must not keep its handle (and on Windows its file
+        # lock) alive while the refusal propagates.
+        con.close()
+        raise
     return con
 
 
