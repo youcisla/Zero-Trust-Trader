@@ -111,10 +111,22 @@ def check_forward_spec(path: Path) -> list[str]:
         problems.append(f"spec_hash does not verify: recorded {spec['spec_hash']}, "
                         f"file hashes to {forward_spec_hash(spec)}")
     stats = spec.get("statistics") or {}
-    if stats and not (0 < float(stats.get("alpha_one_sided", 0)) < 0.5):
-        problems.append("statistics.alpha_one_sided must be in (0, 0.5)")
-    if stats and int(stats.get("n_min", 0)) <= 0:
-        problems.append("statistics.n_min must be declared before the test")
+    if stats and not isinstance(stats, dict):
+        problems.append("statistics must be an object")
+        stats = {}
+    if stats:
+        try:
+            alpha = float(stats.get("alpha_one_sided", 0))
+        except (TypeError, ValueError):
+            alpha = 0.0
+        if not 0 < alpha < 0.5:
+            problems.append("statistics.alpha_one_sided must be in (0, 0.5)")
+        try:
+            n_min = int(stats.get("n_min", 0))
+        except (TypeError, ValueError):
+            n_min = 0
+        if n_min <= 0:
+            problems.append("statistics.n_min must be declared before the test")
     rules = spec.get("retirement_rule")
     if isinstance(rules, list) and not rules:
         problems.append("retirement_rule is empty: a test with no stop is not pre-registered")
