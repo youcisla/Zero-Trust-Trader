@@ -244,7 +244,11 @@ class TestProcessLock(unittest.TestCase):
         code = ("import pathlib,sys,process_lock; "
                 "print(process_lock.acquire(pathlib.Path(sys.argv[1]),0),flush=True); "
                 "sys.stdin.read(1)")
-        child = subprocess.Popen([sys.executable, "-c", code, str(self.path)], cwd=ROOT,
+        # sys.executable can be a launcher that runs the interpreter as its
+        # child: terminating the launcher would leave the real process (and its
+        # lock) alive, which tests the launcher, not the lock.
+        python = getattr(sys, "_base_executable", None) or sys.executable
+        child = subprocess.Popen([python, "-c", code, str(self.path)], cwd=ROOT,
                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         try:
             self.assertEqual(child.stdout.readline().strip(), "True")
