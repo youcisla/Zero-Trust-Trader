@@ -1,8 +1,9 @@
 //! File freshness, the maintenance marker, and the alert rail.
 //!
 //! Every alert is derived here and nowhere else: the client renders what the
-//! server says. A missing artifact produces `null`/absence, never a zero, and an
-//! alert always carries the timestamp it started being true.
+//! server says. A missing artifact produces `null`/absence, never a zero, and
+//! `since_ts` is the time the alert was computed - not the time its condition
+//! started, which this process cannot know across restarts (see API.md).
 
 use serde_json::{json, Map, Value};
 use std::path::Path;

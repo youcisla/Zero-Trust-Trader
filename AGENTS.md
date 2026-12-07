@@ -29,11 +29,11 @@ a trade-off, it is the product.
 ## 2. The pipeline
 
 ```
-Tier 1  universe filter      1,711 quoted -> 349 tradable, liquid, live at 11:28 UTC
+Tier 1  universe filter      1,713 quoted -> 375 tradable, liquid, live at 10:41 UTC
         liquidity build      every survivor, not a top-N: FX, indices, commodities,
-                             crypto AND shares (180 at the 2026-11-11 rebuild, 148 shares)
+                             crypto AND shares (152 at the 2026-12-04 rebuild, 122 shares)
 Tier 2  strategy matrix      3 families x every symbol with fresh bars
-Tier 3  deep test            15k bars, 10k Monte-Carlo paths, BOTH gates
+Tier 3  deep test            15k bars, 1000 permutations, BOTH gates
    |
    v
 human APPROVED  ->  bridge consent  ->  order
@@ -243,11 +243,15 @@ scan width; a p of 0.015 is expected ~8 times per 568-symbol run.
 The window is 05:00–17:00 UTC but the number of families scanned depends on the
 time, because every family is another hypothesis the Bonferroni bar must pay for.
 
-| Window (UTC) | Families | Tests/scan |
+| Window (UTC) | Families | Tests/scan (symbols × families) |
 | --- | --- | --- |
-| 05:00–08:00 | `donchian` | 50 |
-| 08:00–13:00 | `donchian`, `bollinger` | 100 |
-| 13:00–17:00 | all three | 150 |
+| 05:00–08:00 | `donchian` | 152 |
+| 08:00–13:00 | `donchian`, `bollinger` | 304 |
+| 13:00–17:00 | all three | 456 |
+
+The counts are for the 152-symbol universe on 2026-12-04; the universe is rebuilt
+by `run_funnel.py --rebuild`, so read the live number from `--plan-only` rather
+than trusting this table. The family count is the part that is fixed here.
 
 `run_funnel.session_strategies(now)` is the only place this is decided, and
 `run_funnel.py --at-utc HH:MM --plan-only` reproduces it for any time without

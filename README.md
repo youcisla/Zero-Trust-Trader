@@ -141,7 +141,7 @@ the permutation null.
 flowchart TD
     SCH["Task Scheduler<br/>05:00–17:00 UTC"] --> PRE{"pre-flight<br/>demo · connected · lock"}
     PRE -->|refuse| STOP1([abort, nothing scanned])
-    PRE -->|pass| T1["Tier 1 · universe filter<br/>1,711 → 180 liquid"]
+    PRE -->|pass| T1["Tier 1 · universe filter<br/>1,713 → 152 liquid"]
     T1 --> T2["Tier 2 · strategy matrix<br/>3 families"]
     T2 --> DED{"|ρ| < 0.7<br/>correlation dedupe"}
     DED --> T3["Tier 3 · deep test<br/>15k bars · 10k paths"]
@@ -233,7 +233,10 @@ scheduled — they answer a question on demand.
 | `validation_crosscheck.py` | direct PSR formula checked on boundary cases, and against skfolio when `requirements-validation.txt` is installed in a separate venv; absence is reported, never a pass |
 | `cost_stress.py` | re-runs the shortlist across 0.5×–3× spread and 0–1-spread slippage; reports corrected gate margin and expectancy under each cell |
 | `stability.py` | re-runs the shortlist across local parameter perturbations (Donchian/ATR/RR/horizon); a single passing cell is a spike, not a plateau |
+| `bootstrap_ci.py` | stationary-bootstrap 95% interval on mean R from a list of R values (JSON/JSONL/CSV); autocorrelation-aware, diagnostic only, never a gate |
+| `forward_power.py` | trades needed for 80%/90% power to detect a given mean R and dispersion; the forward-test sample is declared from this before it starts |
 | `anchor_ledger.py` | emit and verify a signed statement about `funnel_history.log` that can live in another failure domain; catches a same-machine rollback the local anchor cannot |
+| `reconcile_trials.py` | append the signed row that repairs a crashed scan's unknown trial count; refuses a lower count, an already-resolved scan or a broken chain |
 | `deadman.py` | external liveness check: engine state, dashboard heartbeat and newest scan, with per-source limits; scans are only expected 05:00–17:00 UTC on weekdays; `--check` exits 1 when anything is stale or missing |
 | `tools/build_public.py` | sanitise a copy into `_publish/`; refuses if it finds a machine path |
 
@@ -249,8 +252,8 @@ need the **MT5 terminal on Windows** — they read live bars, so they fail with
 `tools/build_public.py`, `run_tests.py`, `export_desk_history.py`,
 `record_candidate_metrics.py` and `edge_decay.py` are pure stdlib.
 
-Canonical universe figures, dated: **2026-11-11 — 1,711 quoted → 349 tradable at
-11:28 UTC → 180 liquid (148 shares)**. A rebuild counts what the markets that are
+Canonical universe figures, dated: **2026-12-04 — 1,713 quoted → 375 tradable at
+10:41 UTC → 152 liquid (122 shares)**. A rebuild counts what the markets that are
 open at that minute return; the standalone `tier1_universe.py` defaults to
 `--min-days 100`, while the funnel pins 160.
 
@@ -554,8 +557,11 @@ lower the significance bar. A keyless clone still proceeds and says so.
 | `test_position_manager` | protective-direction rule as a 3,000-case property sweep, break-even, session close, exclusive lock |
 | `test_parity` | every scanner is graded with the exit policy its null is graded on |
 | `test_t_gate` | z and t disagree in both directions; the gate refuses a non-positive expectancy |
+| `test_gate_calibration` | the composed gate passes pure noise at about its nominal rate, not a third of it |
 | `test_broker_offset` | a frozen weekend tick must not be mistaken for the broker clock |
 | `test_funnel_wiring` | `--t-gate` reaches tier 3 without appending a row to the production ledger |
+| `test_tier1_scan`, `test_tier2_matrix` | the universe loop (tallies, sort, artifact) and the matrix that owns the hypothesis count |
+| `test_reconcile_trials` | a crashed scan's unknown count is repaired by an appended row, never lowered |
 
 The dashboard has its own Rust fixture tests (`cd dashboard && cargo test --locked`).
 

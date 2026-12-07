@@ -82,7 +82,7 @@
     150,
     62
    ],
-   "tag": "1,711 → 180",
+   "tag": "1,713 → 152",
    "sources": [
     {
      "path": "make_liquid.py",
@@ -103,7 +103,7 @@
     150,
     62
    ],
-   "tag": "180–540 tests/scan",
+   "tag": "152–456 tests/scan",
    "sources": [
     {
      "path": "tier2_patterns.py",
@@ -173,7 +173,7 @@
    "id": "liquid",
    "type": "database",
    "label": "liquid_universe.json",
-   "sublabel": "top 120 by M15 turnover",
+   "sublabel": "turnover-ranked · deduped",
    "pos": [
     475,
     230
@@ -182,7 +182,7 @@
     150,
     56
    ],
-   "tag": "148 shares",
+   "tag": "122 shares",
    "sources": [
     {
      "path": "make_liquid.py",
@@ -302,7 +302,7 @@
     170,
     56
    ],
-   "tag": "tracked, redacted",
+   "tag": "runtime state · exported view",
    "sources": [
     {
      "path": "desk_store.py",
@@ -582,20 +582,20 @@
  "cards": [
   {
    "dot": "rose",
-   "title": "What changed since the last map",
+   "title": "What the map shows",
    "items": [
-    "Universe is 120 symbols, 83 of them shares — every market the terminal offers, under the same 5%-of-ATR spread veto",
-    "A scan can be started from the dashboard, and that button runs nothing but the research loop",
-    "A fourth agent (jury) plus a database: the desk's answers survive the run that produced them"
+    "The research loop: Tier 1 measures the whole terminal, Tier 2 prices every family on every symbol, Tier 3 deep-tests the shortlist against two gates",
+    "The desk is advisory and separate: four agents, a stored memory, and no path to the terminal",
+    "The consent gate is the only route to an order, and no code in this tree can enter it"
    ]
   },
   {
    "dot": "emerald",
    "title": "What the numbers mean",
    "items": [
-    "10,128 cumulative trials; the bar is z 4.56 and is never recomputed per scan",
-    "Best candidate today: SAN.ES donchian +0.308R, t 2.68 — it does not clear the bar",
-    "150 to 360 tests per scan depending on the session's family count; STAND_DOWN is the expected answer"
+    "The significance bar is Bonferroni-corrected over every hypothesis ever tested - the cumulative count, never this scan alone",
+    "The permutation null re-enters the same bars at random with the same fills, costs and exits; passing one gate is not permission to trade",
+    "STAND_DOWN is the expected answer, and it is a result rather than an error"
    ]
   },
   {
