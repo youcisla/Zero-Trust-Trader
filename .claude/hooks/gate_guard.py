@@ -43,8 +43,10 @@ GIT_REVERT = re.compile(r"\bgit\s+(?:restore|checkout)\b", re.I)
 DELETE = re.compile(LEADING + DELETE_VERB, re.I | re.M)
 
 LEGACY_ASSIGN = re.compile(r"LEGACY_TRIALS\s*(?::\s*int\s*)?=\s*(\d+)")
-PERM_ASSIGN = re.compile(r"^PERMUTATIONS\s*=\s*(\d+)", re.M)
-ALPHA_T = re.compile(r"alpha:\s*float\s*=\s*([0-9.]+)")
+# An indented assignment is still the assignment: ^ without \s* missed it.
+PERM_ASSIGN = re.compile(r"^\s*PERMUTATIONS\s*=\s*(\d+)", re.M)
+# `alpha : float = 0.10` is valid Python; the space before the colon is not a detail.
+ALPHA_T = re.compile(r"alpha\s*:\s*float\s*=\s*([0-9.]+)")
 ALPHA_P = re.compile(r"permutations\s*\+\s*1\)\s*<\s*([0-9.]+)")
 
 
@@ -116,6 +118,10 @@ def main() -> int:
     try:
         event = json.load(sys.stdin)
     except (OSError, ValueError):
+        return 0
+    if not isinstance(event, dict):
+        # Valid JSON that is not an object ([1,2], "x", null) is still a broken
+        # payload: allow, do not raise.
         return 0
     tool = str(event.get("tool_name") or "")
     data = event.get("tool_input") or {}
