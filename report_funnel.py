@@ -107,8 +107,18 @@ def main() -> int:
         print(f"MT5 funnel {stamp}:{stale}; historical evidence only.")
         return 2
 
-    results = doc.get("results", [])
+    raw_results = doc.get("results", [])
+    # A row the report cannot read is refused, never ranked: metric() used to
+    # raise KeyError/TypeError on it and the whole diagnosis died with it.
+    results = [r for r in raw_results
+               if isinstance(r, dict)
+               and all(isinstance(r.get(k), dict) for k in ("significance", "history", "current"))]
+    if len(results) != len(raw_results):
+        print(f"MT5 funnel {stamp}: {len(raw_results) - len(results)} malformed result "
+              f"row(s) in the artifact; refusing to rank them.")
+        return 2
     zc = doc.get("z_crit_corrected")
+    zc_txt = f"{zc:.2f}" if isinstance(zc, (int, float)) else "unknown"
     trials = doc.get("trials_declared")
     cumulative = doc.get("trials_cumulative")
 
@@ -118,7 +128,7 @@ def main() -> int:
             print("MT5 funnel: survivor contradicts gate/positive-return evidence; refusing proposal.")
             return 2
         sym = doc["survivors"][0]
-        d = next((r for r in results if r["symbol"] == sym), None)
+        d = next((r for r in results if r.get("symbol") == sym), None)
         if d is None:
             print(f"⚠ Winner {sym} reported but absent from results — inspect manually.")
             return 0
@@ -162,7 +172,7 @@ def main() -> int:
     h = best["history"]
     print(f"MT5 funnel {stamp}: STAND DOWN — nothing cleared both gates "
           f"({len(results)} candidates deep-tested, {trials} scan trials, {cumulative} cumulative, "
-          f"z bar {zc:.2f}).{stale}")
+          f"z bar {zc_txt}).{stale}")
     print(f"Best candidate {best['symbol']}/{best['strategy']}: n={h['n_decided']}, "
           f"win {h['win_rate']:.1%}, mean net R={h.get('avg_R')}, "
           f"{why_failed(best)}.")
