@@ -182,6 +182,42 @@ finding. It must clear `bonferroni_z(n)` — 2.58 at n=5, 3.92 at n=568. When th
 Bonferroni bar and DSR's staging level of 0.5 disagree, the harsher one wins and
 the trade is not taken.
 
+## Base rates: a good gate still confirms mostly false positives
+
+The bar controls how often a *non-edge* passes. It cannot control what share of
+the things that pass are real, because that also depends on how rare edges are
+before the gate ever runs. For a gate with true-positive rate TPR and
+false-positive rate FPR, over candidates of which a fraction π genuinely have an
+edge:
+
+```
+precision = TPR·π / (TPR·π + FPR·(1 − π))
+```
+
+The formula (and the point of it) comes from `grok-agents`' `eval/precision.py`
+(MIT, source-checked in `docs/OPEN-HF-SURVEY.md`). At TPR 0.9:
+
+| π (real edges among candidates) | FPR 0.05 (naive) | FPR 0.005 (10x stricter) |
+| --- | --- | --- |
+| 0.5 | 95% | 99% |
+| 0.1 | 67% | 95% |
+| 0.01 | **15%** | 65% |
+| 0.001 | 1.8% | 15% |
+
+Two conclusions, both already built into the tree:
+
+1. **A passing candidate is a proposal, not a trade.** Even at a 5% false-positive
+   rate and a 1% base rate, six of seven confirmed candidates are noise. That is
+   why the survivor goes to a human and a forward test, not to an order.
+2. **Tightening the bar is the only lever that helps the precision of a filter**,
+   and it helps sub-linearly: FPR 0.05 → 0.005 lifts precision from 15% to 65% at
+   a 1% base rate. This is the quantitative case for the cumulative Bonferroni
+   correction, and for expecting STAND_DOWN.
+
+The base rate π is not known here. That is the honest reason this is a table of
+consequences rather than a claim: no amount of backtesting establishes how many
+edges exist in the market, only how well a gate separates them once they do.
+
 ## Frequency is not free (the M15 intraday move)
 
 Scanning more often does not buy more edge; it buys a higher bar. Measured with
