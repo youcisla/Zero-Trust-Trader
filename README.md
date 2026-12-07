@@ -235,6 +235,7 @@ scheduled — they answer a question on demand.
 | `stability.py` | re-runs the shortlist across local parameter perturbations (Donchian/ATR/RR/horizon); a single passing cell is a spike, not a plateau |
 | `walkforward.py` | purged walk-forward windows: which bars train, which test, and the gap a look-ahead label needs before the boundary |
 | `forward_check.py` | verify a pre-registered forward-test spec: its hash recomputes from the file, every required field exists, and the retirement rule is not empty |
+| `check_all.py` | run every local gate in CI's order and stop at the first failure; a missing optional tool is reported, never counted as a pass |
 | `bootstrap_ci.py` | stationary-bootstrap 95% interval on mean R from a list of R values (JSON/JSONL/CSV); autocorrelation-aware, diagnostic only, never a gate |
 | `forward_power.py` | trades needed for 80%/90% power to detect a given mean R and dispersion; the forward-test sample is declared from this before it starts |
 | `anchor_ledger.py` | emit and verify a signed statement about `funnel_history.log` that can live in another failure domain; catches a same-machine rollback the local anchor cannot |
@@ -564,6 +565,7 @@ lower the significance bar. A keyless clone still proceeds and says so.
 | `test_funnel_wiring` | `--t-gate` reaches tier 3 without appending a row to the production ledger |
 | `test_tier1_scan`, `test_tier2_matrix` | the universe loop (tallies, sort, artifact) and the matrix that owns the hypothesis count |
 | `test_reconcile_trials` | a crashed scan's unknown count is repaired by an appended row, never lowered |
+| `test_status`, `test_make_liquid_edges`, `test_tier2_patterns_edges`, `test_position_manager_edges` | the diagnostic printer, the universe writer, the matrix and the supervisor at their edges - refusals, blind states, malformed artifacts - not just their happy paths |
 
 The dashboard has its own Rust fixture tests (`cd dashboard && cargo test --locked`).
 
