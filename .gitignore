@@ -77,6 +77,8 @@ desk_history.sqlite*
 # The published record is a redacted text view: tools/export_desk_history.py.
 desk_history.json
 !docs/desk-history.jsonl
+# The forward log's writer lock (process_lock leaves the file in place).
+docs/forward/*.lock
 
 # Written by run_funnel.progress() every scan; the dashboard reads it live.
 scan_progress.json

@@ -77,11 +77,13 @@ exit rules:
 - **overlap**: at most one open shadow trade per symbol. A second signal on a
   busy symbol is not a second observation, so it is not recorded as one.
 
-Each row is one line of `docs/forward/signals-0001.jsonl` with the fields in the
-spec: signal time, the entry bar timestamp the scan evaluated, scan id, symbol, family, side, entry, spread, stop, risk, ATR,
-z, t, permutation p, the corrected bar and cumulative trials at the time, then
-the exit time, reason, price and R. No account number, server name, ticket or
-order id - none of those exist in a shadow.
+Each event is one line of `docs/forward/signals-0001.jsonl` with the fields in the
+spec. `record` appends an `open` event carrying the signal time, the entry bar
+timestamp the scan evaluated, scan id, symbol, family, side, entry, spread, stop,
+risk, ATR, z, t, permutation p, the corrected bar and cumulative trials at the
+time. `settle` later appends a `close` event under the same `signal_id` with the
+exit time, reason, price and R. No account number, server name, ticket or order
+id - none of those exist in a shadow.
 
 ## Monitoring and decision
 
@@ -106,9 +108,10 @@ order id - none of those exist in a shadow.
    confirmation - upgrade it with `ots upgrade` later).
 2. The spec must stay committed and tagged; the tag is the start line.
 
-The logger exists: `forward_log.py record` appends an open row per candidate and
+The logger exists: `forward_log.py record` appends an open event per candidate and
 `settle` closes it with the supervisor exit policy (tests in
-`tests/test_forward_log.py`). No signal has been logged yet.
+`tests/test_forward_log*.py`). The log is live - `python forward_log.py status`
+prints the current record.
 
 ## Running it
 
@@ -131,10 +134,40 @@ Until that task exists, signals accumulate only when someone runs
 - σ comes from three symbols, one family (Donchian), one day of bars. A wider
   sample would change `n_min`, which is why it is declared here rather than
   discovered later.
-- Shadow fills are hypothetical: the entry is a bar close plus the recorded
-  spread, not a fill. This is why the cost model is part of the decision rule.
+- Shadow fills are hypothetical: the entry is the recorded quote (ask for a
+  long, bid for a short), not a fill. This is why the cost model is part of the
+  decision rule.
 - The shortlist is not the survivor set. A positive result here says the
   selection has forward edge, not that the final gate does.
 - Overlapping signals are only partly removed by the one-per-symbol rule; the
   final analysis should report the stationary-bootstrap interval beside the
   parametric one.
+
+## Known deviations, recorded not repaired (2026-12-07)
+
+An independent review of this protocol found the following. None changes the
+frozen `FORWARD-0001.json`, and none is repaired quietly: a change to any of
+them is a prospective amendment the owner must authorize, and old rows must stay
+distinguishable from new ones.
+
+1. **Settlement timing.** `settle` starts at the bar after `bar_t`, but the entry
+   quote is sampled by the analysis that runs after that bar closed. A stop can
+   be credited to movement inside a bar that was already forming when the quote
+   was taken.
+2. **`signal_utc` is the artifact write time**, not the quote time - the quote's
+   own timestamp is not recorded anywhere in the artifact.
+3. **`exit_utc` is the settlement-processing time**, not the exit bar's time, so
+   holding periods cannot be reconstructed from the log.
+4. **Independence.** The final one-sided t test assumes independent trades;
+   correlated symbols and repeated scans of the same symbols only partly satisfy
+   that, so the nominal interval is optimistic. A dependence-aware diagnostic
+   belongs beside it, never instead of it.
+5. **Power input.** `n_min = 1613` uses sigma from three symbols, one family and
+   one day (`statistics.sigma_source`).
+6. **The 17:00 UTC session close is a weekday clock rule**, not an exchange
+   calendar: no holidays and no early closes.
+
+The mixed open/close log also cannot be fed straight to
+`tools/bootstrap_ci.py`, which expects one object per line with an `R`: a
+settled-events extraction has to be defined and pre-registered before that
+diagnostic runs.

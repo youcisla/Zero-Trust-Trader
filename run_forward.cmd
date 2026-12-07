@@ -10,8 +10,15 @@ if not exist ".venv\Scripts\python.exe" (
     echo Missing project interpreter. Run: py -3.14 -m venv .venv
     exit /b 2
 )
-REM record reads the scan artifact (no terminal); settle takes funnel.lock
-REM itself and refuses while a scan owns the terminal, so the order is safe.
-".venv\Scripts\python.exe" forward_log.py record >> forward_scheduler.out 2>&1
+REM Settle before record: close finished shadow trades first, then open new
+REM ones on the newest artifact. settle takes funnel.lock itself and refuses
+REM while a scan owns the terminal; exit 3 (terminal busy) is benign - the next
+REM 15-minute run settles - so it does not fail this launcher. Any other
+REM non-zero exit is propagated and stops the run.
 ".venv\Scripts\python.exe" forward_log.py settle >> forward_scheduler.out 2>&1
-exit /b 0
+set "SETTLE_RC=%ERRORLEVEL%"
+if "%SETTLE_RC%"=="3" set "SETTLE_RC=0"
+if not "%SETTLE_RC%"=="0" exit /b %SETTLE_RC%
+REM record reads the scan artifact (no terminal) and refuses a stale one.
+".venv\Scripts\python.exe" forward_log.py record >> forward_scheduler.out 2>&1
+exit /b %ERRORLEVEL%

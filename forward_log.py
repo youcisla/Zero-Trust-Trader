@@ -22,8 +22,11 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 from datetime import datetime, timezone
 from pathlib import Path
+
+import process_lock
 
 HERE = Path(__file__).resolve().parent
 SPEC = HERE / "docs" / "forward" / "FORWARD-0001.json"
@@ -68,7 +71,14 @@ def read_rows(path: Path = LOG) -> list[dict]:
 
 
 def append_rows(rows: list[dict], path: Path = LOG) -> None:
-    """One append of complete lines; a crash leaves whole rows or none."""
+    """Append complete rows and make them durable before returning.
+
+    The lines are written in order, then flushed and fsynced, so a crash after
+    this returns cannot lose them. It does NOT make a batch atomic: a crash
+    mid-write can leave a partial final line. read_rows refuses such a log on
+    purpose (fail closed) - a torn row is a fact to report, never to skip.
+    Callers that must not interleave with another writer hold the log lock.
+    """
     if not rows:
         return
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -76,6 +86,7 @@ def append_rows(rows: list[dict], path: Path = LOG) -> None:
         for row in rows:
             fh.write(json.dumps(row, sort_keys=True) + "\n")
         fh.flush()
+        os.fsync(fh.fileno())
 
 
 def open_by_symbol(rows: list[dict]) -> dict[str, dict]:
@@ -93,6 +104,57 @@ def open_by_symbol(rows: list[dict]) -> dict[str, dict]:
             raise Refused("log row has no signal_id/symbol")
         out[r["signal_id"]] = r
     return out
+
+
+def _check_scan_spec(payload: dict, spec: dict) -> None:
+    """The artifact's own spec must be the frozen configuration, field by field.
+
+    ``payload["spec"]`` is ``strategy_spec.build_spec()`` at scan time: the
+    scan's claim about what it actually ran. Any field that differs from the
+    frozen spec - or is absent - means these signals are not evidence for the
+    pre-registration, so each one is refused by name.
+
+    A payload with no spec at all is tolerated only when it also carries no
+    ``spec_hash``: that is a unit fixture, not a scan artifact. A real artifact
+    always has both, so a missing spec beside a claimed identity is a refusal.
+    """
+    scan, exit_spec, cost = spec["scan"], spec["exit"], spec["cost_model"]
+    doc = payload.get("spec")
+    if doc is None:
+        if "spec" in payload or "spec_hash" in payload:
+            raise Refused("scan spec is missing: the artifact does not say what it ran")
+        return
+    if not isinstance(doc, dict):
+        raise Refused("scan spec is not an object")
+    expected = {
+        "tf": scan["timeframe"],
+        "horizon": exit_spec["horizon_bars"],
+        "session_close": exit_spec["session_close_utc"],
+        "donchian": scan["donchian"]["n"],
+        "ema_fast": scan["donchian"]["ema_fast"],
+        "ema_slow": scan["donchian"]["ema_slow"],
+        "atr_k": scan["atr"]["stop_k"],
+        "rr": scan["rr"],
+        "corr_max": scan["corr_max"],
+        "gate": "t",
+        "exit_policy": exit_spec["policy"],
+        "cost_model_version": cost["version"],
+        "commission_r": cost["commission_r"],
+        "swap_r_per_day": cost["swap_r_per_day"],
+        "spread_scale": 1.0,
+        "slippage_px": 0.0,
+    }
+    for name, want in expected.items():
+        if name not in doc:
+            raise Refused(f"scan spec has no {name}")
+        if doc[name] != want:
+            raise Refused(f"scan spec {name} is {doc[name]!r}; the frozen spec fixes {want!r}")
+    strategies = doc.get("strategies")
+    if not isinstance(strategies, list) or not strategies:
+        raise Refused("scan spec strategies is empty; no family is evidence for the spec")
+    for family in strategies:
+        if family not in scan["families"]:
+            raise Refused(f"scan spec strategies has {family!r}, which the spec never froze")
 
 
 def check_payload(payload: dict, spec: dict) -> None:
@@ -113,11 +175,21 @@ def check_payload(payload: dict, spec: dict) -> None:
             raise Refused(f"{row.get('symbol')}: family {row.get('strategy')} is not in the spec")
     if stats["n_min"] <= 0:  # a spec that never states its sample cannot be tested
         raise Refused("spec has no n_min")
+    _check_scan_spec(payload, spec)
 
 
 def record(payload: dict, spec: dict, rows: list[dict], signal_utc: str) -> list[dict]:
     """The open rows this scan adds - pure, so the rules are testable without a terminal."""
     check_payload(payload, spec)
+    # An artifact is evidence for the moment it was made. If the log already
+    # holds a newer signal, this one is stale (an old file retried after a
+    # newer scan was recorded) and must be refused, not appended out of order:
+    # the log is append-only, so a stale row would sit after newer ones forever.
+    newest = max((r["signal_utc"] for r in rows if isinstance(r.get("signal_utc"), str)),
+                 default=None)
+    if newest is not None and signal_utc < newest:
+        raise Refused(f"scan artifact is stale: signal time {signal_utc} is older than "
+                      f"the newest logged {newest}")
     busy = {r["symbol"] for r in open_by_symbol(rows).values()}
     known = {r.get("signal_id") for r in rows}
     out, seen = [], set()
@@ -212,6 +284,89 @@ def _stamp(payload: dict, now: str) -> str:
         return now
 
 
+def _log_lock_path(log: Path) -> Path:
+    """The lock that serialises writers of one log: beside it, never the log itself."""
+    return log.with_name(log.name + ".lock")
+
+
+def _acquire_log_lock(log: Path) -> Path | None:
+    """Hold the log lock for the whole read-validate-append sequence, or None.
+
+    Non-blocking, like the funnel lock: a second writer refuses and says so
+    instead of waiting, because the next scheduled run retries the same work.
+    """
+    log.parent.mkdir(parents=True, exist_ok=True)
+    lock = _log_lock_path(log)
+    return lock if process_lock.acquire(lock, 10 * 60) else None
+
+
+def _record(a, spec: dict) -> int:
+    lock = _acquire_log_lock(a.log)
+    if lock is None:
+        print(f"another forward-log writer holds {_log_lock_path(a.log).name}; not recording now")
+        return 3
+    try:
+        rows = read_rows(a.log)
+        if not a.results.exists():
+            raise Refused(f"no scan artifact at {a.results.name}")
+        payload = json.loads(a.results.read_text(encoding="utf-8"))
+        new = record(payload, spec, rows,
+                     _stamp(payload, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
+        append_rows(new, a.log)
+        print(f"recorded {len(new)} shadow signal(s); {len(open_by_symbol(rows + new))} open")
+        return 0
+    finally:
+        process_lock.release(lock)
+
+
+def _settle(a, spec: dict) -> int:
+    import marketdata as md
+    # The terminal is single-occupancy: a settle that reads bars while a scan
+    # is running is how IPC timeouts and zero spreads happen.
+    funnel = HERE / "funnel.lock"
+    if not process_lock.acquire(funnel, 40 * 60):
+        print("another research process holds funnel.lock; not settling now")
+        return 3
+    try:
+        lock = _acquire_log_lock(a.log)
+        if lock is None:
+            print(f"another forward-log writer holds {_log_lock_path(a.log).name}; not settling now")
+            return 3
+        try:
+            rows = read_rows(a.log)
+            md.connect()
+            offset = md.broker_offset()
+            cache: dict = {}
+
+            def bars_for(symbol: str):
+                if symbol not in cache:
+                    cache[symbol] = md.fetch(symbol, spec["scan"]["timeframe"], 5000, offset)
+                return cache[symbol]
+
+            try:
+                new = settle(rows, spec, bars_for)
+            finally:
+                md.release_auto_selected()
+            append_rows(new, a.log)
+            print(f"settled {len(new)} shadow trade(s); {len(open_by_symbol(rows + new))} still open")
+            return 0
+        finally:
+            process_lock.release(lock)
+    finally:
+        process_lock.release(funnel)
+
+
+def _status(log: Path, spec: dict) -> int:
+    rows = read_rows(log)
+    opens = open_by_symbol(rows)
+    closed = [r for r in rows if r["event"] == "close"]
+    rs = [r["R"] for r in closed if isinstance(r.get("R"), (int, float))]
+    mean = sum(rs) / len(rs) if rs else None
+    print(f"open {len(opens)} | closed {len(closed)} | n_min {spec['statistics']['n_min']}")
+    print(f"mean R {mean:+.4f}" if mean is not None else "mean R -")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -222,51 +377,11 @@ def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     try:
         spec = load_spec(a.spec)
-        rows = read_rows(a.log)
         if a.command == "record":
-            if not a.results.exists():
-                raise Refused(f"no scan artifact at {a.results.name}")
-            payload = json.loads(a.results.read_text(encoding="utf-8"))
-            new = record(payload, spec,
-                         rows, _stamp(payload, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
-            append_rows(new, a.log)
-            print(f"recorded {len(new)} shadow signal(s); {len(open_by_symbol(rows + new))} open")
-            return 0
+            return _record(a, spec)
         if a.command == "settle":
-            import marketdata as md
-            import process_lock
-            # The terminal is single-occupancy: a settle that reads bars while
-            # a scan is running is how IPC timeouts and zero spreads happen.
-            lock = HERE / "funnel.lock"
-            if not process_lock.acquire(lock, 40 * 60):
-                print("another research process holds funnel.lock; not settling now")
-                return 3
-            try:
-                md.connect()
-                offset = md.broker_offset()
-                cache: dict = {}
-
-                def bars_for(symbol: str):
-                    if symbol not in cache:
-                        cache[symbol] = md.fetch(symbol, spec["scan"]["timeframe"], 5000, offset)
-                    return cache[symbol]
-
-                try:
-                    new = settle(rows, spec, bars_for)
-                finally:
-                    md.release_auto_selected()
-            finally:
-                process_lock.release(lock)
-            append_rows(new, a.log)
-            print(f"settled {len(new)} shadow trade(s); {len(open_by_symbol(rows + new))} still open")
-            return 0
-        opens = open_by_symbol(rows)
-        closed = [r for r in rows if r["event"] == "close"]
-        rs = [r["R"] for r in closed if isinstance(r.get("R"), (int, float))]
-        mean = sum(rs) / len(rs) if rs else None
-        print(f"open {len(opens)} | closed {len(closed)} | n_min {spec['statistics']['n_min']}")
-        print(f"mean R {mean:+.4f}" if mean is not None else "mean R -")
-        return 0
+            return _settle(a, spec)
+        return _status(a.log, spec)
     except (Refused, OSError, ValueError) as exc:
         print(f"refused: {exc}")
         return 1
