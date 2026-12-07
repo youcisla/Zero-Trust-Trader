@@ -370,4 +370,183 @@ mod tests {
         assert_eq!(snap["rows"][0]["ts"], "2026-11-10T10:01:00Z");
         assert_eq!(snap["rows"][1]["ts"], "2026-11-10T10:00:00Z");
     }
+
+    /// One valid ledger line padded to exactly `width` bytes including the newline,
+    /// so the tail window's start offset lands at a predictable place.
+    fn padded_row(i: usize, width: usize) -> String {
+        let mut line = format!(
+            "2026-11-10T{:02}:{:02}:00Z | universe={i} tested=1 total_tests=1 | STAND_DOWN sig=aa",
+            i / 60,
+            i % 60
+        );
+        assert!(line.len() < width - 1, "row template outgrew the width");
+        line.push_str(&"x".repeat(width - 1 - line.len()));
+        line.push('\n');
+        line
+    }
+
+    #[test]
+    fn a_window_cut_mid_line_drops_the_fragment_and_caps_at_max_rows() {
+        let dir = tmpdir("ledger");
+        let path = dir.join("funnel_history.log");
+        let width = 1200;
+        let mut body = String::new();
+        // A first line longer than the window's start offset, so the window begins
+        // inside it and its first line can only be a fragment.
+        body.push_str(&"P".repeat(100_000));
+        body.push('\n');
+        for i in 0..401 {
+            body.push_str(&padded_row(i, width));
+        }
+        body.push_str("this line is not a ledger row\n");
+        std::fs::write(&path, &body).unwrap();
+        let len = std::fs::metadata(&path).unwrap().len();
+
+        let snap = snapshot(&path);
+        assert_eq!(snap["present"], true);
+        assert_eq!(snap["truncated"], true);
+        assert_eq!(snap["window_bytes"], WINDOW_BYTES);
+        assert_eq!(snap["total_bytes"], len);
+        assert_eq!(
+            snap["malformed"], 1,
+            "only the garbage line; the fragment is dropped"
+        );
+        let rows = snap["rows"].as_array().unwrap();
+        assert_eq!(
+            rows.len(),
+            MAX_ROWS,
+            "401 valid rows are capped at MAX_ROWS"
+        );
+        assert!(
+            rows.iter()
+                .all(|r| r["ts"].as_str().unwrap().starts_with("2026-11-10T")),
+            "the cut fragment must never become a row"
+        );
+        // Newest first: the last written row leads, and the oldest kept row is the
+        // second one written because the first fell off the cap.
+        assert_eq!(rows[0]["ts"], "2026-11-10T06:40:00Z");
+        assert_eq!(rows[1]["ts"], "2026-11-10T06:39:00Z");
+        assert_eq!(rows[MAX_ROWS - 1]["ts"], "2026-11-10T00:01:00Z");
+    }
+
+    #[test]
+    fn an_absent_ledger_and_an_empty_one_are_distinguishable() {
+        let dir = tmpdir("ledger");
+        let path = dir.join("funnel_history.log");
+
+        let absent = snapshot(&path);
+        assert_eq!(absent["present"], false);
+        assert_eq!(absent["rows"].as_array().unwrap().len(), 0);
+        assert_eq!(absent["total_bytes"], 0);
+        assert_eq!(absent["truncated"], false);
+        assert_eq!(absent["malformed"], 0);
+
+        std::fs::write(&path, "").unwrap();
+        let empty = snapshot(&path);
+        assert_eq!(
+            empty["present"], true,
+            "an existing empty log is not a missing one"
+        );
+        assert_eq!(empty["rows"].as_array().unwrap().len(), 0);
+        assert_eq!(empty["total_bytes"], 0);
+        assert_eq!(empty["truncated"], false);
+        assert_eq!(empty["malformed"], 0);
+    }
+
+    #[test]
+    fn a_window_with_no_newline_yields_no_rows() {
+        let dir = tmpdir("ledger");
+        let path = dir.join("funnel_history.log");
+        let body = "a".repeat(WINDOW_BYTES as usize + 1024);
+        std::fs::write(&path, &body).unwrap();
+        let snap = snapshot(&path);
+        assert_eq!(snap["truncated"], true);
+        assert_eq!(snap["rows"].as_array().unwrap().len(), 0);
+        assert_eq!(
+            snap["malformed"], 0,
+            "the only line is a fragment and must not be counted as a row or as malformed"
+        );
+        assert_eq!(snap["total_bytes"], body.len() as u64);
+    }
+
+    #[test]
+    fn a_timestamp_without_a_body_is_not_a_row() {
+        assert!(parse_line("2026-11-10T10:00:00Z").is_none());
+    }
+
+    #[test]
+    fn a_winner_without_a_payload_has_no_survivors() {
+        let r =
+            parse_line("2026-11-02T05:00:00Z | universe=2 tested=2 | WINNER sig=aa").expect("row");
+        assert_eq!(r.verdict, "WINNER");
+        assert!(r.winners.is_empty());
+        assert!(r.signed);
+    }
+
+    #[test]
+    fn a_rebuilt_row_keeps_its_detail_when_it_has_one() {
+        let r = parse_line("2026-11-03T05:00:00Z | universe=1 | REBUILT universe rebuild")
+            .expect("row");
+        assert_eq!(r.verdict, "REBUILT");
+        assert_eq!(r.detail.as_deref(), Some("universe rebuild"));
+
+        let bare = parse_line("2026-11-03T06:00:00Z | universe=1 | REBUILT").expect("row");
+        assert_eq!(bare.verdict, "REBUILT");
+        assert_eq!(bare.detail, None);
+    }
+
+    #[test]
+    fn a_row_without_a_verdict_segment_is_other_and_unsigned() {
+        let r = parse_line("2026-11-04T05:00:00Z | universe=3 tested=3").expect("row");
+        assert_eq!(r.verdict, "OTHER");
+        assert!(!r.signed);
+        assert_eq!(r.universe, Some(3));
+    }
+
+    #[test]
+    fn verdict_word_recognises_every_verdict_and_nothing_else() {
+        assert_eq!(verdict_word("STAND_DOWN"), Some("STAND_DOWN"));
+        assert_eq!(
+            verdict_word("WINNER:ETHAUD/rsi, NZDUSD/rsi"),
+            Some("WINNER")
+        );
+        assert_eq!(verdict_word("  FAILED preflight"), Some("FAILED"));
+        assert_eq!(verdict_word("REBUILT"), Some("REBUILT"));
+        assert_eq!(verdict_word("OTHER"), None);
+        assert_eq!(verdict_word(""), None);
+    }
+
+    #[test]
+    fn every_verdict_serialises_with_its_own_payload() {
+        let cases = [
+            (
+                "2026-11-10T10:00:00Z | universe=1 | STAND_DOWN sig=aa",
+                "STAND_DOWN",
+            ),
+            (
+                "2026-11-10T10:01:00Z | universe=1 | WINNER:AUDUSD/rsi sig=aa",
+                "WINNER",
+            ),
+            (
+                "2026-11-10T10:02:00Z | universe=0 | FAILED preflight",
+                "FAILED",
+            ),
+            (
+                "2026-11-10T10:03:00Z | universe=1 | REBUILT rebuild",
+                "REBUILT",
+            ),
+            ("2026-11-10T10:04:00Z | universe=1 | SIDEWAYS", "OTHER"),
+        ];
+        for (line, expected) in cases {
+            let row = parse_line(line).expect("row");
+            assert_eq!(row.verdict, expected);
+            let json = row.to_json();
+            assert_eq!(json["verdict"], expected);
+            assert_eq!(json["ts"], row.ts);
+            assert_eq!(json["universe"], json!(row.universe));
+            assert_eq!(json["signed"], row.signed);
+            assert_eq!(json["winners"], json!(row.winners));
+            assert_eq!(json["detail"], json!(row.detail));
+        }
+    }
 }

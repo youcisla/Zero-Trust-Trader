@@ -321,4 +321,89 @@ mod tests {
         let pts = vec![(1i64, 1.0), (2, 2.0)];
         assert_eq!(lttb(&pts, 1000).len(), 2);
     }
+
+    #[test]
+    fn lttb_below_three_requested_points_is_a_pass_through() {
+        let pts = vec![(1i64, 1.0), (2, 2.0), (3, 3.0), (4, 4.0)];
+        for threshold in [0, 1, 2] {
+            assert_eq!(
+                lttb(&pts, threshold).len(),
+                pts.len(),
+                "threshold {threshold}"
+            );
+        }
+    }
+
+    #[test]
+    fn lttb_of_nothing_and_of_one_point() {
+        assert!(lttb(&[], 1000).is_empty());
+        assert_eq!(lttb(&[(7, 7.0)], 1000), vec![[7.0, 7.0]]);
+    }
+
+    #[test]
+    fn human_age_spells_each_unit_like_the_browser() {
+        // The same table the client's fmtDur produces: 45s, 2m, 1h 30m, 1d 1h.
+        let cases = [
+            (0i64, "0s"),
+            (45, "45s"),
+            (59, "59s"),
+            (60, "1m"),
+            (120, "2m"),
+            (125, "2m 5s"),
+            (3599, "59m 59s"),
+            (3600, "1h"),
+            (5400, "1h 30m"),
+            (86399, "23h 59m"),
+            (86400, "1d"),
+            (90000, "1d 1h"),
+            (172800, "2d"),
+        ];
+        for (secs, want) in cases {
+            assert_eq!(human_age(secs), want, "human_age({secs})");
+        }
+    }
+
+    #[test]
+    fn a_negative_age_is_clamped_to_zero_seconds() {
+        // Clock skew can make a file look newer than now; never render "-3s".
+        assert_eq!(human_age(-3), "0s");
+        assert_eq!(human_age(-100_000), "0s");
+    }
+
+    #[test]
+    fn an_older_or_repeated_sample_is_ignored() {
+        let mut c = Collector::new();
+        c.sample(1000, Some(1.0), Some(1.0));
+        c.sample(1000, Some(9.0), Some(9.0)); // same second
+        c.sample(999, Some(8.0), Some(8.0)); // older
+        let e = c.snapshot()["equity"]["2h"].as_array().unwrap().clone();
+        assert_eq!(e.len(), 1);
+        assert_eq!(e[0][1], 1.0);
+        assert_eq!(c.snapshot()["since_ts"], 1000);
+    }
+
+    #[test]
+    fn a_sample_past_the_window_evicts_the_one_before_it() {
+        let mut c = Collector::new();
+        c.sample(1000, Some(1.0), Some(1.0));
+        c.sample(1000 + 2 * 3600 + 1, Some(2.0), Some(2.0));
+        let e = c.snapshot()["equity"]["2h"].as_array().unwrap().clone();
+        assert_eq!(e.len(), 1, "the 2h window holds only the newer point");
+        assert_eq!(e[0][1], 2.0);
+    }
+
+    #[test]
+    fn the_event_rail_drops_the_oldest_beyond_its_cap() {
+        let mut c = Collector::new();
+        for i in 0..(EVENT_CAP + 5) {
+            c.event(i as i64, "verdict", &format!("v{i}"), None);
+        }
+        let events = c.snapshot()["events"].as_array().unwrap().clone();
+        assert_eq!(events.len(), EVENT_CAP);
+        assert_eq!(events[0]["label"], "v5", "the first five were evicted");
+        assert_eq!(
+            events[EVENT_CAP - 1]["label"],
+            format!("v{}", EVENT_CAP + 4)
+        );
+    }
 }

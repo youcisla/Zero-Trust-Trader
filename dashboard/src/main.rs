@@ -1387,7 +1387,10 @@ mod tests {
 
     /// Two tests spawn a child and `ZTT_PYTHON` is process-wide, so each holds
     /// this across its set..remove window and cannot see the other's interpreter.
-    static SPAWN_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    // An async mutex: the guarded tests hold it across awaits (they set ZTT_PYTHON
+    // for the duration), and a std guard across an await is both a clippy error and
+    // a real way to deadlock a multi-thread runtime.
+    static SPAWN_ENV: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     fn tmp(name: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!("ztt-{}-{}", std::process::id(), name));
@@ -1836,7 +1839,7 @@ mod tests {
             eprintln!("no usable interpreter here; the lifecycle is covered on Linux CI");
             return;
         };
-        let _env = SPAWN_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _env = SPAWN_ENV.lock().await;
         std::env::set_var("ZTT_PYTHON", interp);
 
         let (port, st) = serve(&root).await;
@@ -1917,7 +1920,7 @@ mod tests {
             eprintln!("no usable interpreter here; the race is covered on Linux CI");
             return;
         };
-        let _env = SPAWN_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _env = SPAWN_ENV.lock().await;
         std::env::set_var("ZTT_PYTHON", interp);
 
         let (_port, st) = serve(&root).await;
@@ -2070,6 +2073,226 @@ mod tests {
         server.abort();
         let _ = server.await;
         assert_eq!(root.parent(), Some(std::env::temp_dir().as_path()));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_scan_without_the_script_is_an_honest_journalled_503() {
+        // The debounce used to be stamped before the spawn, so a 503 (missing
+        // script) still consumed it and a corrected retry answered 429 when
+        // nothing had started. The refusal must also leave a journal row.
+        let root = fixture_dir("scan-missing");
+        let (_port, st) = serve(&root).await;
+        let res = trigger_scan(axum::extract::State(st.clone()), post_headers(&st)).await;
+        assert_eq!(res.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = axum::body::to_bytes(res.into_body(), 4096).await.unwrap();
+        let body = String::from_utf8_lossy(&body);
+        assert!(body.contains("\"code\":\"script_missing\""), "{body}");
+        assert!(
+            !st.scan_running.load(std::sync::atomic::Ordering::SeqCst),
+            "nothing was claimed"
+        );
+        assert!(
+            st.last_scan.lock().unwrap().is_none(),
+            "a refusal does not consume the debounce"
+        );
+        let journal = std::fs::read_to_string(root.join("dashboard_scan.jsonl")).unwrap();
+        assert!(journal.contains("\"outcome\":503"), "{journal}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn newest_state_prefers_the_newest_generation_and_falls_back_to_the_legacy_name() {
+        let root = fixture_dir("state-gen");
+        let legacy = root.join("engine_state.json");
+        let newer = root.join("engine_state.7.json");
+        let unrelated = root.join("notes.json");
+        let wrong_suffix = root.join("engine_state.9.json.tmp");
+        for p in [&legacy, &newer, &unrelated, &wrong_suffix] {
+            std::fs::write(p, "{}").unwrap();
+        }
+        let now = SystemTime::now();
+        let set_age = |p: &Path, secs_ago: u64| {
+            std::fs::File::options()
+                .write(true)
+                .open(p)
+                .unwrap()
+                .set_times(
+                    std::fs::FileTimes::new().set_modified(now - Duration::from_secs(secs_ago)),
+                )
+                .unwrap();
+        };
+        set_age(&legacy, 100);
+        set_age(&newer, 10);
+        set_age(&unrelated, 0);
+        set_age(&wrong_suffix, 0);
+        assert_eq!(newest_state(&root), newer);
+
+        let empty = fixture_dir("state-empty");
+        assert_eq!(newest_state(&empty), empty.join("engine_state.json"));
+        std::fs::remove_dir_all(root).unwrap();
+        std::fs::remove_dir_all(empty).unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_architecture_route_is_sandboxed_and_revalidates_by_etag() {
+        let root = fixture_dir("architecture");
+        let (port, _st) = serve(&root).await;
+        let first = http_request(port, "/architecture", headers(port)).await;
+        assert!(first.starts_with("HTTP/1.1 200"), "{}", &first[..80]);
+        assert!(
+            first.contains("sandbox allow-scripts"),
+            "the diagram runs in an opaque origin"
+        );
+        assert!(
+            first.contains(architecture_etag().as_str()),
+            "the response carries the process ETag"
+        );
+
+        let second = http_request(
+            port,
+            "/architecture",
+            format!(
+                "{}If-None-Match: {}\r\n",
+                headers(port),
+                architecture_etag()
+            ),
+        )
+        .await;
+        assert!(second.starts_with("HTTP/1.1 304"), "{}", &second[..80]);
+        let body = second.split("\r\n\r\n").nth(1).unwrap_or("");
+        assert!(body.is_empty(), "a 304 carries no body: {body:?}");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_watch_loop_beats_a_heartbeat_and_publishes_a_changed_state() {
+        // `start_paused` needs tokio's test-util feature, which this manifest
+        // does not enable; the loop runs on real time with bounded polling.
+        let root = fixture_dir("watch");
+        std::fs::write(
+            root.join("engine_state.json"),
+            r#"{"ok":true,"account":{"equity":1.0,"balance":1.0,"currency":"EUR"},"positions":[]}"#,
+        )
+        .unwrap();
+        let (_port, st) = serve(&root).await;
+        st.clients.store(3, std::sync::atomic::Ordering::SeqCst);
+        let mut rx = st.tx.subscribe();
+        tokio::spawn(watch(st.clone()));
+
+        // Five 1 s ticks: the fifth writes the monitor's own heartbeat.
+        let mut beat = None;
+        for _ in 0..100 {
+            if let Ok(text) = std::fs::read_to_string(root.join("dashboard_heartbeat.json")) {
+                beat = Some(text);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let beat: Value =
+            serde_json::from_str(&beat.expect("a heartbeat after five ticks")).unwrap();
+        assert_eq!(beat["pid"], json!(std::process::id()));
+        assert_eq!(beat["clients"], json!(3));
+
+        let before = st.current.lock().await.clone();
+        // A different length as well as a different mtime, so the JSON cache
+        // cannot answer with the old document.
+        std::fs::write(
+            root.join("engine_state.json"),
+            r#"{"ok":true,"account":{"equity":999.5,"balance":1.0,"currency":"EUR"},"positions":[]}"#,
+        )
+        .unwrap();
+
+        let mut current = before.clone();
+        for _ in 0..50 {
+            current = st.current.lock().await.clone();
+            if current != before {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(
+            current.contains("999.5"),
+            "the served state carries the change: {current}"
+        );
+
+        let mut seen = false;
+        for _ in 0..50 {
+            if let Ok(Ok(body)) = tokio::time::timeout(Duration::from_millis(100), rx.recv()).await
+            {
+                if body.contains("999.5") {
+                    seen = true;
+                    break;
+                }
+            }
+        }
+        assert!(seen, "a subscriber received the changed snapshot");
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn read_json_answers_from_the_cache_until_the_stamp_changes() {
+        let p = tmp("cache.json");
+        std::fs::write(&p, r#"{"v":1}"#).unwrap();
+        assert_eq!(read_json(&p)["v"], 1);
+        let stamp = std::fs::metadata(&p).unwrap().modified().unwrap();
+        // Same length and same mtime: the cached document is still the answer.
+        std::fs::write(&p, r#"{"v":2}"#).unwrap();
+        std::fs::File::options()
+            .write(true)
+            .open(&p)
+            .unwrap()
+            .set_times(std::fs::FileTimes::new().set_modified(stamp))
+            .unwrap();
+        assert_eq!(
+            read_json(&p)["v"],
+            1,
+            "an unchanged (mtime, len) is a cache hit"
+        );
+        // A different length invalidates it.
+        std::fs::write(&p, r#"{"v":22}"#).unwrap();
+        assert_eq!(read_json(&p)["v"], 22);
+        std::fs::remove_file(p).unwrap();
+    }
+
+    #[test]
+    fn the_universe_is_trimmed_to_what_the_tiles_render() {
+        let root = fixture_dir("universe");
+        let mut series = collector::Collector::new();
+        let absent = build(&root, &mut series, Value::Null);
+        assert_eq!(absent["universe"]["present"], false);
+        assert!(absent["universe"]["count"].is_null());
+
+        std::fs::write(
+            root.join("liquid_universe.json"),
+            json!({
+                "count": 2,
+                "generated_utc": "2026-12-01T00:00:00Z",
+                "by_class": {"FX": 1, "SHARES": 1},
+                "symbols": [
+                    {"symbol":"EURUSD","class":"FX","spread_pct_atr":1.5,
+                     "mean_tick_volume":100.0,"h1_days":30,"bar_age_min":2,"private":"drop"},
+                    {"symbol":"AAA","class":"SHARES","spread_pct_atr":2.5,
+                     "mean_tick_volume":200.0,"h1_days":10,"bar_age_min":5}
+                ]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let present = build(&root, &mut series, Value::Null);
+        let u = &present["universe"];
+        assert_eq!(u["present"], true);
+        assert_eq!(u["count"], 2);
+        assert_eq!(u["generated_utc"], "2026-12-01T00:00:00Z");
+        assert_eq!(u["by_class"]["FX"], 1);
+        let symbols = u["symbols"].as_array().unwrap();
+        assert_eq!(symbols.len(), 2);
+        assert_eq!(symbols[0]["symbol"], "EURUSD");
+        assert_eq!(symbols[0]["h1_days"], 30);
+        assert!(
+            symbols[0].get("private").is_none(),
+            "an unlisted field survived"
+        );
         std::fs::remove_dir_all(root).unwrap();
     }
 }

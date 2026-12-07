@@ -374,4 +374,129 @@ mod tests {
         assert!(text.contains("maintenance_active"));
         assert!(text.contains("audit window"));
     }
+
+    #[test]
+    fn a_directory_named_like_the_marker_is_not_maintenance() {
+        let d = tmp();
+        std::fs::create_dir_all(d.path().join(".ztt-maintenance")).unwrap();
+        let m = maintenance(d.path());
+        assert_eq!(m["active"], false);
+        assert!(m["age_min"].is_null());
+        assert!(m["note"].is_null());
+    }
+
+    #[test]
+    fn a_marker_without_a_note_still_activates() {
+        let d = tmp();
+        std::fs::write(d.path().join(".ztt-maintenance"), "  \n\n").unwrap();
+        let m = maintenance(d.path());
+        assert_eq!(m["active"], true);
+        assert!(m["note"].is_null());
+    }
+
+    #[test]
+    fn a_stale_engine_state_warns_with_its_age() {
+        let fresh = alerts(
+            true,
+            Some(120),
+            true,
+            None,
+            None,
+            None,
+            &json!({"active": false}),
+            true,
+        );
+        assert!(
+            !fresh.to_string().contains("engine_stale"),
+            "120s is not stale"
+        );
+
+        let stale = alerts(
+            true,
+            Some(121),
+            true,
+            None,
+            None,
+            None,
+            &json!({"active": false}),
+            true,
+        );
+        let hit = stale
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["id"] == "engine_stale")
+            .expect("a stale engine must warn");
+        assert_eq!(hit["severity"], "warn");
+        assert!(hit["message"].as_str().unwrap().contains("2m 1s"));
+    }
+
+    #[test]
+    fn a_refusing_engine_without_a_reason_still_says_protection_is_unverified() {
+        for why in [None, Some("")] {
+            let a = alerts(
+                true,
+                Some(1),
+                false,
+                why,
+                None,
+                None,
+                &json!({"active": false}),
+                true,
+            );
+            let text = a.to_string();
+            assert!(text.contains("engine_refusing"));
+            assert!(text.contains("protection unverified"));
+        }
+    }
+
+    #[test]
+    fn a_failed_scan_that_is_unsigned_raises_only_the_failure() {
+        let row = json!({"verdict": "FAILED", "detail": "preflight", "ts": "2026-11-10T09:00:00Z", "signed": false});
+        let a = alerts(
+            true,
+            Some(1),
+            true,
+            None,
+            Some(&row),
+            None,
+            &json!({"active": false}),
+            true,
+        );
+        let text = a.to_string();
+        assert!(text.contains("scan_failed"));
+        assert!(
+            !text.contains("ledger_unsigned"),
+            "a FAILED row is not an unsigned-ok row"
+        );
+    }
+
+    #[test]
+    fn a_keyless_or_rejected_desk_says_so() {
+        let no_key = json!({"status": "no key"});
+        let a = alerts(
+            true,
+            Some(1),
+            true,
+            None,
+            None,
+            Some(&no_key),
+            &json!({"active": false}),
+            true,
+        );
+        assert!(a.to_string().contains("desk_no_key"));
+
+        let rejected = json!({"status": "rejected"});
+        let a = alerts(
+            true,
+            Some(1),
+            true,
+            None,
+            None,
+            Some(&rejected),
+            &json!({"active": false}),
+            true,
+        );
+        assert!(a.to_string().contains("desk_rejected"));
+    }
 }

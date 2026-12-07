@@ -129,6 +129,10 @@ jobs:
         # on the database rather than on a dependency (2026-12-07). 0.23 is the
         # first release on a rustsec that understands it.
         run: cargo install cargo-audit --locked --version 0.23.0
+      - name: Install the pinned coverage tool
+        run: |
+          rustup component add llvm-tools-preview
+          cargo install cargo-llvm-cov --locked --version 0.9.4
       - name: Build, test and lint locked dashboard dependencies
         working-directory: dashboard
         run: |
@@ -136,6 +140,15 @@ jobs:
           cargo test --locked
           cargo fmt --check
           cargo clippy --locked -- -D warnings
+      - name: Coverage, with per-module floors
+        working-directory: dashboard
+        # cargo-llvm-cov has only a crate-wide floor; check_rust_coverage.py
+        # applies one per source file so a regression in ledger.rs cannot hide
+        # behind main.rs's size.
+        run: |
+          cargo llvm-cov --locked --json --output-path target/llvm-cov.json
+          cargo llvm-cov report --summary-only
+          python3 ../tools/check_rust_coverage.py target/llvm-cov.json
       - name: Audit locked dependencies (fails on a known vulnerability)
         working-directory: dashboard
         run: cargo audit
