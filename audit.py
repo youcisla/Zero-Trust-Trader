@@ -28,16 +28,20 @@ def write(event: str, **fields) -> None:
         "event": event,
         **fields,
     }
-    line = json.dumps(record, separators=(",", ":"), default=str)
     try:
+        # Inside the try: a circular field or a non-finite float raised out of
+        # here despite the contract. allow_nan=False because serde_json in the
+        # dashboard rejects the bare NaN/Infinity Python writes, and an audit
+        # row nobody can parse is worse than none.
+        line = json.dumps(record, separators=(",", ":"), default=str, allow_nan=False)
         with AUDIT.open("a", encoding="utf-8") as fh:
             fh.write(line + "\n")
-    except OSError as exc:  # pragma: no cover - disk full / permission
+    except (OSError, TypeError, ValueError) as exc:
         print(f"audit write failed: {exc}", file=sys.stderr)
 
 
 def tail(n: int = 20) -> list[dict]:
-    if not AUDIT.exists():
+    if not AUDIT.exists() or n <= 0:
         return []
     out = []
     for line in AUDIT.read_text(encoding="utf-8", errors="replace").splitlines()[-n:]:
