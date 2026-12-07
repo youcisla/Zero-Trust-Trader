@@ -187,7 +187,7 @@ def tick_spread(tick, offset: int = 0, max_age: float = 120.0) -> float | None:
 def bar_close_utc(bars: dict, index: int) -> datetime:
     """Convert this module's broker bar-open timestamp to its completed UTC time."""
     stamp = float(bars["t"][index]) - bars.get("offset", 0)
-    stamp += TF_SECONDS.get(bars.get("tf"), 0)
+    stamp += TF_SECONDS.get(str(bars.get("tf") or ""), 0)
     return datetime.fromtimestamp(stamp, timezone.utc)
 
 
@@ -303,7 +303,7 @@ def macd(c, fast: int = 12, slow: int = 26, signal: int = 9):
     return line, sig
 
 
-def corr_returns(a: dict, b: dict) -> float | None:
+def corr_returns(a: dict | None, b: dict | None) -> float | None:
     """Pearson correlation of close-to-close returns for two already-fetched series."""
     if a is None or b is None:
         return None
@@ -322,7 +322,7 @@ def corr_returns(a: dict, b: dict) -> float | None:
     return rho if math.isfinite(rho) else None
 
 
-def return_vector(bars: dict) -> tuple[np.ndarray, np.ndarray] | None:
+def return_vector(bars: dict | None) -> tuple[np.ndarray, np.ndarray] | None:
     """(timestamps, close-to-close returns) for one fetched series.
 
     Precomputed once per symbol, so a dedupe pass correlates vectors instead of
@@ -398,7 +398,7 @@ def bar_age_min(bars: dict, offset: int) -> float:
     """
     if bars is None or len(bars["t"]) == 0:
         return float("inf")
-    tf_secs = TF_SECONDS[bars["tf"]]
+    tf_secs = TF_SECONDS.get(str(bars.get("tf") or ""), 0)
     server_now = time.time() + offset
     return (server_now - (bars["t"][-1] + tf_secs)) / 60.0
 

@@ -243,11 +243,22 @@ def in_window(spec: str, now: datetime) -> bool:
     """Is `now` (UTC) inside "HH:MM-HH:MM"? Start inclusive, end exclusive.
 
     Handles a window that wraps midnight (e.g. "22:00-02:00"), which a naive
-    `lo <= t < hi` would treat as always-false.
+    `lo <= t < hi` would treat as always-false. A malformed spec raises: a
+    window that cannot be parsed must refuse, never silently pass or no-op.
     """
-    start_s, _, end_s = spec.partition("-")
-    to_min = lambda s: int(s.split(":")[0]) * 60 + int(s.split(":")[1])
-    lo, hi = to_min(start_s), to_min(end_s)
+    try:
+        start_s, _, end_s = spec.partition("-")
+
+        def to_min(s: str) -> int:
+            hh, mm = s.split(":")
+            h, m = int(hh), int(mm)
+            if not (0 <= h < 24 and 0 <= m < 60):
+                raise ValueError
+            return h * 60 + m
+
+        lo, hi = to_min(start_s), to_min(end_s)
+    except (ValueError, IndexError):
+        raise ValueError(f"invalid window {spec!r}; expected HH:MM-HH:MM") from None
     t = now.hour * 60 + now.minute
     return (lo <= t < hi) if lo < hi else (t >= lo or t < hi)
 
@@ -392,7 +403,9 @@ def _main() -> int:
                          "indices, commodities and crypto; 50 held no shares outside the top 15")
     ap.add_argument("--shortlist", type=int, default=5)
     ap.add_argument("--bars", type=int, default=15000)
-    ap.add_argument("--horizon", type=int, default=32)
+    ap.add_argument("--horizon", type=int, default=None,
+                    help="bars allowed before a trade exits at market. Default 32 on M15 "
+                         "(8h); required for another --tf, where 32 bars is a different hold")
     ap.add_argument("--permutations", type=int, default=PERMUTATIONS,
                     choices=[PERMUTATIONS],
                     help="locked at 1000: rejects a lower count rather than clamping")
@@ -402,6 +415,12 @@ def _main() -> int:
                          "unreachable and the binomial only measures who lost more slowly.")
     ap.add_argument("--lock-max-age-min", type=float, default=120.0)
     a = ap.parse_args()
+
+    if a.window_utc:
+        try:
+            in_window(a.window_utc, datetime.now(timezone.utc))
+        except ValueError as exc:
+            ap.error(str(exc))
 
     if a.preflight:
         return preflight_report()
@@ -463,6 +482,14 @@ def _main() -> int:
     if not fams:
         print(f"outside every session in the matrix ({now:%H:%M}Z) — no-op")
         return 0
+
+    if a.horizon is None:
+        # One default, one meaning: 32 bars is 8 hours only on M15. A silent 32
+        # on H1 measures a 32-hour hold while the docs say "intraday". Checked
+        # here - after --plan-only/--rebuild have returned, before the scan.
+        if a.tf != "M15":
+            ap.error(f"--horizon is required with --tf {a.tf}: 32 bars is 8h only on M15")
+        a.horizon = 32
 
     ok, problems = preflight()
     if not ok:
@@ -639,11 +666,6 @@ def _main() -> int:
     except Exception as e:
         log(f"FAILED reading tier3_results.json total_tests={scan_tests}: {e}")
         return 1
-    try:
-        universe = json.loads((HERE / "tier2_candidates.json").read_text())
-    except Exception:
-        universe = {}
-
     # Tier 3 writes the funnel_history.log line itself (it owns the trials count,
     # so manual runs are recorded too). Do not log a summary here as well.
     verdict = "STAND_DOWN" if doc.get("stood_down") else "PROPOSAL"

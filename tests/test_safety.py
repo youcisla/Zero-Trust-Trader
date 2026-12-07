@@ -103,6 +103,12 @@ class TestWindow(unittest.TestCase):
         self.assertTrue(rf.in_window("22:00-02:00", self._t(1, 0)))
         self.assertFalse(rf.in_window("22:00-02:00", self._t(12, 0)))
 
+    def test_a_malformed_window_refuses_instead_of_crashing(self):
+        # int("") used to raise a bare traceback from inside the run.
+        for spec in ("5-17", "05:00", "25:00-17:00", "05:00-17:70", "05:00-17:00-extra"):
+            with self.subTest(spec=spec), self.assertRaises(ValueError):
+                rf.in_window(spec, self._t(8, 0))
+
 
 class TestLock(unittest.TestCase):
     def setUp(self):

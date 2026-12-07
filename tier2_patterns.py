@@ -42,7 +42,8 @@ import marketdata as md
 import process_lock
 from strategies.registry import LIVE as STRATEGIES
 from timemachine_mt5 import (source_provenance, donchian_trigger,
-                             rsi_trigger, bollinger_trigger)
+                             rsi_trigger, bollinger_trigger,
+                             RSI_N, RSI_LO, RSI_HI, BB_N, BB_K)
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "tier2_candidates.json"
@@ -91,15 +92,15 @@ def scan_symbol(bars: dict, don_n: int, fast: int, slow: int) -> list[dict]:
         out.append(_sig("donchian", side, strength, c, atr_v, extra))
 
     # B — RSI mean reversion: crossing INTO the zone, same rule as scan_rsi()
-    r = md.rsi(c_all, 14)
+    r = md.rsi(c_all, RSI_N)
     if i >= 1:
-        side = rsi_trigger(float(r[i - 1]), float(r[i]), 35.0, 65.0)
+        side = rsi_trigger(float(r[i - 1]), float(r[i]), RSI_LO, RSI_HI)
         if side:
             impulse = abs(c - float(c_all[i - 1])) / atr_v
             out.append(_sig("rsi", side, impulse, c, atr_v, {"rsi": float(r[i])}))
 
     # C — Bollinger fade: a close outside the band is faded, not followed
-    _m, bu, bl = md.bollinger(c_all, 20, 2.0)
+    _m, bu, bl = md.bollinger(c_all, BB_N, BB_K)
     if i >= 1:
         side = bollinger_trigger(c, float(c_all[i - 1]), float(bu[i]), float(bl[i]),
                                  float(bu[i - 1]), float(bl[i - 1]))

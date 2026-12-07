@@ -13,7 +13,6 @@ import math
 import os
 import sys
 import tempfile
-import time
 import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -22,6 +21,7 @@ from pathlib import Path
 
 import MetaTrader5 as mt5
 
+import marketdata as md
 import stops
 
 HERE = Path(__file__).resolve().parent
@@ -150,7 +150,11 @@ def main(argv=None) -> int:
             tick = mt5.symbol_info_tick(args.symbol)
             if tick is None or not getattr(tick, "time", 0):
                 raise ExportError("timestamp calibration unavailable")
-            offset = round((tick.time - time.time()) / 1800) * 1800
+            # The calibrated offset, not this one tick: after a weekend close a
+            # single symbol's last tick is frozen at Friday 23:59, and a wrong
+            # offset moves `closed` across UTC midnight - which is the day the
+            # daily halt reads. marketdata takes the freshest of a probe set.
+            offset = md.broker_offset()
             now = datetime.now(timezone.utc)
             deals = mt5.history_deals_get(now - timedelta(days=args.days), now + timedelta(days=1))
             if deals is None:
