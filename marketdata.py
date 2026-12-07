@@ -120,7 +120,9 @@ def fetch(symbol: str, tf: str = "H1", bars: int = 3000, offset: int | None = No
     secs = TF_SECONDS[tf]
     try:
         keep = [r for r in rates if int(r["time"]) + secs <= server_now]
-    except (TypeError, ValueError, OverflowError):
+    except (KeyError, TypeError, ValueError, OverflowError):
+        # KeyError too: the second conversion block already caught it, so a row
+        # without "time" escaped fetch() as an exception from the first one.
         return None
     # Validity is "at least one closed bar", NOT "as many as were asked for".
     # Re-applying the request size here made a 30-bar probe always fail (29 bars
