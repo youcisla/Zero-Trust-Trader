@@ -108,3 +108,7 @@ KILL_SWITCH
 .claude/worktrees/
 .claude/proven-config.json
 .claude/.proven-config-version
+
+# Local MCP client configs carry bearer tokens; never committed.
+.mcp.json
+.codex/config.toml

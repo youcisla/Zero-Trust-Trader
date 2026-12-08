@@ -51,24 +51,35 @@ import timemachine_mt5 as tm
 HERE = Path(__file__).resolve().parent
 LOG = HERE / "demo_pilot.jsonl"
 
-# The bridge package is installed in the base interpreter, not the venv that
-# runs this file. Override with ZTT_BRIDGE_PYTHON when the machine moves.
-DEFAULT_BRIDGE_PYTHON = (
-    r"C:\Users\Y.CHEHBOUB\AppData\Local\Python\pythoncore-3.14-64\python.exe"
-)
+# The bridge package may live outside the venv that runs this file, so the
+# interpreter is a deployment fact, never a path in the repository:
+#   set ZTT_BRIDGE_PYTHON=<interpreter that can import mt5_mcp>
+# Falls back to `python` on PATH, which is right when the bridge is installed
+# alongside the pilot's own dependencies.
+DEFAULT_BRIDGE_PYTHON = "python"
 BRIDGE_MODULE = "mt5_mcp"
 
 M15_MINUTES = 15
 RATES_COUNT = 400
 MIN_BARS = 210  # EMA200 needs 200 closed bars before a signal means anything
 
+# The strategy's shape, not a preference: another period would silently grade
+# a different hypothesis than the one the research tree defines, so these stay
+# constants (timemachine_mt5 owns the same numbers).
 DONCHIAN_N = 20
 EMA_FAST_N = 50
 EMA_SLOW_N = 200
 ATR_N = 14
-STOP_ATR = 1.5
 
+# Trading defaults. Each is a CLI option; the constants are the defaults so a
+# bare call keeps today's behaviour:
+#   --atr-k, --session-open, --session-close, --symbols, --volume,
+#   --max-open, --max-trades-per-day, --daily-loss-r, --daily-trades
+STOP_ATR = 1.5
+SESSION_OPEN = "05:00"
 SESSION_CLOSE = "17:00"
+DEFAULT_SYMBOLS = "EURUSD"
+DEFAULT_VOLUME = "0.01"
 COMMENT = "ztt-demo-pilot"
 
 # Safe-by-default caps. The owner asked for none; code stays safe anyway.
@@ -76,7 +87,7 @@ MAX_OPEN = 2
 MAX_TRADES_PER_DAY = 3
 DAILY_LOSS_R = 3.0
 DAILY_CLOSED = 5
-HARD_MAX_OPEN = 5  # even --no-caps may not exceed this
+HARD_MAX_OPEN = 5  # invariant: even --no-caps may not exceed this
 
 EVENTS = ("plan", "placed", "skipped", "managed", "closed")
 FIELDS = ("ts", "event", "ticket", "symbol", "side", "entry", "stop", "exit", "r",
@@ -207,6 +218,45 @@ def parse_ts(value: Any) -> datetime:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=timezone.utc)
     return dt.astimezone(timezone.utc)
+
+
+# ---------------------------------------------------------------- the session
+#
+# The entry session is a parameter (--session-open/--session-close), but its
+# shape is not: HH:MM in UTC, open before close, start inclusive, end exclusive,
+# the same acceptance run_funnel.in_window uses.
+
+def parse_hhmm(value: str) -> int:
+    """Minutes since midnight from HH:MM; raises ValueError otherwise."""
+    try:
+        hh, mm = (int(x) for x in value.split(":"))
+        if not (0 <= hh < 24 and 0 <= mm < 60):
+            raise ValueError
+    except (TypeError, ValueError):
+        raise ValueError(f"invalid time {value!r}; expected HH:MM") from None
+    return hh * 60 + mm
+
+
+def session_bounds(open_at: str, close_at: str) -> tuple[int, int]:
+    """(open, close) in minutes; an empty or inverted session is refused."""
+    lo, hi = parse_hhmm(open_at), parse_hhmm(close_at)
+    if lo >= hi:
+        raise ValueError(f"session must open before it closes ({open_at}-{close_at})")
+    return lo, hi
+
+
+def session_refusal(now: datetime, open_at: str, close_at: str) -> str | None:
+    """Why a new entry is refused right now, or None inside the session.
+
+    The close half stays pm.close_due so management and entry can never
+    disagree about the session end; the open half is the pilot's own gate.
+    """
+    if pm.close_due(now, close_at, now.weekday()):
+        return f"session closed at {close_at} UTC - no entries"
+    lo, _ = session_bounds(open_at, close_at)
+    if now.hour * 60 + now.minute < lo:
+        return f"session opens at {open_at} UTC - no entries"
+    return None
 
 
 # ---------------------------------------------------------------- the ledger
@@ -341,6 +391,100 @@ def entries_allowed(rows: list[dict], open_count: int, caps: Caps, day) -> str |
             return (f"daily new-trade cap reached ({placed}/"
                     f"{caps.max_trades_per_day})")
     return daily_stop_reason(rows, caps, day)
+
+
+# ---------------------------------------------------------------- the ladder
+#
+# The adaptive cap ladder (--adaptive, off by default): position and daily
+# trade caps follow realised R instead of a fixed number. Fibonacci is used
+# ONLY as the rung spacing here. It is not a retracement entry, a target or
+# any other strategy rule - adding one would be a different hypothesis and
+# would need its own forward measurement first.
+
+LADDER = (1, 2, 3, 5, 8)
+
+
+def _rung_index(level: int) -> int:
+    """Index of the highest rung at or below level, kept inside the ladder."""
+    index = 0
+    for i, rung in enumerate(LADDER):
+        if level >= rung:
+            index = i
+    return index
+
+
+def next_level(level: int, cumulative_R: float, peak_R: float,
+               up_at: float = 2.0, down_at: float = 1.0) -> int:
+    """One ladder step: grow at most one rung, shrink by whole drawdown units.
+
+    Asymmetric on purpose - a drawdown check wins over a growth check in the
+    same call. ``peak_R`` is the running maximum of realised R, so the
+    drawdown is measured from the best point ever reached. A negative
+    cumulative R is real data (the account is down), not garbage: it still
+    drives the drawdown. Only non-finite cumulative/peak R hold the level.
+    """
+    if not (math.isfinite(cumulative_R) and math.isfinite(peak_R)):
+        return level  # garbage never moves the ladder
+    if level < LADDER[0]:
+        return level  # already off the bottom of the ladder
+    if not all(math.isfinite(v) and v > 0 for v in (up_at, down_at)):
+        return level
+    index = _rung_index(level)
+    drawdown = peak_R - cumulative_R
+    if drawdown >= down_at:
+        index = max(0, index - int(drawdown // down_at))
+    elif cumulative_R >= 0 and cumulative_R >= (level + 1) * up_at:
+        index = min(len(LADDER) - 1, index + 1)
+    return LADDER[index]
+
+
+def ladder_caps(level: int, base: Caps) -> Caps:
+    """The caps for one rung; the daily loss stops stay the base's fixed values.
+
+    Growth is capped, not the size of a bad day: ``level`` moves the position
+    and new-trade caps only, never the daily loss or closed-trade stops.
+    """
+    return Caps(max_open=min(level, HARD_MAX_OPEN),
+                max_trades_per_day=level,
+                daily_loss_r=base.daily_loss_r,
+                daily_closed=base.daily_closed)
+
+
+def realized_r(rows: list[dict]) -> tuple[float, float] | None:
+    """(cumulative, peak) realised R over closed rows; None if one is unreadable.
+
+    The peak is the running maximum of the cumulative sum, so a drawdown is
+    measured from the best point ever reached. An unreadable close row could
+    hide a loss, so the caller holds the ladder rather than guess.
+    """
+    total = peak = 0.0
+    for row in rows:
+        if row.get("event") != "closed":
+            continue
+        r = _num(row.get("r"))
+        if r is None:
+            return None
+        total += r
+        peak = max(peak, total)
+    return total, peak
+
+
+def current_level(rows: list[dict]) -> int:
+    """The last level the ledger recorded, else the first rung."""
+    for row in reversed(rows):
+        if row.get("event") == "level":
+            value = _num(row.get("level"))
+            if value is not None:
+                return max(LADDER[0], min(int(value), LADDER[-1]))
+    return LADDER[0]
+
+
+def level_row(now: datetime, *, level: int, from_level: int,
+              reason: str) -> dict:
+    """The ladder's own log row - not a trade row, so it has its own shape."""
+    return {"ts": now.astimezone(timezone.utc).isoformat(timespec="seconds"),
+            "event": "level", "level": level, "from": from_level,
+            "reason": reason}
 
 
 def open_tickets(rows: list[dict]) -> dict[int, dict]:
@@ -538,9 +682,10 @@ def _ticket(pos: dict) -> int | None:
 
 
 def manage(bridge: Bridge, positions: list[dict], *, cfg: pm.Cfg,
-           dry_run: bool, now: datetime, emit: Emit) -> None:
+           dry_run: bool, now: datetime, emit: Emit,
+           session_close: str = SESSION_CLOSE) -> None:
     """Flatten at session end, otherwise trail/break-even through next_stop."""
-    due = pm.close_due(now, SESSION_CLOSE, now.weekday())
+    due = pm.close_due(now, session_close, now.weekday())
     for pos in positions:
         ticket, symbol = _ticket(pos), str(pos.get("symbol") or "")
         kind = pos.get("type")
@@ -557,7 +702,7 @@ def manage(bridge: Bridge, positions: list[dict], *, cfg: pm.Cfg,
                 emit(make_row("plan", now=now, ticket=ticket, symbol=symbol,
                               side=side_name, entry=entry,
                               stop=_num(pos.get("sl")),
-                              reason="dry-run: would close at the 17:00 UTC session end"))
+                              reason=f"dry-run: would close at the {session_close} UTC session end"))
                 continue
             try:
                 result = bridge.call("close_position", {"ticket": ticket})
@@ -581,7 +726,7 @@ def manage(bridge: Bridge, positions: list[dict], *, cfg: pm.Cfg,
                  if exit_ is not None and stop is not None else None)
             emit(make_row("closed", now=now, ticket=ticket, symbol=symbol,
                           side=side_name, entry=entry, stop=stop, exit=exit_,
-                          r=r, reason="session close at 17:00 UTC"))
+                          r=r, reason=f"session close at {session_close} UTC"))
             continue
 
         # Protective management only. next_stop() is the one place the
@@ -636,11 +781,13 @@ def manage(bridge: Bridge, positions: list[dict], *, cfg: pm.Cfg,
 
 def find_entries(bridge: Bridge, positions: list[dict], rows: list[dict], *,
                  symbols: list[str], caps: Caps, volume: str, dry_run: bool,
-                 now: datetime, emit: Emit) -> None:
+                 now: datetime, emit: Emit,
+                 atr_k: float = STOP_ATR, session_open: str = SESSION_OPEN,
+                 session_close: str = SESSION_CLOSE) -> None:
     """One new position per symbol at most, and only while caps allow."""
-    if pm.close_due(now, SESSION_CLOSE, now.weekday()):
-        emit(make_row("skipped", now=now,
-                      reason="session closed at 17:00 UTC - no entries"))
+    refusal = session_refusal(now, session_open, session_close)
+    if refusal:
+        emit(make_row("skipped", now=now, reason=refusal))
         return
     open_count = len(positions)
     held = {str(p.get("symbol") or "") for p in positions}
@@ -673,7 +820,7 @@ def find_entries(bridge: Bridge, positions: list[dict], rows: list[dict], *,
             continue
         bid, ask, digits = quote
         entry = ask if side == "long" else bid
-        stop = entry - STOP_ATR * atr if side == "long" else entry + STOP_ATR * atr
+        stop = entry - atr_k * atr if side == "long" else entry + atr_k * atr
         if stop <= 0 or (side == "long" and stop >= entry) or (
                 side == "short" and stop <= entry):
             emit(make_row("skipped", now=now, symbol=symbol, side=side,
@@ -684,7 +831,7 @@ def find_entries(bridge: Bridge, positions: list[dict], rows: list[dict], *,
             emit(make_row("plan", now=now, symbol=symbol, side=side,
                           entry=entry, stop=stop,
                           reason=f"dry-run: would place {side} {volume} "
-                                 f"(stop {STOP_ATR} x ATR)"))
+                                 f"(stop {atr_k} x ATR)"))
             open_count += 1
             continue
 
@@ -739,7 +886,10 @@ def find_entries(bridge: Bridge, positions: list[dict], rows: list[dict], *,
 
 def run_cycle(bridge: Bridge, *, symbols: list[str], caps: Caps, cfg: pm.Cfg,
               volume: str, dry_run: bool, now: datetime | None = None,
-              path: Path | None = None) -> list[dict]:
+              path: Path | None = None, atr_k: float = STOP_ATR,
+              session_open: str = SESSION_OPEN,
+              session_close: str = SESSION_CLOSE,
+              adaptive: bool = False) -> list[dict]:
     """Settle/manage, then look for entries. One pass, one ledger append."""
     now = now or datetime.now(timezone.utc)
     target = path or LOG
@@ -760,9 +910,23 @@ def run_cycle(bridge: Bridge, *, symbols: list[str], caps: Caps, cfg: pm.Cfg,
         return out
     for row in settle_rows(rows, positions, now=now, dry_run=dry_run):
         emit(row)
-    manage(bridge, positions, cfg=cfg, dry_run=dry_run, now=now, emit=emit)
+    manage(bridge, positions, cfg=cfg, dry_run=dry_run, now=now, emit=emit,
+           session_close=session_close)
+    if adaptive:
+        level = current_level(rows)
+        stats = realized_r(rows)
+        if stats is not None:
+            new_level = next_level(level, *stats)
+            if new_level != level:
+                emit(level_row(now, level=new_level, from_level=level,
+                               reason=f"cumulative {stats[0]:+.2f}R "
+                                      f"peak {stats[1]:+.2f}R"))
+                level = new_level
+        caps = ladder_caps(level, caps)
     find_entries(bridge, positions, rows, symbols=symbols, caps=caps,
-                 volume=volume, dry_run=dry_run, now=now, emit=emit)
+                 volume=volume, dry_run=dry_run, now=now, emit=emit,
+                 atr_k=atr_k, session_open=session_open,
+                 session_close=session_close)
     return out
 
 
@@ -777,9 +941,17 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--loop", action="store_true", help="run until interrupted")
     ap.add_argument("--interval", type=int, default=60,
                     help="seconds between loop cycles (default 60)")
-    ap.add_argument("--symbols", default="EURUSD",
-                    help="comma-separated symbols (default EURUSD)")
-    ap.add_argument("--volume", default="0.01", help="order volume (default 0.01)")
+    ap.add_argument("--symbols", default=DEFAULT_SYMBOLS,
+                    help=f"comma-separated symbols (default {DEFAULT_SYMBOLS})")
+    ap.add_argument("--volume", default=DEFAULT_VOLUME,
+                    help=f"order volume (default {DEFAULT_VOLUME})")
+    ap.add_argument("--atr-k", type=float, default=STOP_ATR,
+                    help=f"stop distance in ATR14 multiples (default {STOP_ATR})")
+    ap.add_argument("--session-open", default=SESSION_OPEN, metavar="HH:MM",
+                    help=f"UTC entry window start, inclusive (default {SESSION_OPEN})")
+    ap.add_argument("--session-close", default=SESSION_CLOSE, metavar="HH:MM",
+                    help=f"UTC entry window end, exclusive, and flatten time "
+                         f"(default {SESSION_CLOSE})")
     ap.add_argument("--max-open", type=int, default=MAX_OPEN)
     ap.add_argument("--max-trades-per-day", type=int, default=MAX_TRADES_PER_DAY)
     ap.add_argument("--daily-loss-r", type=float, default=DAILY_LOSS_R)
@@ -787,15 +959,25 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-caps", action="store_true",
                     help=f"disable the daily caps and the position cap "
                          f"(the hard ceiling of {HARD_MAX_OPEN} still applies)")
+    ap.add_argument("--adaptive", action="store_true",
+                    help="derive the open/trade caps from the Fibonacci cap "
+                         "ladder over realised R (the daily loss stops still "
+                         "apply)")
     ap.add_argument("--bridge-python", default=None,
                     help="interpreter holding mt5_mcp (default ZTT_BRIDGE_PYTHON "
-                         "or the documented base interpreter)")
+                         "or `python` on PATH)")
     args = ap.parse_args(argv)
 
     if args.once and args.loop:
         ap.error("--once and --loop are exclusive")
     if args.interval <= 0:
         ap.error("--interval must be positive")
+    if not math.isfinite(args.atr_k) or args.atr_k <= 0:
+        ap.error("--atr-k must be positive")
+    try:
+        session_bounds(args.session_open, args.session_close)
+    except ValueError as exc:
+        ap.error(str(exc))
     if not args.no_caps and (args.max_open < 0 or args.max_trades_per_day < 0
                              or args.daily_trades < 0 or args.daily_loss_r < 0):
         ap.error("caps must be nonnegative")
@@ -827,14 +1009,19 @@ def main(argv: list[str] | None = None) -> int:
             print(f"REFUSED: {detail}")
             return 2
         print(f"preflight ok | server {detail} | "
-              f"mode {'DRY RUN' if dry_run else 'LIVE'} | caps "
+              f"mode {'DRY RUN' if dry_run else 'LIVE'} | session "
+              f"{args.session_open}-{args.session_close}Z atr-k {args.atr_k} | caps "
               f"open<={caps.open_limit()} "
               f"trades/day={caps.max_trades_per_day} "
-              f"loss={caps.daily_loss_r}R closed={caps.daily_closed}")
+              f"loss={caps.daily_loss_r}R closed={caps.daily_closed}"
+              f"{' | adaptive ladder' if args.adaptive else ''}")
         while True:
             try:
                 run_cycle(bridge, symbols=symbols, caps=caps, cfg=cfg,
-                          volume=args.volume, dry_run=dry_run)
+                          volume=args.volume, dry_run=dry_run,
+                          atr_k=args.atr_k, session_open=args.session_open,
+                          session_close=args.session_close,
+                          adaptive=args.adaptive)
             except RuntimeError as exc:
                 print(f"cycle failed: {exc}")
                 if not args.loop:

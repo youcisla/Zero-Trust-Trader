@@ -7,6 +7,7 @@ MetaTrader5 stub only exists so marketdata imports off-terminal.
 
 from __future__ import annotations
 
+import io
 import json
 import sys
 import tempfile
@@ -425,6 +426,200 @@ class TestOneCycleEndToEnd(unittest.TestCase):
         self.assertEqual(len(settled), 1, rows)
         self.assertEqual(settled[0]["r"], -1.0)
         self.assertIn("settled", settled[0]["reason"])
+
+
+class TestParameterisedTrading(unittest.TestCase):
+    """--atr-k and the session window: defaults keep today's plan, overrides move it."""
+
+    def rows(self, **kwargs):
+        fake = FakeBridge({
+            "get_positions": [],
+            "get_rates": RATES,
+            "get_quote": {"symbol": "EURUSD", "bid": "1.0999", "ask": "1.1001"},
+        })
+        with tempfile.TemporaryDirectory() as d:
+            return dp.run_cycle(
+                fake, symbols=["EURUSD"], caps=dp.Caps(), cfg=dp.pm.Cfg(),
+                volume="0.01", dry_run=True, now=NOW,
+                path=Path(d) / "demo_pilot.jsonl", **kwargs)
+
+    def plan(self, **kwargs):
+        [row] = [r for r in self.rows(**kwargs) if r["event"] == "plan"]
+        return row
+
+    def test_defaults_are_todays_behaviour(self):
+        self.assertEqual(dp.STOP_ATR, 1.5)
+        self.assertEqual((dp.SESSION_OPEN, dp.SESSION_CLOSE), ("05:00", "17:00"))
+        self.assertEqual(dp.Caps(), dp.Caps(max_open=2, max_trades_per_day=3,
+                                           daily_loss_r=3.0, daily_closed=5))
+        self.assertEqual(self.plan(),
+                         self.plan(atr_k=1.5, session_open="05:00",
+                                   session_close="17:00"))
+
+    def test_a_larger_atr_k_widens_the_stop(self):
+        base = self.plan()
+        wide = self.plan(atr_k=3.0)
+        base_dist = base["entry"] - base["stop"]
+        wide_dist = wide["entry"] - wide["stop"]
+        self.assertGreater(base_dist, 0)
+        self.assertAlmostEqual(wide_dist, 2 * base_dist)
+        self.assertIn("1.5 x ATR", base["reason"])
+        self.assertIn("3.0 x ATR", wide["reason"])
+
+    def test_a_session_override_outside_now_changes_the_entry_refusal(self):
+        self.assertEqual([r["event"] for r in self.rows()], ["plan"])
+        late_open = self.rows(session_open="11:00")
+        self.assertEqual([r["event"] for r in late_open], ["skipped"])
+        self.assertIn("session opens at 11:00", late_open[0]["reason"])
+        early_close = self.rows(session_close="09:30")
+        self.assertEqual([r["event"] for r in early_close], ["skipped"])
+        self.assertIn("session closed at 09:30", early_close[0]["reason"])
+
+    def test_the_session_close_override_also_reaches_management(self):
+        pos = {"ticket": 1, "symbol": "EURUSD", "type": "buy",
+               "price_open": "1.1", "sl": "1.09"}
+        fake = FakeBridge({"get_positions": [pos]})
+        with tempfile.TemporaryDirectory() as d:
+            rows = dp.run_cycle(fake, symbols=["EURUSD"], caps=dp.Caps(),
+                                cfg=dp.pm.Cfg(), volume="0.01", dry_run=True,
+                                now=NOW, session_close="09:30",
+                                path=Path(d) / "demo_pilot.jsonl")
+        reasons = [r["reason"] for r in rows if r["event"] == "plan"]
+        self.assertTrue(any("would close" in r for r in reasons), rows)
+        self.assertTrue(any("09:30" in r for r in reasons), rows)
+
+    def test_session_bounds_accepts_hhmm_and_refuses_an_inverted_window(self):
+        self.assertEqual(dp.session_bounds("05:00", "17:00"), (300, 1020))
+        with self.assertRaises(ValueError):
+            dp.session_bounds("17:00", "05:00")
+
+    def test_invalid_atr_k_is_a_usage_error(self):
+        for bad in ("0", "-2", "nan", "inf"):
+            with self.subTest(atr_k=bad), \
+                 self.assertRaises(SystemExit) as cm, \
+                 mock.patch.object(dp, "Rpc",
+                                   lambda *a, **k: self.fail("bridge must not start")), \
+                 mock.patch.object(sys, "stderr", new=io.StringIO()):
+                dp.main(["--atr-k", bad, "--dry-run"])
+            self.assertEqual(cm.exception.code, 2)
+
+    def test_invalid_session_is_a_usage_error(self):
+        for argv in (["--session-open", "25:00"],
+                     ["--session-open", "noon"],
+                     ["--session-open", "18:00", "--session-close", "17:00"],
+                     ["--session-close", "05:00"]):
+            with self.subTest(argv=argv), \
+                 self.assertRaises(SystemExit) as cm, \
+                 mock.patch.object(dp, "Rpc",
+                                   lambda *a, **k: self.fail("bridge must not start")), \
+                 mock.patch.object(sys, "stderr", new=io.StringIO()):
+                dp.main([*argv, "--dry-run"])
+            self.assertEqual(cm.exception.code, 2)
+
+
+class TestAdaptiveLadder(unittest.TestCase):
+    """--adaptive: the Fibonacci cap ladder over realised R (off by default)."""
+
+    def ledger(self, *r_values):
+        return [dp.make_row("closed", now=NOW, side="long", entry=1.1,
+                            stop=1.09, exit=1.2, r=r, reason="x")
+                for r in r_values]
+
+    def cycle(self, path, **kwargs):
+        fake = FakeBridge({"get_positions": []})
+        return dp.run_cycle(fake, symbols=["EURUSD"], caps=dp.Caps(),
+                            cfg=dp.pm.Cfg(), volume="0.01", dry_run=True,
+                            now=NOW, path=path, session_open="11:00", **kwargs)
+
+    def test_the_rungs_are_fibonacci(self):
+        self.assertEqual(dp.LADDER, (1, 2, 3, 5, 8))
+
+    def test_noise_keeps_the_level(self):
+        self.assertEqual(dp.next_level(2, 3.9, 3.9), 2)
+        self.assertEqual(dp.next_level(3, 7.9, 7.9), 3)
+
+    def test_growth_moves_at_most_one_rung_per_call(self):
+        self.assertEqual(dp.next_level(1, 100.0, 100.0), 2)
+        self.assertEqual(dp.next_level(2, 100.0, 100.0), 3)
+
+    def test_growth_needs_the_rung_threshold(self):
+        self.assertEqual(dp.next_level(2, 5.99, 5.99), 2)
+        self.assertEqual(dp.next_level(2, 6.0, 6.0), 3)
+
+    def test_a_deep_drawdown_drops_several_rungs_at_once(self):
+        self.assertEqual(dp.next_level(8, 5.0, 7.0), 3)  # 2 units: 8 -> 5 -> 3
+        self.assertEqual(dp.next_level(8, 0.0, 7.0), 1)  # 7 units, floored at 1
+
+    def test_a_drawdown_wins_over_growth_in_the_same_call(self):
+        # 6.0R would grow 2 -> 3; 2.0R off the 8.0R peak must shrink instead.
+        self.assertEqual(dp.next_level(2, 6.0, 8.0), 1)
+
+    def test_the_level_never_leaves_the_ladder(self):
+        self.assertEqual(dp.next_level(1, 0.0, 100.0), 1)
+        self.assertEqual(dp.next_level(8, 1000.0, 1000.0), 8)
+
+    def test_non_finite_inputs_hold_the_level(self):
+        for cumulative, peak in ((float("nan"), 0.0), (0.0, float("inf"))):
+            with self.subTest(cumulative=cumulative, peak=peak):
+                self.assertEqual(dp.next_level(3, cumulative, peak), 3)
+
+    def test_a_negative_cumulative_r_shrinks_from_the_peak(self):
+        # -2R after a +5R peak is a 7R drawdown, not garbage: floor at rung 1.
+        self.assertEqual(dp.next_level(8, -2.0, 5.0), 1)
+        # 2 whole units down from rung 5: 5 -> 3 -> 2.
+        self.assertEqual(dp.next_level(5, -1.0, 1.0), 2)
+        # Negative R can never grow the ladder.
+        self.assertEqual(dp.next_level(1, -1.0, -1.0), 1)
+
+    def test_caps_follow_the_level_and_the_daily_stops_do_not(self):
+        base = dp.Caps()
+        self.assertEqual(dp.ladder_caps(1, base),
+                         dp.Caps(max_open=1, max_trades_per_day=1,
+                                 daily_loss_r=base.daily_loss_r,
+                                 daily_closed=base.daily_closed))
+        top = dp.ladder_caps(8, base)
+        self.assertEqual(top.max_open, dp.HARD_MAX_OPEN)
+        self.assertEqual(top.max_trades_per_day, 8)
+        self.assertEqual((top.daily_loss_r, top.daily_closed),
+                         (base.daily_loss_r, base.daily_closed))
+
+    def test_realized_r_counts_only_close_rows(self):
+        rows = [dp.make_row("placed", now=NOW, side="long", entry=1.1,
+                            stop=1.09, reason="x"),
+                *self.ledger(2.0, -1.0, 3.0)]
+        self.assertEqual(dp.realized_r(rows), (4.0, 4.0))
+        self.assertEqual(dp.realized_r(self.ledger(2.0, -1.0)), (1.0, 2.0))
+
+    def test_an_unreadable_close_row_holds_the_ladder(self):
+        self.assertIsNone(dp.realized_r(self.ledger(None)))
+
+    def test_level_row_shape(self):
+        row = dp.level_row(NOW, level=2, from_level=1, reason="+4.00R")
+        self.assertEqual(set(row), {"ts", "event", "level", "from", "reason"})
+        self.assertEqual((row["event"], row["level"], row["from"]),
+                         ("level", 2, 1))
+        self.assertEqual(row["ts"], "2026-12-07T10:00:00+00:00")
+
+    def test_an_adaptive_cycle_logs_a_level_change_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "demo_pilot.jsonl"
+            for row in self.ledger(5.0):
+                dp.write_row(row, path)
+            rows = self.cycle(path, adaptive=True)
+            self.assertEqual(
+                [r for r in rows if r["event"] == "level"],
+                [dp.level_row(NOW, level=2, from_level=1,
+                              reason="cumulative +5.00R peak +5.00R")])
+            again = self.cycle(path, adaptive=True)
+        self.assertEqual([r for r in again if r["event"] == "level"], [])
+
+    def test_without_the_flag_nothing_adapts(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "demo_pilot.jsonl"
+            for row in self.ledger(5.0):
+                dp.write_row(row, path)
+            rows = self.cycle(path)
+        self.assertEqual([r for r in rows if r["event"] == "level"], [])
 
 
 if __name__ == "__main__":
