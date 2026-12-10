@@ -651,3 +651,35 @@ class PositionsState(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+class StreamJson(unittest.TestCase):
+    """The bridge answers get_rates with concatenated JSON objects, not an array.
+
+    That shape is why every symbol reported no usable bars: json.loads refused
+    the text and the pilot wrapped it in {"_raw": ...}.
+    """
+
+    def test_concatenated_objects_become_a_list(self):
+        self.assertEqual(dp._stream_json('{"a": 1}\n{"a": 2}\n{"a": 3}'),
+                         [{"a": 1}, {"a": 2}, {"a": 3}])
+
+    def test_a_single_object_is_a_list_of_one(self):
+        self.assertEqual(dp._stream_json('{"a": 1}'), [{"a": 1}])
+
+    def test_garbage_is_none_not_a_guess(self):
+        for text in ("not json", '{"a": 1} trailing', "", "   "):
+            with self.subTest(text=text):
+                self.assertIsNone(dp._stream_json(text))
+
+    def test_the_pilot_gets_bars_from_the_real_bridge_shape(self):
+        now = datetime(2026, 12, 8, 12, 0, tzinfo=timezone.utc)
+        rows = [{"time": (now - timedelta(minutes=15 * (220 - i))).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                 "open": "1.0", "high": "1.1", "low": "0.9", "close": "1.05", "tick_volume": 1}
+                for i in range(221)]
+        bars = dp.bars_from_rates(dp._stream_json("\n".join(json.dumps(r) for r in rows)), now=now)
+        self.assertIsNotNone(bars)
+        self.assertEqual(len(bars["t"]), 220)  # the forming bar is dropped
+        self.assertTrue(all(b > a for a, b in zip(bars["t"], bars["t"][1:])))  # oldest first
+
+
+if __name__ == "__main__":
+    unittest.main()

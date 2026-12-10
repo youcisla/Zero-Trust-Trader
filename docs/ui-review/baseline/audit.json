@@ -1,0 +1,1715 @@
+[
+ {
+  "route": "command",
+  "viewport": "desktop",
+  "w": 1440,
+  "h": 900,
+  "probe": {
+   "viewport": {
+    "w": 1440,
+    "h": 900
+   },
+   "doc": {
+    "scrollWidth": 1440,
+    "clientWidth": 1440,
+    "scrollHeight": 1374
+   },
+   "body": "13px",
+   "topbar": 54,
+   "nav": 44,
+   "main": {
+    "x": 34,
+    "w": 1372
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 126,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    },
+    {
+     "el": "div.say",
+     "sx": 189,
+     "cx": 189,
+     "sy": 49,
+     "cy": 32
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 19,
+   "tables": 0,
+   "cards": 6
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\desktop-command.png"
+ },
+ {
+  "route": "pipeline",
+  "viewport": "desktop",
+  "w": 1440,
+  "h": 900,
+  "probe": {
+   "viewport": {
+    "w": 1440,
+    "h": 900
+   },
+   "doc": {
+    "scrollWidth": 1440,
+    "clientWidth": 1440,
+    "scrollHeight": 1218
+   },
+   "body": "13px",
+   "topbar": 54,
+   "nav": 44,
+   "main": {
+    "x": 34,
+    "w": 1372
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 98,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 30,
+   "tables": 0,
+   "cards": 2
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\desktop-pipeline.png"
+ },
+ {
+  "route": "research",
+  "viewport": "desktop",
+  "w": 1440,
+  "h": 900,
+  "probe": {
+   "viewport": {
+    "w": 1440,
+    "h": 900
+   },
+   "doc": {
+    "scrollWidth": 1440,
+    "clientWidth": 1440,
+    "scrollHeight": 1571
+   },
+   "body": "13px",
+   "topbar": 54,
+   "nav": 44,
+   "main": {
+    "x": 34,
+    "w": 1372
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 108,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 23,
+   "tables": 1,
+   "cards": 4
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\desktop-research.png"
+ },
+ {
+  "route": "universe",
+  "viewport": "desktop",
+  "w": 1440,
+  "h": 900,
+  "probe": {
+   "viewport": {
+    "w": 1440,
+    "h": 900
+   },
+   "doc": {
+    "scrollWidth": 1440,
+    "clientWidth": 1440,
+    "scrollHeight": 1195
+   },
+   "body": "13px",
+   "topbar": 54,
+   "nav": 44,
+   "main": {
+    "x": 34,
+    "w": 1372
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 106,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 18,
+   "tables": 0,
+   "cards": 4
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\desktop-universe.png"
+ },
+ {
+  "route": "trials",
+  "viewport": "desktop",
+  "w": 1440,
+  "h": 900,
+  "probe": {
+   "viewport": {
+    "w": 1440,
+    "h": 900
+   },
+   "doc": {
+    "scrollWidth": 1440,
+    "clientWidth": 1440,
+    "scrollHeight": 1906
+   },
+   "body": "13px",
+   "topbar": 54,
+   "nav": 44,
+   "main": {
+    "x": 34,
+    "w": 1372
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 64,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    },
+    {
+     "el": "span.note",
+     "sx": 318,
+     "cx": 256,
+     "sy": 18,
+     "cy": 18
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    },
+    {
+     "el": "button.copy",
+     "w": 24,
+     "h": 24,
+     "text": "\u2039"
+    },
+    {
+     "el": "button.copy",
+     "w": 24,
+     "h": 24,
+     "text": "\u203a"
+    }
+   ],
+   "interactive": 24,
+   "tables": 2,
+   "cards": 4
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\desktop-trials.png"
+ },
+ {
+  "route": "account",
+  "viewport": "desktop",
+  "w": 1440,
+  "h": 900,
+  "probe": {
+   "viewport": {
+    "w": 1440,
+    "h": 900
+   },
+   "doc": {
+    "scrollWidth": 1440,
+    "clientWidth": 1440,
+    "scrollHeight": 1364
+   },
+   "body": "13px",
+   "topbar": 54,
+   "nav": 44,
+   "main": {
+    "x": 34,
+    "w": 1372
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 101,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 16,
+   "tables": 1,
+   "cards": 5
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\desktop-account.png"
+ },
+ {
+  "route": "desk",
+  "viewport": "desktop",
+  "w": 1440,
+  "h": 900,
+  "probe": {
+   "viewport": {
+    "w": 1440,
+    "h": 900
+   },
+   "doc": {
+    "scrollWidth": 1440,
+    "clientWidth": 1440,
+    "scrollHeight": 2394
+   },
+   "body": "13px",
+   "topbar": 54,
+   "nav": 44,
+   "main": {
+    "x": 34,
+    "w": 1372
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 59,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    },
+    {
+     "el": "div.dstep",
+     "sx": 231,
+     "cx": 231,
+     "sy": 151,
+     "cy": 50
+    },
+    {
+     "el": "div.hist-say",
+     "sx": 264,
+     "cx": 264,
+     "sy": 31,
+     "cy": 16
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 26,
+   "tables": 0,
+   "cards": 3
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\desktop-desk.png"
+ },
+ {
+  "route": "ops",
+  "viewport": "desktop",
+  "w": 1440,
+  "h": 900,
+  "probe": {
+   "viewport": {
+    "w": 1440,
+    "h": 900
+   },
+   "doc": {
+    "scrollWidth": 1440,
+    "clientWidth": 1440,
+    "scrollHeight": 3037
+   },
+   "body": "13px",
+   "topbar": 54,
+   "nav": 44,
+   "main": {
+    "x": 34,
+    "w": 1372
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 135,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    },
+    {
+     "el": "pre.log",
+     "sx": 650,
+     "cx": 650,
+     "sy": 232,
+     "cy": 218
+    },
+    {
+     "el": "div.say",
+     "sx": 133,
+     "cx": 133,
+     "sy": 162,
+     "cy": 32
+    },
+    {
+     "el": "div.hist-say",
+     "sx": 264,
+     "cx": 264,
+     "sy": 31,
+     "cy": 16
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 16,
+   "tables": 1,
+   "cards": 7
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\desktop-ops.png"
+ },
+ {
+  "route": "command",
+  "viewport": "tablet",
+  "w": 834,
+  "h": 1112,
+  "probe": {
+   "viewport": {
+    "w": 834,
+    "h": 1112
+   },
+   "doc": {
+    "scrollWidth": 834,
+    "clientWidth": 834,
+    "scrollHeight": 2144
+   },
+   "body": "13px",
+   "topbar": 91,
+   "nav": 80,
+   "main": {
+    "x": 24,
+    "w": 786
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 126,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    },
+    {
+     "el": "div.say",
+     "sx": 160,
+     "cx": 160,
+     "sy": 65,
+     "cy": 32
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 19,
+   "tables": 0,
+   "cards": 6
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\tablet-command.png"
+ },
+ {
+  "route": "pipeline",
+  "viewport": "tablet",
+  "w": 834,
+  "h": 1112,
+  "probe": {
+   "viewport": {
+    "w": 834,
+    "h": 1112
+   },
+   "doc": {
+    "scrollWidth": 834,
+    "clientWidth": 834,
+    "scrollHeight": 1739
+   },
+   "body": "13px",
+   "topbar": 91,
+   "nav": 80,
+   "main": {
+    "x": 24,
+    "w": 786
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 98,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 30,
+   "tables": 0,
+   "cards": 2
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\tablet-pipeline.png"
+ },
+ {
+  "route": "research",
+  "viewport": "tablet",
+  "w": 834,
+  "h": 1112,
+  "probe": {
+   "viewport": {
+    "w": 834,
+    "h": 1112
+   },
+   "doc": {
+    "scrollWidth": 834,
+    "clientWidth": 834,
+    "scrollHeight": 1869
+   },
+   "body": "13px",
+   "topbar": 91,
+   "nav": 80,
+   "main": {
+    "x": 24,
+    "w": 786
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 108,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 23,
+   "tables": 1,
+   "cards": 4
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\tablet-research.png"
+ },
+ {
+  "route": "universe",
+  "viewport": "tablet",
+  "w": 834,
+  "h": 1112,
+  "probe": {
+   "viewport": {
+    "w": 834,
+    "h": 1112
+   },
+   "doc": {
+    "scrollWidth": 834,
+    "clientWidth": 834,
+    "scrollHeight": 1551
+   },
+   "body": "13px",
+   "topbar": 91,
+   "nav": 80,
+   "main": {
+    "x": 24,
+    "w": 786
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 106,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 18,
+   "tables": 0,
+   "cards": 4
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\tablet-universe.png"
+ },
+ {
+  "route": "trials",
+  "viewport": "tablet",
+  "w": 834,
+  "h": 1112,
+  "probe": {
+   "viewport": {
+    "w": 834,
+    "h": 1112
+   },
+   "doc": {
+    "scrollWidth": 834,
+    "clientWidth": 834,
+    "scrollHeight": 2208
+   },
+   "body": "13px",
+   "topbar": 91,
+   "nav": 80,
+   "main": {
+    "x": 24,
+    "w": 786
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 64,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    },
+    {
+     "el": "button.copy",
+     "w": 24,
+     "h": 24,
+     "text": "\u2039"
+    },
+    {
+     "el": "button.copy",
+     "w": 24,
+     "h": 24,
+     "text": "\u203a"
+    }
+   ],
+   "interactive": 24,
+   "tables": 2,
+   "cards": 4
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\tablet-trials.png"
+ },
+ {
+  "route": "account",
+  "viewport": "tablet",
+  "w": 834,
+  "h": 1112,
+  "probe": {
+   "viewport": {
+    "w": 834,
+    "h": 1112
+   },
+   "doc": {
+    "scrollWidth": 834,
+    "clientWidth": 834,
+    "scrollHeight": 1675
+   },
+   "body": "13px",
+   "topbar": 91,
+   "nav": 80,
+   "main": {
+    "x": 24,
+    "w": 786
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 101,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 16,
+   "tables": 1,
+   "cards": 5
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\tablet-account.png"
+ },
+ {
+  "route": "desk",
+  "viewport": "tablet",
+  "w": 834,
+  "h": 1112,
+  "probe": {
+   "viewport": {
+    "w": 834,
+    "h": 1112
+   },
+   "doc": {
+    "scrollWidth": 834,
+    "clientWidth": 834,
+    "scrollHeight": 2663
+   },
+   "body": "13px",
+   "topbar": 91,
+   "nav": 80,
+   "main": {
+    "x": 24,
+    "w": 786
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 59,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    },
+    {
+     "el": "div.dstep",
+     "sx": 152,
+     "cx": 152,
+     "sy": 235,
+     "cy": 50
+    },
+    {
+     "el": "span.dmodel",
+     "sx": 183,
+     "cx": 130,
+     "sy": 18,
+     "cy": 18
+    },
+    {
+     "el": "div.hist-say",
+     "sx": 147,
+     "cx": 147,
+     "sy": 62,
+     "cy": 16
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 26,
+   "tables": 0,
+   "cards": 3
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\tablet-desk.png"
+ },
+ {
+  "route": "ops",
+  "viewport": "tablet",
+  "w": 834,
+  "h": 1112,
+  "probe": {
+   "viewport": {
+    "w": 834,
+    "h": 1112
+   },
+   "doc": {
+    "scrollWidth": 834,
+    "clientWidth": 834,
+    "scrollHeight": 3677
+   },
+   "body": "13px",
+   "topbar": 91,
+   "nav": 80,
+   "main": {
+    "x": 24,
+    "w": 786
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 135,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    },
+    {
+     "el": "pre.log",
+     "sx": 758,
+     "cx": 758,
+     "sy": 232,
+     "cy": 218
+    },
+    {
+     "el": "div.say",
+     "sx": 160,
+     "cx": 160,
+     "sy": 130,
+     "cy": 32
+    },
+    {
+     "el": "div.hist-say",
+     "sx": 147,
+     "cx": 147,
+     "sy": 62,
+     "cy": 16
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 16,
+   "tables": 1,
+   "cards": 7
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\tablet-ops.png"
+ },
+ {
+  "route": "command",
+  "viewport": "mobile",
+  "w": 390,
+  "h": 844,
+  "probe": {
+   "viewport": {
+    "w": 390,
+    "h": 844
+   },
+   "doc": {
+    "scrollWidth": 390,
+    "clientWidth": 390,
+    "scrollHeight": 2772
+   },
+   "body": "13px",
+   "topbar": 108,
+   "nav": 152,
+   "main": {
+    "x": 24,
+    "w": 342
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 126,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    },
+    {
+     "el": "span.note",
+     "sx": 297,
+     "cx": 190,
+     "sy": 18,
+     "cy": 18
+    },
+    {
+     "el": "div.say",
+     "sx": 129,
+     "cx": 129,
+     "sy": 81,
+     "cy": 32
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 19,
+   "tables": 0,
+   "cards": 6
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\mobile-command.png"
+ },
+ {
+  "route": "pipeline",
+  "viewport": "mobile",
+  "w": 390,
+  "h": 844,
+  "probe": {
+   "viewport": {
+    "w": 390,
+    "h": 844
+   },
+   "doc": {
+    "scrollWidth": 390,
+    "clientWidth": 390,
+    "scrollHeight": 1773
+   },
+   "body": "13px",
+   "topbar": 108,
+   "nav": 152,
+   "main": {
+    "x": 24,
+    "w": 342
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 98,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 30,
+   "tables": 0,
+   "cards": 2
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\mobile-pipeline.png"
+ },
+ {
+  "route": "research",
+  "viewport": "mobile",
+  "w": 390,
+  "h": 844,
+  "probe": {
+   "viewport": {
+    "w": 390,
+    "h": 844
+   },
+   "doc": {
+    "scrollWidth": 390,
+    "clientWidth": 390,
+    "scrollHeight": 2591
+   },
+   "body": "13px",
+   "topbar": 108,
+   "nav": 152,
+   "main": {
+    "x": 24,
+    "w": 342
+   },
+   "overflow": [
+    {
+     "el": "table",
+     "left": 37,
+     "right": 439,
+     "w": 402
+    },
+    {
+     "el": "thead",
+     "left": 37,
+     "right": 439,
+     "w": 402
+    },
+    {
+     "el": "tr",
+     "left": 37,
+     "right": 439,
+     "w": 402
+    },
+    {
+     "el": "th.num",
+     "left": 378,
+     "right": 439,
+     "w": 62
+    },
+    {
+     "el": "tbody",
+     "left": 37,
+     "right": 439,
+     "w": 402
+    },
+    {
+     "el": "td.num.l-bad",
+     "left": 378,
+     "right": 439,
+     "w": 62
+    }
+   ],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 108,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    },
+    {
+     "el": "section.card",
+     "sx": 414,
+     "cx": 340,
+     "sy": 443,
+     "cy": 443
+    },
+    {
+     "el": "span.note",
+     "sx": 204,
+     "cx": 140,
+     "sy": 18,
+     "cy": 18
+    },
+    {
+     "el": "div.cellw",
+     "sx": 15,
+     "cx": 9,
+     "sy": 18,
+     "cy": 18
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 23,
+   "tables": 1,
+   "cards": 4
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\mobile-research.png"
+ },
+ {
+  "route": "universe",
+  "viewport": "mobile",
+  "w": 390,
+  "h": 844,
+  "probe": {
+   "viewport": {
+    "w": 390,
+    "h": 844
+   },
+   "doc": {
+    "scrollWidth": 390,
+    "clientWidth": 390,
+    "scrollHeight": 2124
+   },
+   "body": "13px",
+   "topbar": 108,
+   "nav": 152,
+   "main": {
+    "x": 24,
+    "w": 342
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 106,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    },
+    {
+     "el": "span.note",
+     "sx": 405,
+     "cx": 190,
+     "sy": 18,
+     "cy": 18
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 18,
+   "tables": 0,
+   "cards": 4
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\mobile-universe.png"
+ },
+ {
+  "route": "trials",
+  "viewport": "mobile",
+  "w": 390,
+  "h": 844,
+  "probe": {
+   "viewport": {
+    "w": 390,
+    "h": 844
+   },
+   "doc": {
+    "scrollWidth": 390,
+    "clientWidth": 390,
+    "scrollHeight": 3483
+   },
+   "body": "13px",
+   "topbar": 108,
+   "nav": 152,
+   "main": {
+    "x": 24,
+    "w": 342
+   },
+   "overflow": [
+    {
+     "el": "table",
+     "left": 37,
+     "right": 629,
+     "w": 592
+    },
+    {
+     "el": "thead",
+     "left": 37,
+     "right": 629,
+     "w": 592
+    },
+    {
+     "el": "tr",
+     "left": 37,
+     "right": 629,
+     "w": 592
+    },
+    {
+     "el": "th.num",
+     "left": 345,
+     "right": 401,
+     "w": 55
+    },
+    {
+     "el": "th",
+     "left": 558,
+     "right": 629,
+     "w": 70
+    },
+    {
+     "el": "tbody",
+     "left": 37,
+     "right": 629,
+     "w": 592
+    },
+    {
+     "el": "td.num",
+     "left": 345,
+     "right": 401,
+     "w": 55
+    },
+    {
+     "el": "td",
+     "left": 558,
+     "right": 629,
+     "w": 70
+    },
+    {
+     "el": "span.badge.info",
+     "left": 566,
+     "right": 621,
+     "w": 54
+    }
+   ],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 64,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    },
+    {
+     "el": "span.note",
+     "sx": 240,
+     "cx": 190,
+     "sy": 18,
+     "cy": 18
+    },
+    {
+     "el": "section.card",
+     "sx": 604,
+     "cx": 340,
+     "sy": 1959,
+     "cy": 1959
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    },
+    {
+     "el": "button.copy",
+     "w": 24,
+     "h": 24,
+     "text": "\u2039"
+    },
+    {
+     "el": "button.copy",
+     "w": 24,
+     "h": 24,
+     "text": "\u203a"
+    }
+   ],
+   "interactive": 24,
+   "tables": 2,
+   "cards": 4
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\mobile-trials.png"
+ },
+ {
+  "route": "account",
+  "viewport": "mobile",
+  "w": 390,
+  "h": 844,
+  "probe": {
+   "viewport": {
+    "w": 390,
+    "h": 844
+   },
+   "doc": {
+    "scrollWidth": 390,
+    "clientWidth": 390,
+    "scrollHeight": 1911
+   },
+   "body": "13px",
+   "topbar": 108,
+   "nav": 152,
+   "main": {
+    "x": 24,
+    "w": 342
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 101,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    },
+    {
+     "el": "span.note",
+     "sx": 164,
+     "cx": 155,
+     "sy": 18,
+     "cy": 18
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 16,
+   "tables": 1,
+   "cards": 5
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\mobile-account.png"
+ },
+ {
+  "route": "desk",
+  "viewport": "mobile",
+  "w": 390,
+  "h": 844,
+  "probe": {
+   "viewport": {
+    "w": 390,
+    "h": 844
+   },
+   "doc": {
+    "scrollWidth": 390,
+    "clientWidth": 390,
+    "scrollHeight": 3480
+   },
+   "body": "13px",
+   "topbar": 108,
+   "nav": 152,
+   "main": {
+    "x": 24,
+    "w": 342
+   },
+   "overflow": [
+    {
+     "el": "button#desk-tab-states",
+     "left": 319,
+     "right": 414,
+     "w": 95
+    }
+   ],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 59,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    },
+    {
+     "el": "div.tabs",
+     "sx": 389,
+     "cx": 340,
+     "sy": 32,
+     "cy": 32
+    },
+    {
+     "el": "div.dstep",
+     "sx": 284,
+     "cx": 284,
+     "sy": 118,
+     "cy": 50
+    },
+    {
+     "el": "div.hist-say",
+     "sx": 58,
+     "cx": 58,
+     "sy": 140,
+     "cy": 16
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 26,
+   "tables": 0,
+   "cards": 3
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\mobile-desk.png"
+ },
+ {
+  "route": "ops",
+  "viewport": "mobile",
+  "w": 390,
+  "h": 844,
+  "probe": {
+   "viewport": {
+    "w": 390,
+    "h": 844
+   },
+   "doc": {
+    "scrollWidth": 390,
+    "clientWidth": 390,
+    "scrollHeight": 4118
+   },
+   "body": "13px",
+   "topbar": 108,
+   "nav": 152,
+   "main": {
+    "x": 24,
+    "w": 342
+   },
+   "overflow": [],
+   "clipped": [
+    {
+     "el": "span.sr-only",
+     "sx": 125,
+     "cx": 1,
+     "sy": 20,
+     "cy": 1
+    },
+    {
+     "el": "h1.sr-only",
+     "sx": 135,
+     "cx": 1,
+     "sy": 39,
+     "cy": 1
+    },
+    {
+     "el": "pre.log",
+     "sx": 314,
+     "cx": 314,
+     "sy": 502,
+     "cy": 218
+    },
+    {
+     "el": "span.note",
+     "sx": 246,
+     "cx": 190,
+     "sy": 18,
+     "cy": 18
+    },
+    {
+     "el": "div.say",
+     "sx": 129,
+     "cx": 129,
+     "sy": 162,
+     "cy": 32
+    },
+    {
+     "el": "div.hist-say",
+     "sx": 58,
+     "cx": 58,
+     "sy": 140,
+     "cy": 16
+    }
+   ],
+   "smallText": [],
+   "smallTargets": [
+    {
+     "el": "a.skip",
+     "w": 87,
+     "h": 20,
+     "text": "Skip to content"
+    }
+   ],
+   "interactive": 16,
+   "tables": 1,
+   "cards": 7
+  },
+  "console": [],
+  "pageerrors": [],
+  "failedRequests": [],
+  "shot": "C:\\Users\\Y.CHEHBOUB\\PERSONAL__DO_NOT_TOUCH\\Zero-Trust-Trader\\docs\\ui-review\\baseline\\shots\\mobile-ops.png"
+ }
+]

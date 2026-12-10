@@ -597,3 +597,31 @@ test('the eight routes are the eight the shell renders, and old links still land
   assert.ok(/const LEGACY = \{[^}]*flow: "pipeline"/.test(html), 'the old names map to new ones');
   for (const old of legacy) assert.ok(html.includes(old + ': "'), old + ' redirects');
 });
+
+test('a page renders before the first snapshot arrives', () => {
+  // Direct navigation to #/trials threw "Cannot read properties of null
+  // (reading 'research')" while the snapshot was still in flight: the page
+  // dereferenced data.research before data existed. A route must render its
+  // frame with data=null; only individual fields may wait for it.
+  const html = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
+  const start = html.indexOf('function Trials(');
+  assert.ok(start > 0, 'Trials is defined');
+  const end = html.indexOf('function Ops(', start);
+  const body = html.slice(start, end === -1 ? html.length : end);
+  const bare = body.split('\n')
+    .filter((l) => /\bdata\.[a-z]/.test(l) && !/data\s*&&/.test(l))
+    .map((l) => l.trim());
+  assert.deepEqual(bare, [], 'every snapshot read in Trials is guarded by data &&');
+});
+
+test('view state survives a reload via the URL hash', () => {
+  // #/trials?verdict=WINNER&page=1 used to route to "command", because the
+  // parser matched the whole hash against the route table. The query is view
+  // state: the router must strip it, and the pages that own state must sync it.
+  const html = fs.readFileSync(path.join(__dirname, '../web/index.html'), 'utf8');
+  assert.ok(html.includes('.split("?")[0]'), 'the route parser separates the query');
+  assert.ok(html.includes('function setViewParams('), 'a URL writer exists');
+  assert.ok(html.includes('setViewParams("trials"'), 'trials syncs its filters');
+  assert.ok(html.includes('setViewParams("desk"'), 'desk syncs tab and selection');
+  assert.ok(html.includes('o.aria = {enabled: true'), 'charts carry a text alternative');
+});

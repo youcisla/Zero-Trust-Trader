@@ -171,7 +171,8 @@ class Rpc:
         try:
             val = json.loads(text)
         except json.JSONDecodeError:
-            val = {"_raw": text}
+            streamed = _stream_json(text)
+            val = {"_raw": text} if streamed is None else streamed
         if r.get("isError"):
             raise RuntimeError(f"{tool} -> {val}")
         return val
@@ -532,6 +533,28 @@ def settle_rows(rows: list[dict], positions: list[dict], *,
 
 
 # ---------------------------------------------------------------- market data
+
+def _stream_json(text: str) -> list | None:
+    """Concatenated JSON values -> a list, or None if the text is anything else.
+
+    The bridge answers get_rates with one pretty-printed object per bar, back to
+    back, not a JSON array. json.loads refuses that, and the pilot then saw an
+    empty book for every symbol. Only a fully decodable stream is accepted.
+    """
+    dec, out, idx = json.JSONDecoder(), [], 0
+    text = text.strip()
+    if not text:
+        return None
+    while idx < len(text):
+        try:
+            obj, idx = dec.raw_decode(text, idx)
+        except ValueError:
+            return None
+        out.append(obj)
+        while idx < len(text) and text[idx].isspace():
+            idx += 1
+    return out
+
 
 def bars_from_rates(rates: Any, *, now: datetime) -> dict | None:
     """Bridge bars (newest first, forming bar included) -> closed bars oldest first."""

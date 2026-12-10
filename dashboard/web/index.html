@@ -16,10 +16,11 @@
 <style>
   /* ---- design tokens: Observatory (Open Design reference) ------------- */
   :root{
+    color-scheme:dark;
     --bg:#0a0c0e;
     --surface:#101317; --surface2:#14181d; --surface3:#191e24;
     --line:#242b32; --line2:var(--line);
-    --ink:#e6eaee; --dim:#a3adb8; --faint:#6c7782;
+    --ink:#e6eaee; --dim:#a3adb8; --faint:#7c8794;
     --neon:#3fb8a6; --neon-dim:rgba(63,184,166,.12);
     /* text on a dim wash, and the line around it: three pairs, not seven hexes */
     --neon-ink:#c8ffe8; --neon-line:#155a44;
@@ -37,23 +38,57 @@
     --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px; --s7:48px;
     --font-ui:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
     --font-mono:ui-monospace,"SF Mono","Cascadia Mono","Segoe UI Mono",Menlo,Consolas,monospace;
-    /* Eight steps, 11 to 28: the floor is the reference's fs-11, so nothing on
-       this page renders below it, and the steps above keep their spacing. */
-    --t0:11px; --t1:12px; --t2:13px; --t3:14px; --t4:15px; --t5:18px; --t6:22px; --t7:28px;
+    /* Eight steps, 11 to 32: 11px is the smallest label, 14px is body, and the
+       three display steps carry page titles only. Nothing in between. */
+    --t0:11px; --t1:12px; --t2:13px; --t3:14px; --t4:16px; --t5:20px; --t6:24px; --t7:32px;
     /* Air, not type size: the compact switch re-points these four and nothing else. */
-    --pad:20px; --gap:16px; --row:11px; --radius:10px;
+    --pad:20px; --gap:16px; --row:11px; --radius:8px;
     --chip-y:3px; --chip-x:9px;
-    --r:10px; --r-sm:7px;
-    --shadow:0 8px 24px rgba(0,0,0,.45);
+    --r:8px; --r-sm:6px;
+    --nav-w:248px; --content-max:1680px;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.45);
   }
   *{box-sizing:border-box}
   html,body{height:100%;margin:0}
-  body{background:var(--bg);color:var(--ink);font:13px/1.5 var(--font-ui);
+  body{background:var(--bg);color:var(--ink);font-family:var(--font-ui);
+    font-size:var(--t3);line-height:1.55;
     -webkit-font-smoothing:antialiased;overflow-x:hidden}
   .mono{font-family:var(--font-mono);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
   button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
   a{color:inherit}
   :focus-visible{outline:2px solid var(--focus);outline-offset:2px;border-radius:var(--r-sm)}
+/* Micro-feedback: controls answer a press and ease their hover in 120ms
+   (interaction-design). Named properties, never `all`; reduced motion above
+   removes them for anyone who asks. */
+@media (hover: hover){button,a{transition:color 120ms ease,background-color 120ms ease,border-color 120ms ease,opacity 120ms ease}}
+button:active{transform:scale(.96)}
+/* WCAG 2.2 target size: pill-sized controls are at least 24x24 (ui-ux-pro-max). */
+.pill{min-height:24px}
+/* Prose measure: notes and explanatory text stop at ~65ch (refactoring-ui /
+   web-typography both flagged uncapped line length). Values are untouched. */
+.note,.why,.sub{max-width:65ch;text-wrap:pretty}
+/* Headings balance their lines, prose avoids orphans (baseline-ui). */
+h1,h2,h3{text-wrap:balance}
+/* Digits align in columns even outside the mono face (swiss-design). */
+table{font-variant-numeric:tabular-nums}
+/* Uppercase micro-labels need a little tracking to stay legible at 11-12px
+   (better-typography: 0.05em below 14px). */
+th,.badge{letter-spacing:.05em}
+/* An overlay's scroll must not chain to the page behind it (better-ui). Every
+   overlay shape the app could use is named, so a rename cannot silently drop it. */
+dialog,[role="dialog"],[role="menu"],.drawer,.palette,.sheet,.inspector{overscroll-behavior:contain}
+/* A skip-link target (or any anchor) must not land under the sticky chrome
+   (WCAG 2.4.11). 64px covers the topbar at the default density. */
+html{scroll-padding-top:64px}
+/* Visually hidden, still announced: the page's level-one heading. */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+/* Keyboard users reach the content without tabbing the whole nav (the one
+   deduction three independent skills shared). Visible only on focus. */
+.skip{position:absolute;left:-9999px;top:0}
+.skip:focus{left:8px;top:8px;z-index:100;padding:6px 10px;background:var(--surface3);color:var(--ink);border:1px solid var(--line);border-radius:var(--r-sm)}
+/* Motion is optional: every animation and transition is dropped when the OS
+   asks for less (emil-design-eng's one confirmed gap). */
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
   .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;
     clip:rect(0 0 0 0);white-space:nowrap}
   ::-webkit-scrollbar{width:10px;height:10px}
@@ -63,44 +98,85 @@
       transition-duration:.001ms!important}
   }
 
-  /* ---- shell ---------------------------------------------------------- */
-  .app{position:relative;z-index:1;max-width:1420px;margin:0 auto;padding:0 24px 28px;
-    min-height:100vh;display:flex;flex-direction:column}
-  :root[data-density="compact"] .app{padding:0 16px 20px}
-  .topbar{position:sticky;top:0;z-index:60;display:flex;align-items:center;gap:14px;
-    min-height:54px;padding:6px 0;flex-wrap:wrap;
-    background:color-mix(in srgb,var(--bg) 88%,transparent);
-    -webkit-backdrop-filter:saturate(1.2) blur(12px);backdrop-filter:saturate(1.2) blur(12px);
-    border-bottom:1px solid var(--line)}
-  .brand{display:flex;align-items:center;gap:9px;flex-shrink:0}
-  .brand-mark{width:26px;height:26px;border-radius:6px;display:grid;place-items:center;
-    font-family:var(--font-mono);font-size:var(--t1);font-weight:700;
+  /* ---- shell: persistent rail, content column ------------------------- */
+  .app{min-height:100vh;display:grid;grid-template-columns:var(--nav-w) minmax(0,1fr);
+    background:var(--bg)}
+  .sidebar{position:sticky;top:0;z-index:70;height:100vh;display:flex;flex-direction:column;
+    gap:2px;padding:14px 12px 12px;border-right:1px solid var(--line);
+    background:var(--surface);overflow-y:auto;
+    scrollbar-width:thin}
+  .side-head{display:flex;align-items:center;gap:9px;padding:2px 4px 14px;min-width:0}
+  .brand{display:flex;align-items:center;gap:9px;flex-shrink:0;min-width:0}
+  .brand-mark{width:28px;height:28px;border-radius:7px;display:grid;place-items:center;
+    font-family:var(--font-mono);font-size:var(--t2);font-weight:700;
     color:var(--bg);background:var(--neon)}
-  .brand-name{font-size:var(--t1);font-weight:600;letter-spacing:.06em;text-transform:uppercase}
-  .brand-sub{font-family:var(--font-mono);font-size:var(--t0);color:var(--faint);letter-spacing:.03em}
+  .brand-name{font-size:var(--t2);font-weight:600;letter-spacing:.01em;white-space:nowrap}
+  .brand-sub{font-family:var(--font-mono);font-size:var(--t0);color:var(--faint);letter-spacing:.03em;white-space:nowrap}
   .mode-chip{font-family:var(--font-mono);font-size:var(--t0);letter-spacing:.1em;
     text-transform:uppercase;color:var(--dim);border:1px solid var(--line);border-radius:4px;
-    padding:2px 6px;white-space:nowrap}
+    padding:2px 6px;white-space:nowrap;margin-left:auto}
+  .navlist{display:flex;flex-direction:column;gap:1px;margin:0;padding:0;list-style:none}
+  .navgroup{margin:12px 5px 4px;font-family:var(--font-mono);font-size:var(--t0);
+    letter-spacing:.12em;text-transform:uppercase;color:var(--faint)}
+  .navlist a{position:relative;display:flex;align-items:center;gap:9px;min-height:34px;
+    padding:5px 9px;border-radius:var(--r-sm);color:var(--dim);text-decoration:none;
+    font-size:var(--t2);font-weight:500;border:1px solid transparent}
+  .navlist a svg{width:16px;height:16px;flex-shrink:0;opacity:.85}
+  .navlist a:hover{color:var(--ink);background:var(--surface2)}
+  .navlist a[aria-current="page"]{color:var(--ink);background:var(--surface2);border-color:var(--line)}
+  .navlist a[aria-current="page"]:before{content:"";position:absolute;left:-12px;top:7px;bottom:7px;
+    width:3px;border-radius:0 2px 2px 0;background:var(--neon)}
+  .navlist .kbd{margin-left:auto;font-family:var(--font-mono);font-size:var(--t0);line-height:16px;
+    color:var(--faint);border:1px solid var(--line);border-radius:4px;padding:0 5px}
+  .side-foot{margin-top:auto;display:flex;flex-direction:column;gap:6px;
+    padding:12px 0 0;border-top:1px solid var(--line)}
+  .side-link{display:flex;align-items:center;gap:7px;color:var(--dim);text-decoration:none;
+    font-size:var(--t1);padding:5px 6px;border-radius:var(--r-sm)}
+  .side-link:hover{color:var(--ink);background:var(--surface2)}
+  .side-link svg{width:13px;height:13px;flex-shrink:0}
+  .side-meta{display:flex;flex-direction:column;gap:1px;
+    font-family:var(--font-mono);font-size:var(--t0);color:var(--faint);line-height:1.5;
+    padding:0 6px;overflow-wrap:anywhere}
+  /* Utilities live in the rail, not the top bar: the bar keeps page identity
+     and status, which must survive at 320px without wrapping. */
+  .side-utils{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:2px}
+  .ubtn{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:28px;
+    padding:0 8px;border:1px solid var(--line);border-radius:var(--r-sm);
+    background:var(--surface2);color:var(--dim);font-size:var(--t1);white-space:nowrap}
+  .ubtn:hover{color:var(--ink);border-color:var(--line2)}
+  .ubtn.wide{grid-column:1/-1;justify-content:flex-start}
+  .ubtn.done{color:var(--neon);border-color:var(--neon-line)}
+  .ubtn.fail{color:var(--red);border-color:var(--red-line)}
+  .conn{display:flex;align-items:center;gap:7px;font-size:var(--t1);color:var(--dim);padding:0 6px}
+  .conn .dot{width:7px;height:7px;border-radius:50%;background:var(--faint);flex-shrink:0}
+  .conn[data-s="live"] .dot{background:var(--neon);box-shadow:0 0 8px var(--neon)}
+  .conn[data-s="live"]{color:var(--neon-ink)}
+  .conn[data-s="stale"] .dot{background:var(--amber)}
+  .conn[data-s="stale"]{color:var(--amber)}
+  .conn[data-s="reconnecting"] .dot,.conn[data-s="down"] .dot{background:var(--red)}
+  .conn[data-s="reconnecting"],.conn[data-s="down"]{color:var(--red)}
+  .navscrim{display:none}
+  .navtoggle{display:none;align-items:center;justify-content:center;width:32px;height:32px;
+    border:1px solid var(--line);border-radius:var(--r-sm);color:var(--dim);background:var(--surface2);
+    flex-shrink:0}
+  .navtoggle:hover{color:var(--ink);border-color:var(--dim)}
+  .pagewrap{width:100%;max-width:var(--content-max);margin:0 auto;padding:0 32px 28px;
+    display:flex;flex-direction:column;flex:1;min-width:0}
+  .topbar{position:sticky;top:0;z-index:60;display:flex;align-items:center;gap:10px;
+    min-height:48px;padding:6px 32px;flex-wrap:wrap;
+    background:var(--bg);
+    border-bottom:1px solid var(--line)}
+  .crumbs{display:flex;align-items:center;gap:7px;min-width:0;font-size:var(--t1);color:var(--faint);
+    white-space:nowrap}
+  .crumbs b{font-size:var(--t2);font-weight:600;color:var(--ink)}
+  .crumbs .sep{color:var(--line2)}
   .right{margin-left:auto;display:flex;align-items:center;gap:7px;flex-wrap:wrap;justify-content:flex-end}
-
-  /* ---- route bar ------------------------------------------------------ */
-  .compbar{display:flex;align-items:center;gap:4px;flex-wrap:wrap;padding:12px 0 0;margin-bottom:2px}
-  .compbar a{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:6px;
-    border:1px solid transparent;font-size:var(--t2);font-weight:500;color:var(--faint);
-    text-decoration:none;transition:color .12s,background .12s,border-color .12s}
-  .compbar a:hover{color:var(--dim);background:var(--surface2)}
-  .compbar a[aria-current="page"]{color:var(--ink);background:var(--surface);border-color:var(--line)}
-  .compbar a svg{width:14px;height:14px}
-  .compbar .kbd{font-family:var(--font-mono);font-size:var(--t0);color:var(--faint);
-    border:1px solid var(--line2);border-radius:4px;padding:0 4px}
-  .compbar .tagline{margin-left:auto;font-family:var(--font-mono);font-size:var(--t0);
-    color:var(--faint);letter-spacing:.03em}
   .sechead{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--gap);
-    margin:18px 0 12px;flex-wrap:wrap}
-  .sechead h2{margin:0;font-size:var(--t5);font-weight:600;letter-spacing:-.01em}
-  .sechead p{margin:3px 0 0;font-size:var(--t2);color:var(--faint);max-width:64ch}
+    margin:22px 0 14px;flex-wrap:wrap}
+  .sechead h1{margin:0;font-size:var(--t6);font-weight:600;letter-spacing:-.02em;line-height:1.15}
+  .sechead p{margin:4px 0 0;font-size:var(--t2);color:var(--faint);max-width:68ch}
   .sidelink{display:inline-flex;align-items:center;gap:5px;color:var(--dim);font-size:var(--t0);
-    padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--surface);
+    padding:4px 8px;border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface);
     text-decoration:none;transition:color .12s,border-color .12s}
   .sidelink:hover{color:var(--ink);border-color:var(--dim)}
 
@@ -116,9 +192,16 @@
   .pill.down{color:var(--red);border-color:var(--red-line);background:var(--red-dim)}
   .pill.tz{color:var(--faint)}
   .pill.bell{border-color:var(--line2);color:var(--dim);cursor:pointer}
-  .pill.ghost{border-color:transparent;color:var(--faint);cursor:pointer;background:none}
-  .pill.ghost:hover{color:var(--ink);border-color:var(--line2)}
-  .pill.bell.has{color:var(--amber);border-color:var(--amber-line);background:var(--amber-dim)}
+  .pill.bell.has{color:var(--amber-ink);border-color:var(--amber-line);background:var(--amber-dim)}
+  /* A pointer path into the palette: the bare-key shortcuts are optional,
+     so the dialog they open must also be reachable by mouse (WCAG 2.1.4). */
+  .searchbtn{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:0 9px;
+    border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface2);
+    color:var(--faint);font-size:var(--t1)}
+  .searchbtn:hover{color:var(--ink);border-color:var(--line2)}
+  .searchbtn svg{width:13px;height:13px;flex-shrink:0}
+  .searchbtn kbd{font-family:var(--font-mono);font-size:var(--t0);border:1px solid var(--line);
+    border-radius:3px;padding:0 4px;color:var(--faint)}
   .copy{font-size:var(--t1);padding:var(--chip-y) var(--chip-x);border:1px solid var(--line2);border-radius:var(--r-sm);
     background:var(--surface2);color:var(--dim)}
   .copy:hover{color:var(--ink);border-color:var(--neon)}
@@ -131,8 +214,8 @@
 
   /* ---- scan bar ------------------------------------------------------- */
   .progress{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;font-size:var(--t1);
-    color:var(--dim);padding:7px var(--s4);border-bottom:1px solid var(--line);
-    background:linear-gradient(180deg,var(--surface2),var(--bg))}
+    color:var(--dim);padding:7px var(--s3);border:1px solid var(--line);border-radius:var(--r);
+    background:var(--surface2)}
   .progress .stage{display:inline-flex;align-items:center;gap:5px}
   .progress .stage.done{color:var(--neon)}
   .progress .stage.now{color:var(--ink);font-weight:600}
@@ -147,7 +230,7 @@
   .runbtn.armed{border-color:var(--neon);color:var(--neon);background:var(--neon-dim)}
 
   /* ---- page & cards --------------------------------------------------- */
-  .page{padding:var(--pad) 0;display:flex;flex-direction:column;gap:var(--gap);min-width:0}
+  .page{padding:0;display:flex;flex-direction:column;gap:var(--gap);min-width:0}
   .contents{display:flex;flex-direction:column;gap:var(--gap);min-width:0}
   .grid{display:grid;gap:var(--gap);min-width:0}
   .g2{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -157,26 +240,31 @@
   .g12{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}
   .card{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);
     overflow:hidden;min-width:0}
-  .card>header{display:flex;align-items:center;gap:var(--s2);padding:9px var(--s3);
-    border-bottom:1px solid var(--line);background:transparent;min-height:38px}
+  .card>header{display:flex;align-items:center;flex-wrap:wrap;row-gap:1px;gap:var(--s2);
+    padding:9px var(--s3);border-bottom:1px solid var(--line);background:transparent;min-height:38px}
   .card>header h2{margin:0;font-size:var(--t1);font-weight:600;letter-spacing:.06em;
     text-transform:uppercase;color:var(--dim)}
+  /* The header note is a method caption carrying real statistics, so it wraps
+     rather than truncating: a caption that hides its own numbers is not a
+     caption. */
   .card>header .note{color:var(--faint);font-size:var(--t0);margin-left:auto;
-    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60%}
+    white-space:normal;overflow-wrap:anywhere;text-align:right}
   .card .body{padding:var(--s3);min-width:0}
   .card .flush{padding:0}
   .badge{display:inline-flex;align-items:center;gap:4px;font-size:var(--t0);padding:1px 7px;
     border-radius:99px;border:1px solid var(--line2);color:var(--dim);background:var(--surface3);
     font-family:var(--font-mono)}
-  .badge.pass{color:var(--neon);border-color:var(--neon-line);background:var(--neon-dim)}
-  .badge.warn{color:var(--amber);border-color:var(--amber-line);background:var(--amber-dim)}
-  .badge.bad{color:var(--red);border-color:var(--red-line);background:var(--red-dim)}
+  .badge.pass{color:var(--neon-ink);border-color:var(--neon-line);background:var(--neon-dim)}
+  .badge.warn{color:var(--amber-ink);border-color:var(--amber-line);background:var(--amber-dim)}
+  .badge.bad{color:var(--red-ink);border-color:var(--red-line);background:var(--red-dim)}
   .badge.info{color:var(--cyan);border-color:#14454f;background:var(--cyan-dim)}
   /* The command strip: one row, nine cells, tabular figures. It replaces the
      habit of putting the same four numbers in a card on every page. */
-  .cmdstrip{display:flex;align-items:stretch;flex-wrap:wrap;gap:0;border-bottom:1px solid var(--line);
+  .cmdstrip{display:flex;align-items:stretch;flex-wrap:wrap;gap:0;border:1px solid var(--line);
+    border-radius:var(--r);overflow:hidden;
     background:linear-gradient(180deg,color-mix(in srgb,var(--neon) 3%,transparent),transparent)}
-  .cmdstrip .dot{width:7px;height:7px;border-radius:50%;background:var(--red);margin:0 var(--s3)}
+  .cmdstrip .dot{width:7px;height:7px;border-radius:50%;background:var(--red);
+    flex-shrink:0;align-self:center}
   .cmdstrip .dot.live{background:var(--neon);box-shadow:0 0 8px var(--neon)}
   .cmdstrip .cell{display:flex;align-items:baseline;gap:6px;padding:calc(var(--row)/2) var(--s2);
     border-right:1px solid var(--line);white-space:nowrap;flex:0 0 auto}
@@ -229,6 +317,7 @@
     border-radius:var(--radius);box-shadow:0 24px 64px rgba(0,0,0,.55);overflow:hidden}
   .pinput{width:100%;background:transparent;border:0;border-bottom:1px solid var(--line);
     color:var(--ink);font:var(--t3) var(--font-ui);padding:var(--s3) var(--s4);outline:none}
+  .pinput:focus-visible{outline:2px solid var(--focus);outline-offset:-2px}
   .plist{max-height:46vh;overflow:auto;padding:var(--s1)}
   .pitem{display:flex;justify-content:space-between;gap:var(--s3);width:100%;text-align:left;
     background:none;border:0;border-radius:var(--r-sm);color:var(--ink);font:var(--t2) var(--font-ui);
@@ -239,16 +328,17 @@
   /* Light is for glances, dark is for duration: the same colour names, re-pointed
      with the reference's light values. Sizes and air are theme-independent. */
   :root[data-theme="light"]{
+    color-scheme:light;
     --bg:#f5f6f7;
     --surface:#ffffff; --surface2:#f0f2f4; --surface3:#e9ecef;
     --line:#dce0e4; --line2:var(--line);
-    --ink:#15191d; --dim:#4a545e; --faint:#7b858f;
-    --neon:#0e8c7e; --neon-dim:rgba(14,140,126,.10);
+    --ink:#15191d; --dim:#4a545e; --faint:#616a74;
+    --neon:#0a7268; --neon-dim:rgba(10,114,104,.10);
     --neon-ink:var(--neon); --neon-line:var(--neon-dim);
     --cyan:#2563eb; --cyan-dim:rgba(37,99,235,.10);
     --magenta:#83379a; --magenta-dim:rgba(131,55,154,.09);
     --amber:#9a6210; --amber-dim:rgba(154,98,16,.10);
-    --amber-ink:var(--amber); --amber-line:var(--amber-dim);
+    --amber-ink:#7a4c07; --amber-line:var(--amber-dim);
     --red:#c0272d; --red-dim:rgba(192,39,45,.09);
     --red-ink:var(--red); --red-line:var(--red-dim);
     --focus:#0e8c7e;
@@ -277,30 +367,45 @@
   .toolbar{display:flex;align-items:center;gap:var(--s2);flex-wrap:wrap;padding:8px var(--s3);
     border-bottom:1px solid var(--line);background:var(--surface2)}
   .toolbar .spacer{flex:1}
-  .chip{font-size:var(--t1);padding:var(--chip-y) var(--chip-x);border-radius:99px;border:1px solid var(--line2);
+  .chip{display:inline-flex;align-items:center;min-height:24px;font-size:var(--t1);
+    padding:var(--chip-y) var(--chip-x);border-radius:99px;border:1px solid var(--line2);
     color:var(--dim);background:var(--surface3);white-space:nowrap}
   .chip:hover{color:var(--ink);border-color:var(--neon)}
   .chip.on{color:var(--neon-ink);border-color:var(--neon-line);background:var(--neon-dim)}
   .chip.on.bad{color:var(--red-ink);border-color:var(--red-line);background:var(--red-dim)}
   .chip.on.warn{color:var(--amber-ink);border-color:var(--amber-line);background:var(--amber-dim)}
-  .srch{font:inherit;font-size:var(--t2);padding:var(--s1) var(--s2);min-width:180px;border-radius:var(--r-sm);
-    border:1px solid var(--line2);background:var(--bg);color:var(--ink)}
-  .srch:focus{outline:none;border-color:var(--cyan)}
+  .srch{font:inherit;font-size:var(--t2);padding:6px var(--s2);min-width:180px;min-height:30px;
+    border-radius:var(--r-sm);border:1px solid var(--line2);background:var(--bg);color:var(--ink)}
+  .srch:hover{border-color:var(--dim)}
+  .srch:focus{outline:2px solid var(--focus);outline-offset:-1px;border-color:var(--focus)}
   .srch::placeholder{color:var(--faint)}
-  select{font:inherit;font-size:var(--t1);padding:4px 6px;border-radius:var(--r-sm);
+  select{font:inherit;font-size:var(--t1);padding:5px 7px;min-height:30px;border-radius:var(--r-sm);
     border:1px solid var(--line2);background:var(--surface3);color:var(--dim)}
+  select:hover{border-color:var(--dim);color:var(--ink)}
+  button:disabled,select:disabled,input:disabled{opacity:.5;cursor:not-allowed}
   .pager{display:flex;align-items:center;gap:var(--s2);font-size:var(--t1);color:var(--dim)}
-  .pager .copy{padding:2px 9px}
+  .pager .copy{padding:2px 9px;min-width:28px;min-height:26px}
   .pager .copy:disabled{opacity:.35;cursor:default}
 
   /* ---- tables --------------------------------------------------------- */
   table{width:100%;border-collapse:collapse;font-size:var(--t2)}
-  th{text-align:left;font-weight:500;color:var(--faint);font-size:var(--t0);letter-spacing:.07em;
-    text-transform:uppercase;padding:6px var(--s3);border-bottom:1px solid var(--line)}
-  td{padding:6px var(--s3);border-bottom:1px solid var(--line);vertical-align:top}
+  th{text-align:left;font-weight:600;color:var(--faint);font-size:var(--t0);letter-spacing:.07em;
+    text-transform:uppercase;padding:7px var(--s3);border-bottom:1px solid var(--line2);
+    background:color-mix(in srgb,var(--surface2) 70%,transparent);white-space:nowrap}
+  td{padding:6px var(--s3);border-bottom:1px solid color-mix(in srgb,var(--line) 70%,transparent);
+    vertical-align:top}
   tr:last-child td{border-bottom:0}
-  tr:hover td{background:rgba(255,255,255,.012)}
+  tr:hover td{background:var(--surface2)}
   .num{font-family:var(--font-mono);font-variant-numeric:tabular-nums;text-align:right}
+  /* A table that cannot fit its column scrolls inside the card instead of
+     clipping columns off the right edge (320-760px). The App marks every
+     card table focusable so the scroll region works from the keyboard. */
+  .card table:focus-visible{outline:2px solid var(--focus);outline-offset:-2px;border-radius:4px}
+  @media (max-width:760px){
+    .card table{display:block;max-width:100%;overflow-x:auto;font-size:var(--t1)}
+    /* Phones give the caption the full width under the title. */
+    .card>header .note{margin-left:0;text-align:left}
+  }
 
   /* ---- verdict hero --------------------------------------------------- */
   .hero{border:1px solid var(--line2);border-left:3px solid var(--cyan);border-radius:var(--r);
@@ -506,7 +611,7 @@
   .chart{width:100%}
   .heat{display:grid;gap:3px;font-size:var(--t0)}
   .heat .cellw{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim)}
-  .cell{height:20px;border-radius:4px;position:relative;border:1px solid var(--line)}
+  .heat .cell{height:20px;border-radius:4px;position:relative;border:1px solid var(--line)}
   .tiles{display:flex;flex-wrap:wrap;gap:3px}
   .tile{width:16px;height:16px;border-radius:3px;border:1px solid var(--line);
     position:relative;cursor:default}
@@ -539,36 +644,82 @@
 
   /* ---- log panes ------------------------------------------------------ */
   .log{font-family:var(--font-mono);font-size:var(--t1);line-height:1.5;max-height:220px;
-    overflow:auto;padding:var(--s2) var(--s3);background:#070a0d;border-radius:6px;
+    overflow:auto;padding:var(--s2) var(--s3);background:#070a0d;color:#c8d1da;border-radius:6px;
     border:1px solid var(--line);margin:0;white-space:pre-wrap;word-break:break-word}
   .log .err{color:var(--red)}
   .log .old{color:var(--faint)}
   .trunc{color:var(--faint);font-size:var(--t0);padding:2px var(--s3) 0}
 
   /* ---- responsive ----------------------------------------------------- */
+  @media (max-width:1279px){
+    .pagewrap{padding:0 24px 24px}
+    .topbar{padding:6px 24px}
+  }
   @media (max-width:1180px){
     .g4{grid-template-columns:repeat(2,minmax(0,1fr))}
     .g3{grid-template-columns:repeat(2,minmax(0,1fr))}
     .g21,.g12{grid-template-columns:minmax(0,1fr)}
   }
+  /* Below 1024 the rail is a drawer: same links, same order, off-canvas. */
+  @media (max-width:1023px){
+    .app{grid-template-columns:minmax(0,1fr)}
+    .sidebar{position:fixed;left:0;top:0;bottom:0;height:auto;width:min(var(--nav-w),84vw);
+      background:var(--surface);box-shadow:var(--shadow);
+      transform:translateX(-100%);visibility:hidden;
+      transition:transform 180ms ease}
+    .app.nav-open .sidebar{transform:none;visibility:visible}
+    .app.nav-open .navscrim{display:block;position:fixed;inset:0;z-index:65;
+      background:rgba(2,4,7,.55);border:0;padding:0;cursor:pointer}
+    .navtoggle{display:inline-flex}
+  }
   @media (max-width:900px){
+    /* The state strip is a matrix, not a sentence: label above value, so the
+       wrapped flex row can't strand a label away from its number. */
+    .cmdstrip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+      gap:1px;background:var(--line)}
+    .cmdstrip .cell .dot{display:none}
+    .cmdstrip .cell{flex-direction:column;align-items:flex-start;gap:3px;
+      background:var(--surface);border-right:0;padding:7px var(--s2);white-space:normal}
     .drawer{top:auto;left:0;width:auto;height:62vh;border-left:0;border-top:1px solid var(--line2)}
     .g2{grid-template-columns:minmax(0,1fr)}
     .flowsvg{height:calc(100vh - 300px);min-height:360px}
   }
   @media (max-width:760px){
-    .brand-sub{display:none}
-    .topbar{gap:8px}
-    .compbar .tagline{display:none}
+    .topbar{padding:6px 14px;gap:8px;min-height:46px}
+    .searchbtn{padding:0 7px}
+    .searchbtn .lbl{display:none}
+    .pagewrap{padding:0 14px 20px}
+    .sechead{margin:16px 0 10px}
+    .sechead h1{font-size:var(--t5)}
+    .pill.tz{display:none}
+    .copy{padding:3px 8px}
+    .crumbs .crumb-root,.crumbs .sep{display:none}
   }
   @media (max-width:640px){
     .g4,.g3{grid-template-columns:minmax(0,1fr)}
+    .cmdstrip{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .sechead{display:block}
+    .sechead p{margin-top:3px}
     .page{padding:var(--pad) 0}
     .hero .stats{margin-left:0}
+    .right{gap:5px}
+    /* 24 hour columns do not fit a phone: each label needs 14px, the cell has
+       ~10. The day names stay; every cell keeps its own aria-label. */
+    .heat .hr{visibility:hidden}
+    /* The graph scales with its width, which shrank the node buttons below the
+       24px target minimum. Hold a usable scale and scroll instead. */
+    .flowwrap{overflow-x:auto}
+    .flowsvg{min-width:520px}
+    .minimap{display:none}
+  }
+  @media (min-width:1920px){
+    .pagewrap{padding-left:48px;padding-right:48px}
+    .topbar{padding-left:48px;padding-right:48px}
   }
 </style>
 </head>
 <body>
+<a class="skip" href="#main">Skip to content</a>
 <div id="root"></div>
 <script src="/vendor/react.production.min.js"></script>
 <script src="/vendor/react-dom.production.min.js"></script>
@@ -1158,9 +1309,10 @@ function CmdStrip({d, data, up, lastRun}) {
      h: lastRun && lastRun.started_utc ? lastRun.started_utc.slice(11, 19) + "Z" : "not started here"},
     {k: "engine", v: fmtDur(d.age), tone: d.age == null ? "" : d.age > 120 ? "warn" : "good", h: "heartbeat"},
   );
-  return html`<div className="cmdstrip" role="status" aria-label="system state">
-    <span className=${"dot " + (up ? "live" : "dead")} title=${up ? "socket connected" : "socket down"}></span>
-    ${cells.map((c) => html`<span key=${c.k} className=${"cell " + (c.tone || "")} title=${c.h}>
+  return html`<div className="cmdstrip" aria-label="system state">
+    <span className="sr-only" role="status">${up ? "dashboard connected" : "dashboard disconnected"}</span>
+    ${cells.map((c, i) => html`<span key=${c.k} className=${"cell " + (c.tone || "")} title=${c.h}>
+      ${i === 0 ? html`<span className=${"dot " + (up ? "live" : "dead")} aria-hidden="true"></span>` : null}
       <b className="k">${c.k}</b><span className="v">${c.v}</span>
     </span>`)}
   </div>`;
@@ -1264,8 +1416,31 @@ function Chart({option, height, empty}) {
 
 /* ---- chart helpers --------------------------------------------------- */
 
-const C = {neon: "#3fb8a6", cyan: "#3b82f6", magenta: "#c264d6", amber: "#e6a545",
-           red: "#e5484d", dim: "#a3adb8", faint: "#6c7782", line: "#242b32"};
+/** Canvas cannot inherit a custom property, so chart colours are read from the
+ *  tokens each time the theme changes. A canvas painted with the dark axis grey
+ *  on the light surface is unreadable, and a fixed palette would do exactly that. */
+let _chartC = null, _chartTheme = null;
+function chartColors() {
+  const theme = document.documentElement.dataset.theme || "dark";
+  if (_chartC && _chartTheme === theme) return _chartC;
+  const cs = getComputedStyle(document.documentElement);
+  const v = (name, fallback) => (cs.getPropertyValue(name).trim() || fallback);
+  _chartTheme = theme;
+  _chartC = {neon: v("--neon", "#3fb8a6"), cyan: v("--cyan", "#3b82f6"),
+    magenta: v("--magenta", "#c264d6"), amber: v("--amber", "#e6a545"),
+    red: v("--red", "#e5484d"), dim: v("--dim", "#a3adb8"),
+    faint: v("--faint", "#7c8794"), line: v("--line", "#242b32"),
+    line2: v("--line2", "#2b3646")};
+  return _chartC;
+}
+const C = new Proxy({}, {get: (_t, key) => chartColors()[key]});
+/** #rrggbb + alpha → rgba(), so an area fill tracks whichever theme's line it sits under. */
+const withAlpha = (hex, a) => {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return hex;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+};
 
 /** Time-axis formatting that follows the span: seconds under an hour, clock
  *  under three days, dates beyond. A flat 40-second capture must not read
@@ -1293,14 +1468,20 @@ function timeAxis(points) {
 }
 
 function baseOption(extra) {
-  return Object.assign({
+  const {desc, ...rest} = extra || {};
+  const o = Object.assign({
     backgroundColor: "transparent",
     textStyle: {fontFamily: "ui-monospace, monospace", color: C.dim, fontSize: 11},
-    grid: {left: 46, right: 14, top: 18, bottom: 26},
+    grid: {left: 8, right: 10, top: 18, bottom: 26, containLabel: true},
     tooltip: {trigger: "axis", backgroundColor: "#0b0e12", borderColor: C.line,
               textStyle: {color: "#e8f0f2", fontSize: 11}, axisPointer: {lineStyle: {color: C.line}}},
     animation: false,
-  }, extra || {});
+  }, rest);
+  // WCAG 1.1.1: canvas pixels are invisible to assistive tech. ECharts' aria
+  // module writes this summary into the chart container's aria-label, which is
+  // the only text alternative a canvas chart can carry.
+  if (desc) o.aria = {enabled: true, label: {description: desc}};
+  return o;
 }
 
 function equityOption(points, bar) {
@@ -1322,20 +1503,23 @@ function equityOption(points, bar) {
      data: points.map((p) => [p[0] * 1000, p[1]]), yAxisIndex: 0,
      lineStyle: {color: C.neon, width: 1.6},
      areaStyle: {color: {type: "linear", x: 0, y: 0, x2: 0, y2: 1,
-       colorStops: [{offset: 0, color: "rgba(0,255,163,.18)"}, {offset: 1, color: "rgba(0,255,163,0)"}]}},
+       colorStops: [{offset: 0, color: withAlpha(C.neon, .18)}, {offset: 1, color: withAlpha(C.neon, 0)}]}},
      itemStyle: {color: C.neon}},
   ];
   if (ddAxis) {
     yAxis.push({type: "value", min: ddAxis.min, max: ddAxis.max, position: "right", splitLine: {show: false},
-      axisLabel: {color: "rgba(255,77,94,.65)", fontSize: 11, formatter: "{value}%"}});
+      axisLabel: {color: withAlpha(C.red, .8), fontSize: 11, formatter: "{value}%"}});
     series.push(
       {name: "drawdown %", type: "line", showSymbol: false,
        data: dd.map((p) => [p[0] * 1000, p[1]]), yAxisIndex: 1,
-       lineStyle: {color: "rgba(255,77,94,.6)", width: 1}, itemStyle: {color: C.red},
-       areaStyle: {color: "rgba(255,77,94,.07)"}});
+       lineStyle: {color: withAlpha(C.red, .6), width: 1}, itemStyle: {color: C.red},
+       areaStyle: {color: withAlpha(C.red, .07)}});
   }
   return baseOption({
     // milliseconds, like the series below and every other timeAxis caller.
+    desc: "equity curve, " + points.length + " observations" +
+      (ddAxis ? ", with the drawdown percent overlaid on a right axis" : "") +
+      (bar != null ? "; gate bar drawn at " + bar : ""),
     xAxis: timeAxis(points.map((p) => [p[0] * 1000, p[1]])),
     yAxis: yAxis,
     series: series,
@@ -1361,13 +1545,14 @@ function burnupOption(rows) {
     .map((r) => [Date.parse(r.ts), r.cumulative])
     .filter((p) => Number.isFinite(p[0]));
   return baseOption({
+    desc: "cumulative trials over time, " + pts.length + " ledger rows, each row one hypothesis",
     xAxis: timeAxis(pts),
     yAxis: {type: "value", splitLine: {lineStyle: {color: C.line}}, axisLabel: {color: C.faint, fontSize: 11}},
     series: [{type: "line", step: "end", showSymbol: pts.length < 60, symbolSize: 3,
               data: pts,
               lineStyle: {color: C.cyan, width: 1.8},
               areaStyle: {color: {type: "linear", x: 0, y: 0, x2: 0, y2: 1,
-                colorStops: [{offset: 0, color: "rgba(34,211,238,.22)"}, {offset: 1, color: "rgba(34,211,238,0)"}]}},
+                colorStops: [{offset: 0, color: withAlpha(C.cyan, .22)}, {offset: 1, color: withAlpha(C.cyan, 0)}]}},
               itemStyle: {color: C.cyan}}],
     tooltip: Object.assign({}, baseOption().tooltip, {
       formatter: (ps) => ps.length ? new Date(ps[0].value[0]).toLocaleString() + "<br/>cumulative trials " +
@@ -1533,7 +1718,7 @@ function FlowCanvas({d, sel, onSelect, frozen, onFreeze}) {
     </div>
     <svg className=${"flowsvg" + (drag ? " dragging" : "")} viewBox=${`0 0 ${W} ${H}`}
       onWheel=${onWheel} onMouseDown=${onDown} onMouseMove=${onMove}
-      onMouseUp=${onUp} onMouseLeave=${onUp} role="img"
+      onMouseUp=${onUp} onMouseLeave=${onUp} role="group"
       aria-label="the scan pipeline: scheduler to verdict to supervisor">
       <g transform=${`translate(${pan.x},${pan.y}) scale(${zoom})`}>
         ${EDGES.map(([a, b]) => {
@@ -1591,6 +1776,14 @@ function FlowCanvas({d, sel, onSelect, frozen, onFreeze}) {
 /* ---- inspector ------------------------------------------------------- */
 
 function Inspector({id, d, onClose}) {
+  // Focus the panel on open and return focus to the node that opened it,
+  // the same contract the palette already follows.
+  const panel = useRef(null);
+  const trigger = useRef(document.activeElement);
+  useEffect(() => {
+    if (panel.current) panel.current.focus();
+    return () => { if (trigger.current && trigger.current.focus) trigger.current.focus(); };
+  }, []);
   if (!id) return null;
   const n = byId(id);
   const x = pipeline(d);
@@ -1686,7 +1879,8 @@ function Inspector({id, d, onClose}) {
   };
   return html`<div>
     <div className="scrim" onClick=${onClose}></div>
-    <aside className="drawer" role="dialog" aria-label=${n.title}>
+    <aside className="drawer" role="dialog" aria-label=${n.title} ref=${panel} tabIndex=${-1}
+      onKeyDown=${(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
       <header><h3>${n.i} · ${n.title}</h3><button className="x" onClick=${onClose} aria-label="close">×</button></header>
       <div className="inner">
         <div className="kpi"><span className="k">${st.s}</span><span className="h">${st.c}</span></div>
@@ -1782,6 +1976,16 @@ function History({h}) {
  * the actions are navigation, a research scan, and copies of what is on screen.
  */
 let PALETTE_OPEN = (_mode) => {};
+/* Single-character shortcuts are a convenience, not the only way in: the
+   toolbar Search button opens the same palette. WCAG 2.1.4 asks for a switch
+   anyway, and the palette carries it. Modifier shortcuts stay live. */
+let SHORTCUTS = (() => {
+  try { return localStorage.getItem("ztt.shortcuts") !== "off"; } catch (_) { return true; }
+})();
+const setShortcuts = (on) => {
+  SHORTCUTS = on;
+  try { localStorage.setItem("ztt.shortcuts", on ? "on" : "off"); } catch (_) {}
+};
 /** The one write needs the per-process token served by /api/meta: a
  * cross-origin page cannot read it, and a form cannot set the header. */
 async function scanWrite() {
@@ -1799,9 +2003,16 @@ function Palette({mode, onClose}) {
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
   const input = useRef(null);
-  useEffect(() => { if (input.current) input.current.focus(); }, []);
+  // Remember what had focus so closing returns it there, not to <body>.
+  const trigger = useRef(document.activeElement);
+  useEffect(() => {
+    if (input.current) input.current.focus();
+    return () => { if (trigger.current && trigger.current.focus) trigger.current.focus(); };
+  }, []);
   const items = ROUTES.map(([k, label, key]) => ({label: "Go to " + label, hint: "press " + key, run: () => { location.hash = "#/" + k; }}))
-    .concat(COMMANDS.map(([label, hint, run]) => ({label, hint, run})));
+    .concat(COMMANDS.map(([label, hint, run]) => ({label, hint, run})))
+    .concat([{ label: SHORTCUTS ? "Turn single-key shortcuts off" : "Turn single-key shortcuts on",
+               hint: "1–8, ?", run: () => setShortcuts(!SHORTCUTS) }]);
   const shown = items.filter((it) => !q || it.label.toLowerCase().includes(q.toLowerCase()));
   const go = (it) => { if (!it) return; it.run(); onClose(); };
   return html`<div className="scrim" onClick=${onClose} role="presentation">
@@ -1811,8 +2022,16 @@ function Palette({mode, onClose}) {
         if (e.key === "ArrowDown") { e.preventDefault(); setSel((i) => Math.min(i + 1, shown.length - 1)); }
         if (e.key === "ArrowUp") { e.preventDefault(); setSel((i) => Math.max(i - 1, 0)); }
         if (e.key === "Enter") { e.preventDefault(); go(shown[sel]); }
+        // aria-modal, so Tab must not walk into the page the scrim covers.
+        if (e.key === "Tab") {
+          const stops = Array.from(e.currentTarget.querySelectorAll("input, button"));
+          if (!stops.length) return;
+          const first = stops[0], last = stops[stops.length - 1];
+          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }
       }}>
-      <input className="pinput" placeholder=${mode === "help" ? "shortcuts — 1-8 routes, ? this list, Esc close" : "jump to a page, or run something…"}
+      <input className="pinput" name="command" autoComplete="off" spellCheck=${false} placeholder=${mode === "help" ? "shortcuts — 1-8 routes, ? this list, Esc close" : "jump to a page, or run something…"}
         value=${q} onInput=${(e) => { setQ(e.target.value); setSel(0); }} aria-label="command" ref=${input} />
       <div className="plist" role="listbox">
         ${shown.length ? shown.map((it, i) => html`<button key=${it.label} role="option" aria-selected=${i === sel}
@@ -1845,8 +2064,13 @@ function DeskPage({d, data, up}) {
   const grounded = ((jev.answers || {}).grounded || {});
   const hist = (data && data.desk_history) || null;
   const cmp = jevComparison(agent);
-  const [tab, setTab] = useState("observatory");
-  const [sel, setSel] = useState(null);
+  // Tab and node selection ride in the URL: #/desk?tab=inspector&sel=jev links
+  // straight to an inspection. Unknown values fall back to the defaults.
+  const [tab, setTab] = useState(() => {
+    const t = viewParams().get("tab");
+    return DESK_TABS.some(([k]) => k === t) ? t : "observatory";
+  });
+  const [sel, setSel] = useState(() => viewParams().get("sel") || null);
   const graph = useMemo(() => deskGraph(agent), [agent]);
   const cards = useMemo(() => deskAdapters(agent), [agent]);
   const node = graph.nodes.find((n) => n.id === sel) || null;
@@ -1855,6 +2079,9 @@ function DeskPage({d, data, up}) {
   const noKey = Object.keys(roles).filter((k) => ["no key", "not configured"].includes((roles[k] || {}).status));
   const rejected = Object.keys(roles).filter((k) => (roles[k] || {}).status === "rejected");
   const open = (id) => { setSel(id); setTab("inspector"); };
+  useEffect(() => {
+    setViewParams("desk", {tab, sel}, {tab: "observatory", sel: null});
+  }, [tab, sel]);
 
   const nodeCard = (n) => {
     // Every node after the first connects to the one before it on the same row;
@@ -1868,7 +2095,7 @@ function DeskPage({d, data, up}) {
         aria-label=${n.label + ", " + (n.status || "status absent") + ", " + (n.headline || "headline absent")}>
       <div className="dtop"><span className="role-chip"><span className="rd"></span>${n.label}</span>
         <span className="prov" data-p=${n.provider}>${n.provider}</span></div>
-      <div className="dname">${n.label}<span className="dmodel">${n.model || ""}</span></div>
+      <div className="dname">${n.label}<span className="dmodel" title=${n.model || ""}>${n.model || ""}</span></div>
       <div className="dstep" title=${n.headline || "headline absent"}>${n.headline || "—"}</div>
       <div className="dfoot">
         <span className="status"><span className="st-dot"></span>${n.status || "absent"}</span>
@@ -1993,14 +2220,25 @@ function DeskPage({d, data, up}) {
     </div>
     <div className="card">
       <div className="tabs" role="tablist" aria-label="desk views">
-        ${DESK_TABS.map(([k, label]) => html`<button key=${k} role="tab" aria-selected=${tab === k}
+        ${DESK_TABS.map(([k, label]) => html`<button key=${k} role="tab" id=${"desk-tab-" + k} aria-selected=${tab === k}
+          aria-controls="desk-panel" tabIndex=${tab === k ? 0 : -1}
+          onKeyDown=${(e) => {
+            const keys = DESK_TABS.map(([kk]) => kk);
+            const i = keys.indexOf(tab);
+            const next = e.key === "ArrowRight" ? keys[(i + 1) % keys.length]
+              : e.key === "ArrowLeft" ? keys[(i - 1 + keys.length) % keys.length]
+              : e.key === "Home" ? keys[0] : e.key === "End" ? keys[keys.length - 1] : null;
+            if (next) { e.preventDefault(); setTab(next); const el = document.getElementById("desk-tab-" + next); if (el) el.focus(); }
+          }}
           onClick=${() => setTab(k)}>${label}</button>`)}
       </div>
+      <div role="tabpanel" id="desk-panel" aria-labelledby=${"desk-tab-" + tab}>
       ${tab === "observatory" ? observatory : null}
       ${tab === "inspector" ? inspector : null}
       ${tab === "adapters" ? adapters : null}
       ${tab === "timeline" ? timeline : null}
       ${tab === "states" ? states : null}
+      </div>
     </div>
     <${Card} title="Decision model" note=${jev.model || "typesafe/jev-1.14"}>
         <div className="kv"><span>state</span><b>${jev.status === "disabled" ? "disabled" : jev.status ? "enabled" : "not run"}</b></div>
@@ -2200,7 +2438,7 @@ function Research({d, data}) {
   const cells = (v, pass) => {
     if (v == null) return html`<div className="cell" title="no value"></div>`;
     const mag = Math.min(1, Math.abs(v) / 5);
-    const col = pass ? `rgba(0,255,163,${0.12 + mag * 0.5})` : `rgba(255,77,94,${0.10 + mag * 0.45})`;
+    const col = pass ? withAlpha(C.neon, 0.12 + mag * 0.5) : withAlpha(C.red, 0.10 + mag * 0.45);
     return html`<div className="cell" style=${{background: col}} title=${num2(v)}></div>`;
   };
 
@@ -2247,13 +2485,13 @@ function Research({d, data}) {
         </div>
       <//>
       <${Card} title="Universe health" note=${u.present ? num0(u.count) + " symbols · " + (u.generated_utc ? localize(u.generated_utc) : "age unknown") : "no universe file"}>
-        ${u.present ? html`<div className="tiles">${tiles.map((s) => html`<div key=${s.symbol} className="tile"
+        ${u.present ? html`<div className="tiles">${tiles.map((s) => { const lbl = `${s.symbol} · ${s.class} · spread ${num2(s.spread_pct_atr)}% of ATR`; return html`<div key=${s.symbol} className="tile" role="img" aria-label=${lbl}
           style=${{background: tileCol(s.spread_pct_atr)}}
-          title=${`${s.symbol} · ${s.class} · spread ${num2(s.spread_pct_atr)}% of ATR`}></div>`)}</div>`
+          title=${lbl}></div>`; })}</div>`
           : html`<${Empty} text="no universe on disk — run the rebuild" cmd="python make_liquid.py --top 120" />`}
         <div className="legend" style=${{marginTop: "8px"}}>
-          <span><i style=${{background: "rgba(0,255,163,.75)"}}></i>tight spread</span>
-          <span><i style=${{background: "rgba(255,77,94,.75)"}}></i>at the 15% veto</span>
+          <span><i style=${{background: withAlpha(C.neon, .75)}}></i>tight spread</span>
+          <span><i style=${{background: withAlpha(C.red, .75)}}></i>at the 15% veto</span>
         </div>
       <//>
     </div>
@@ -2261,19 +2499,20 @@ function Research({d, data}) {
     <${Card} title="Trials activity — weekday × hour UTC" note="intensity = tests · ring = verdict">
       <div className="heat" style=${{gridTemplateColumns: "34px repeat(24, minmax(0,1fr))"}}>
         <div></div>
-        ${Array.from({length: 24}, (_, h) => html`<div key=${h} className="cellw" style=${{textAlign: "center"}}>${h}</div>`)}
+        ${Array.from({length: 24}, (_, h) => html`<div key=${h} className="cellw hr" style=${{textAlign: "center"}}>${h}</div>`)}
         ${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((dn, day) => html`<${React.Fragment} key=${dn}>
           <div className="cellw">${dn}</div>
           ${Array.from({length: 24}, (_, h) => {
             const c = act[day][h];
-            if (!c) return html`<div key=${h} className="cell" style=${{background: "transparent"}} title="no scan"></div>`;
+            if (!c) return html`<div key=${h} className="cell" role="img" aria-label=${`${dn} ${String(h).padStart(2, "0")}:00Z · no scan`} style=${{background: "transparent"}} title="no scan"></div>`;
             const mag = Math.min(1, Math.sqrt(c.tests) / 22);
             const bad = c.verdicts.some((v) => v === "FAILED");
             const good = c.verdicts.some((v) => v === "WINNER");
             const border = good ? C.magenta : bad ? C.red : C.line2;
-            return html`<div key=${h} className="cell"
-              style=${{background: `rgba(34,211,238,${0.08 + mag * 0.55})`, borderColor: border}}
-              title=${`${dn} ${String(h).padStart(2, "0")}:00Z · ${c.scans} scans · ${num0(c.tests)} tests`}></div>`;
+            const lbl = `${dn} ${String(h).padStart(2, "0")}:00Z · ${c.scans} scans · ${num0(c.tests)} tests`;
+            return html`<div key=${h} className="cell" role="img" aria-label=${lbl}
+              style=${{background: withAlpha(C.cyan, 0.08 + mag * 0.55), borderColor: border}}
+              title=${lbl}></div>`;
           })}
         <//>`)}
       </div>
@@ -2285,7 +2524,7 @@ function Research({d, data}) {
     <${Card} title="Candidate cards"
       note=${results.length ? cards.length + " of " + results.length + " deep-tested" : "nothing to show"}>
       ${results.length ? html`<div className="toolbar" style=${{margin: "-12px -12px 10px"}}>
-        <input className="srch" type="search" placeholder="symbol…" value=${q}
+        <input className="srch" type="search" name="candidate-filter" autoComplete="off" spellCheck=${false} placeholder="symbol…" value=${q}
           onInput=${(e) => setQ(e.target.value)} aria-label="filter candidates by symbol" />
         <button className=${"chip" + (fam === "all" ? " on" : "")} onClick=${() => setFam("all")}>all</button>
         ${families.map((f) => html`<button key=${f}
@@ -2314,7 +2553,7 @@ function Research({d, data}) {
             ${buckets.map(([k, v]) => html`<div key=${k} title=${k + ": " + (v || 0)}
               style=${{width: ((v || 0) / total * 100) + "%", background:
                 k === "target" ? C.neon : k === "stop" ? C.red : k === "session" ? C.cyan :
-                k === "horizon" ? C.amber : "#2a313b"}}></div>`)}
+                k === "horizon" ? C.amber : C.line2}}></div>`)}
           </div>
           <div className="l-faint" style=${{fontSize: "var(--t0)"}}>
             ${buckets.map(([k, v]) => k + " " + (v || 0)).join(" · ")} = ${num0(h.occurrences)}
@@ -2358,6 +2597,7 @@ function Performance({d, data}) {
     .map((r) => [Date.parse(r.ts), r.total_tests])
     .filter((p) => Number.isFinite(p[0]));
   const cadOpt = cadence.length ? baseOption({
+    desc: "tests per research run, " + cadence.length + " runs; the mark's colour is the run's verdict",
     xAxis: timeAxis(cadence),
     yAxis: {type: "value", splitLine: {lineStyle: {color: C.line}}, axisLabel: {color: C.faint, fontSize: 11}},
     series: [{type: "scatter", symbolSize: 7,
@@ -2375,7 +2615,7 @@ function Performance({d, data}) {
         ${results.length ? results.map((r) => {
           const h = r.history || {};
           const b = [["target", h.target, C.neon], ["stop", h.stop, C.red], ["session", h.session, C.cyan],
-                     ["horizon", h.horizon, C.amber], ["neither", h.neither, "#2a313b"]];
+                     ["horizon", h.horizon, C.amber], ["neither", h.neither, C.line2]];
           const tot = b.reduce((a, x) => a + (x[1] || 0), 0) || 1;
           return html`<div key=${r.symbol + r.strategy} style=${{marginBottom: "9px"}}>
             <div className="mono" style=${{fontSize: "var(--t1)"}}>${r.symbol} <span className="l-faint">${r.strategy}</span></div>
@@ -2412,10 +2652,21 @@ function Trials({d, data}) {
 
   // Filters and paging live here, not in the server: 400 rows is a screenful
   // problem, not a query problem, and the ledger is already in the snapshot.
-  const [q, setQ] = useState("");
-  const [verdict, setVerdict] = useState("all");
-  const [page, setPage] = useState(0);
-  const [size, setSize] = useState(25);
+  // They also live in the URL, so a filtered view survives reload and links.
+  const VERDICTS = ["all", "STAND_DOWN", "WINNER", "FAILED"];
+  const [q, setQ] = useState(() => viewParams().get("q") || "");
+  const [verdict, setVerdict] = useState(() => {
+    const v = viewParams().get("verdict");
+    return VERDICTS.includes(v) ? v : "all";
+  });
+  const [page, setPage] = useState(() => {
+    const n = Number(viewParams().get("page"));
+    return Number.isInteger(n) && n > 0 ? n : 0;
+  });
+  const [size, setSize] = useState(() => {
+    const n = Number(viewParams().get("size"));
+    return [25, 50, 100].includes(n) ? n : 25;
+  });
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -2433,12 +2684,18 @@ function Trials({d, data}) {
   const safePage = Math.min(page, pages - 1);
   const pageRows = filtered.slice(safePage * size, safePage * size + size);
   useEffect(() => { setPage(0); }, [q, verdict, size]);
+  useEffect(() => {
+    setViewParams("trials", {q, verdict, page: String(safePage), size: String(size)},
+      {q: "", verdict: "all", page: "0", size: "25"});
+  }, [q, verdict, safePage, size]);
 
   const counts = useMemo(() => {
     const c = {all: d.rows.length, STAND_DOWN: 0, WINNER: 0, FAILED: 0};
     for (const r of d.rows) if (c[r.verdict] != null) c[r.verdict] += 1;
     return c;
   }, [d.rows]);
+  // Null until the first snapshot lands; every read below is optional on it.
+  const ledger = data && data.ledger;
 
   return html`<div className="contents">
     <${Card} title="Cumulative trials" note="each row is a hypothesis the bar must pay for">
@@ -2450,8 +2707,8 @@ function Trials({d, data}) {
           <div className="kpi"><span className="k">corrected bar</span><span className="v">${d.bar == null ? "—" : num2(d.bar)}</span></div>
           <div className="kpi"><span className="k">cumulative</span><span className="v">${num0(d.cumulative)}</span></div>
           <div className="kpi"><span className="k">research runs</span>
-            <span className="v">${data.research && data.research.records != null ? num0(data.research.records) : "—"}</span>
-            <span className="h">${data.research && data.research.policy_version != null ? "policy v" + data.research.policy_version : "not recorded"}</span></div>
+            <span className="v">${data && data.research && data.research.records != null ? num0(data.research.records) : "—"}</span>
+            <span className="h">${data && data.research && data.research.policy_version != null ? "policy v" + data.research.policy_version : "not recorded"}</span></div>
           <div className="kpi"><span className="k">best today</span><span className="v">${best ? num2(best.t) : "—"}</span>
             <span className="h">${best ? best.k : "nothing deep-tested"}</span></div>
           <div className="kpi"><span className="k">margin</span>
@@ -2468,11 +2725,11 @@ function Trials({d, data}) {
       <//>
     </div>
 
-    <${Card} title="Ledger" note=${data && data.ledger && data.ledger.truncated
-      ? "newest " + d.rows.length + " rows · window " + Math.round((data.ledger.window_bytes || 0) / 1024) + " KiB of " + Math.round((data.ledger.total_bytes || 0) / 1024) + " KiB"
+    <${Card} title="Ledger" note=${ledger && ledger.truncated
+      ? "newest " + d.rows.length + " rows · window " + Math.round((ledger.window_bytes || 0) / 1024) + " KiB of " + Math.round((ledger.total_bytes || 0) / 1024) + " KiB"
       : d.rows.length + " rows"} flush=${true}>
       <div className="toolbar">
-        <input className="srch" type="search" placeholder="symbol, scan id, date, cumulative…"
+        <input className="srch" type="search" name="ledger-filter" autoComplete="off" spellCheck=${false} placeholder="symbol, scan id, date, cumulative…"
           value=${q} onInput=${(e) => setQ(e.target.value)} aria-label="filter the ledger" />
         ${[["all", "all", ""], ["STAND_DOWN", "stand down", "warn"], ["WINNER", "winner", ""], ["FAILED", "failed", "bad"]]
           .map(([k, label, tone]) => html`<button key=${k}
@@ -2798,6 +3055,14 @@ const ROUTES = [
   ["universe", "Universe", "4"], ["trials", "Trials", "5"], ["account", "Account", "6"],
   ["desk", "Desk", "7"], ["ops", "Operations", "8"],
 ];
+/* The rail groups the eight pages by the question they answer: is it alive,
+   is the edge real, what is the account doing. The flat list above stays the
+   single source of truth for routes, keys and render branches. */
+const NAV_GROUPS = [
+  ["Monitor", ["command", "pipeline", "research", "universe"]],
+  ["Evaluate", ["trials", "account"]],
+  ["Operate", ["desk", "ops"]],
+];
 const SUBS = {
   command: "is it alive, what did it decide, what do I hold",
   pipeline: "nine stages, and where the funnel stopped",
@@ -2822,10 +3087,31 @@ const ICONS = {
   ops: "M12 8a4 4 0 100 8 4 4 0 000-8zM12 2v3M12 19v3M2 12h3M19 12h3",
 };
 
+/* View state rides in the hash after the route (#/trials?verdict=WINNER&page=1):
+   a filtered ledger or an open inspector survives reload and can be linked.
+   Writes go through replaceState, which does not fire hashchange, so syncing
+   state to the URL can never loop back through the router. */
+function viewParams() {
+  const raw = location.hash.replace(/^#\/?/, "");
+  const at = raw.indexOf("?");
+  return new URLSearchParams(at === -1 ? "" : raw.slice(at + 1));
+}
+function setViewParams(route, entries, defaults) {
+  const p = viewParams();
+  for (const [k, v] of Object.entries(entries)) {
+    if (v == null || v === "" || (defaults && defaults[k] === v)) p.delete(k);
+    else p.set(k, v);
+  }
+  const qs = p.toString();
+  const url = "#/" + route + (qs ? "?" + qs : "");
+  try { history.replaceState(null, "", url); } catch (_) { location.hash = url; }
+}
+
 function useRoute() {
   // An unknown hash used to render an empty <main> with the topbar saying "Flow".
   const read = () => {
-    const raw = location.hash.replace(/^#\/?/, "") || "command";
+    // "#/trials?verdict=WINNER" routes to trials; the query is view state.
+    const raw = (location.hash.replace(/^#\/?/, "") || "command").split("?")[0];
     const h = LEGACY[raw] || raw;
     return ROUTES.some(([k]) => k === h) ? h : "command";
   };
@@ -2867,6 +3153,50 @@ function App() {
   const [running, setRunning] = useState(false);
   const receivedAt = useRef(null);
   const route = useRoute();
+  const [navOpen, setNavOpen] = useState(false);
+  const navToggle = useRef(null);
+  const sideNav = useRef(null);
+
+  // A drawer that survives navigation is a trap: close it when the route changes.
+  useEffect(() => { setNavOpen(false); }, [route]);
+  useEffect(() => {
+    document.documentElement.style.overflow = navOpen ? "hidden" : "";
+    return () => { document.documentElement.style.overflow = ""; };
+  }, [navOpen]);
+  useEffect(() => {
+    if (!navOpen) return;
+    const stops = () => {
+      const n = sideNav.current;
+      return n ? Array.from(n.querySelectorAll("a[href], button:not([disabled])")) : [];
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setNavOpen(false);
+        if (navToggle.current) navToggle.current.focus();
+        return;
+      }
+      // The narrow-screen rail covers the page, so it must also hold Tab
+      // inside itself until it closes (no focus behind the scrim).
+      if (e.key !== "Tab") return;
+      const f = stops();
+      if (!f.length) return;
+      const first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    };
+    document.addEventListener("keydown", onKey);
+    const first = stops()[0];
+    if (first) first.focus();
+    return () => document.removeEventListener("keydown", onKey);
+  }, [navOpen]);
+  // Every card table is a scroll region on narrow screens; make it reachable
+  // from the keyboard (WCAG 2.1.1) without hand-editing twelve markup sites.
+  useEffect(() => {
+    document.querySelectorAll(".card table").forEach((t) => {
+      if (t.tabIndex < 0) t.tabIndex = 0;
+    });
+  });
 
   useEffect(() => {
     let alive = true, ws = null, retry = null, attempt = 0;
@@ -2992,105 +3322,158 @@ function App() {
   const scanLive = !!(lastRun && lastRun.running);
   const runState = scanRunState(lastRun);
 
-  return html`<div className="app">
-    <header className="topbar">
-      <div className="brand">
-        <div className="brand-mark" aria-hidden="true">ZT</div>
-        <div>
-          <div className="brand-name">Zero-Trust Trader</div>
-          <div className="brand-sub">demo · read-only</div>
+  const pageMeta = ROUTES.find((r) => r[0] === route) || ROUTES[0];
+  return html`<div className=${"app" + (navOpen ? " nav-open" : "")}>
+    <aside className="sidebar" id="sitenav" aria-label="Primary" ref=${sideNav}>
+      <div className="side-head">
+        <div className="brand">
+          <div className="brand-mark" aria-hidden="true">ZT</div>
+          <div>
+            <div className="brand-name">Zero-Trust Trader</div>
+            <div className="brand-sub">demo · read-only</div>
+          </div>
         </div>
         <span className="mode-chip">monitor</span>
       </div>
-      <div className="right">
-        <button className=${"pill bell" + (alerts.length ? " has" : "")} onClick=${() => { location.hash = "#/ops"; }}
-          aria-label=${alerts.length + " alerts"}>◔ ${alerts.length}</button>
-        ${data && !data.engine ? html`<span className="pill down">engine state missing</span>` : null}
-        ${data && data.engine && data.engine.ok === false ? html`<span className="pill down" title=${data.engine.error || ""}>engine refusing</span>` : null}
-        ${err ? html`<span className="pill down">${err}</span>` : null}
-        <span className="pill tz" title="Files are UTC; times are shown in your zone">${TZ}</span>
-        <button className="pill ghost" onClick=${toggleTheme} title="dark for duration, light for glances"
-          aria-label="toggle theme">${theme === "light" ? "◐ dark" : "◑ light"}</button>
-        <button className="pill ghost" onClick=${toggleDensity} title="compact rows, same type size"
-          aria-label="toggle density">${density === "compact" ? "⇕ comfy" : "⇕ compact"}</button>
-        <button className=${"copy " + allState} onClick=${copyAll} aria-live="polite">
-          ${allState === "done" ? "copied ✓" : allState === "fail" ? "copy failed" : "copy recent logs"}</button>
-        <a className="sidelink" href="/architecture" target="_blank" rel="noopener">
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+
+      <nav aria-label="Pages">
+        ${NAV_GROUPS.map(([group, keys]) => html`<div key=${group}>
+          <div className="navgroup">${group}</div>
+          <ul className="navlist">
+            ${keys.map((k) => {
+              const r = ROUTES.find((x) => x[0] === k) || [k, k, ""];
+              return html`<li key=${k}><a href=${"#/" + k}
+                aria-current=${route === k ? "page" : "false"}
+                onClick=${() => setNavOpen(false)}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+                  strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d=${ICONS[k]} /></svg>
+                <span>${r[1]}</span>
+                <span className="kbd" aria-hidden="true">${r[2]}</span></a></li>`;
+            })}
+          </ul>
+        </div>`)}
+      </nav>
+
+      <div className="side-foot">
+        <div className="conn" data-s=${link}>
+          <span className="dot" aria-hidden="true"></span>
+          <span>${link === "live" ? "live feed" : link === "connecting" ? "connecting…" : link}</span>
+        </div>
+        <div className="side-meta">
+          <span>${d.x.last ? "last scan " + (d.x.last.ts || "").slice(11, 16) + "Z" : "no scan yet"}</span>
+          <span>${d.x.in == null ? "no universe on disk" : d.x.in + " symbols · " + (d.x.tests ?? 0) + " tests"}</span>
+        </div>
+        <div className="side-utils">
+          <button type="button" className="ubtn" onClick=${toggleTheme}
+            title="dark for duration, light for glances"
+            aria-label=${theme === "light" ? "switch to dark theme" : "switch to light theme"}>
+            ${theme === "light" ? "◐ dark" : "◑ light"}</button>
+          <button type="button" className="ubtn" onClick=${toggleDensity}
+            title="compact rows, same type size"
+            aria-label=${density === "compact" ? "switch to comfortable rows" : "switch to compact rows"}>
+            ⇕ ${density === "compact" ? "comfy" : "compact"}</button>
+          <button type="button" className=${"ubtn wide " + allState} onClick=${copyAll} aria-live="polite">
+            ${allState === "done" ? "copied ✓" : allState === "fail" ? "copy failed" : "⧉ copy recent logs"}</button>
+        </div>
+        <a className="side-link" href="/architecture" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
             <path d="M4 20V8l8-4 8 4v12M4 20h16" /></svg><span>architecture ↗</span></a>
-        <a className="sidelink" href="/api/report/latest" target="_blank" rel="noopener">
-          <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+        <a className="side-link" href="/api/report/latest" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
             <path d="M6 3h9l4 4v14H6z" /><path d="M9 12h7M9 16h5" /></svg><span>report ↗</span></a>
       </div>
-    </header>
+    </aside>
 
-    <nav className="compbar" aria-label="pages">
-      ${ROUTES.map(([k, label, key]) => html`<a key=${k} href=${"#/" + k}
-        aria-current=${route === k ? "page" : "false"}>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
-          strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d=${ICONS[k]} /></svg>
-        ${label}<span className="kbd">${key}</span></a>`)}
-      <span className="tagline">
-        ${d.x.last ? "last scan " + (d.x.last.ts || "").slice(11, 16) + "Z" : "no scan yet"} ·
-        ${d.x.in == null ? " no universe on disk" : " " + d.x.in + " symbols · " + (d.x.tests ?? 0) + " tests"}
-      </span>
-    </nav>
+    <button type="button" className="navscrim" tabIndex=${-1} aria-label="Close navigation"
+      onClick=${() => setNavOpen(false)}></button>
 
     <div className="main">
-      <div className="sechead">
-        <h2>${(ROUTES.find((r) => r[0] === route) || ROUTES[0])[1]}</h2>
-        <p>${SUBS[route] || SUBS.flow}</p>
+      <header className="topbar">
+        <button type="button" className="navtoggle" ref=${navToggle}
+          aria-expanded=${navOpen ? "true" : "false"} aria-controls="sitenav"
+          aria-label=${navOpen ? "Close navigation" : "Open navigation"}
+          onClick=${() => setNavOpen((v) => !v)}>
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+            strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        </button>
+        <div className="crumbs">
+          <span className="crumb-root">${(NAV_GROUPS.find(([, ks]) => ks.includes(route)) || ["Monitor"])[0]}</span>
+          <span className="sep" aria-hidden="true">/</span>
+          <b aria-current="page">${pageMeta[1]}</b>
+        </div>
+        <div className="right">
+          <button type="button" className="searchbtn" onClick=${() => setPalette("cmd")}
+            title="Jump to a page or run a command" aria-keyshortcuts="Control+K">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+              strokeLinecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5" /><path d="M20 20l-4.6-4.6" /></svg>
+            <span className="lbl">Search</span></button>
+          <button className=${"pill bell" + (alerts.length ? " has" : "")} onClick=${() => { location.hash = "#/ops"; }}
+            aria-label=${alerts.length + " alerts"}>◔ ${alerts.length}</button>
+          ${data && !data.engine ? html`<span className="pill down">engine state missing</span>` : null}
+          ${data && data.engine && data.engine.ok === false ? html`<span className="pill down" title=${data.engine.error || ""}>engine refusing</span>` : null}
+          ${err ? html`<span className="pill down">${err}</span>` : null}
+          <span className="pill tz" title="Files are UTC; times are shown in your zone">${TZ}</span>
+        </div>
+      </header>
+
+      <div className="pagewrap">
+        <main id="main" className="page">
+          <div className="sechead">
+            <h1>${pageMeta[1]}</h1>
+            <p>${SUBS[route] || ""}</p>
+          </div>
+
+          <${CmdStrip} d=${d} data=${data} up=${up} lastRun=${lastRun} />
+
+          <div className="progress">
+            <button className=${"runbtn" + (running || scanLive ? " armed" : "")}
+              disabled=${running || scanLive || !!(health.maintenance && health.maintenance.active)}
+              onClick=${runScan}
+              title="runs exactly what the scheduler runs; it takes the same lock">
+              ${scanLive ? "scan running…" : running ? "starting…" : "▶ Run scan now"}</button>
+            ${lastRun ? html`<span className=${"badge " + (runState === "completed" ? "pass" : runState === "failed" ? "bad" : "")}
+              title=${"pid " + (lastRun.pid || "?") + " · started " + (lastRun.started_utc || "?") +
+                      (lastRun.finished_utc ? " · finished " + lastRun.finished_utc : "")}>
+              ${runState === "running" ? "running" : runState === "noop" ? "no-op (lock/window)" :
+                lastRun.exit === 0 ? "exit 0" : "exit " + (lastRun.exit == null ? "?" : lastRun.exit)}
+            </span>` : null}
+            ${!data || !data.progress ? html`<span className="l-faint">no scan progress recorded on this tree yet</span>`
+              : html`${["preflight", "universe", "tier2", "tier3", "verdict"].map((k, i) => {
+                  const idx = ["preflight", "universe", "tier2", "tier3", "verdict"].indexOf(data.progress.stage);
+                  const done = data.progress.status === "done" || i < idx;
+                  return html`<span key=${k} className=${"stage " + (done ? "done" : i === idx ? "now" : "todo")}>
+                    ${done ? "✓ " : ""}${k}</span>`;
+                })}
+                ${data.progress.verdict ? html`<span className=${"badge " + (data.progress.verdict === "PROPOSAL" ? "pass" : "")}>${data.progress.verdict}</span>` : null}
+                <span className="l-faint">${data.progress.tests != null ? num0(data.progress.tests) + " tests" : ""}</span>`}
+            <span className="spacer"></span>
+            <span className="l-faint">the button cannot place an order — see §9 of AGENTS.md</span>
+          </div>
+
+          ${route === "pipeline" ? html`<${FlowPage} d=${d} data=${data} />` : null}
+          ${route === "command" ? html`<${Overview} d=${d} data=${data} range=${range} setRange=${setRange} />` : null}
+          ${route === "research" ? html`<${Research} d=${d} data=${data} />` : null}
+          ${route === "account" ? html`<${Performance} d=${d} data=${data} />` : null}
+          ${route === "trials" ? html`<${Trials} d=${d} data=${data} />` : null}
+          ${route === "ops" ? html`<${Ops} d=${d} data=${data} />` : null}
+          ${route === "universe" ? html`<${Heatmap} d=${d} data=${data} />` : null}
+          ${route === "desk" ? html`<${DeskPage} d=${d} data=${data} up=${up} />` : null}
+        </main>
+        ${palette ? html`<${Palette} mode=${palette} onClose=${() => setPalette(null)} />` : null}
+        <footer className="foot">
+          <span className="mono">${data && data.ts ? localize(new Date(data.ts * 1000).toISOString()) : "—"}</span>
+          <span>schema v${(data && data.schema_version) || 1}</span>
+          <span className="spacer"></span>
+          <span className="foot-rule">Monitor only — no execution authority.</span>
+        </footer>
       </div>
-
-      <${CmdStrip} d=${d} data=${data} up=${up} lastRun=${lastRun} />
-
-      <div className="progress">
-        <button className=${"runbtn" + (running || scanLive ? " armed" : "")}
-          disabled=${running || scanLive || !!(health.maintenance && health.maintenance.active)}
-          onClick=${runScan}
-          title="runs exactly what the scheduler runs; it takes the same lock">
-          ${scanLive ? "scan running…" : running ? "starting…" : "▶ Run scan now"}</button>
-        ${lastRun ? html`<span className=${"badge " + (runState === "completed" ? "pass" : runState === "failed" ? "bad" : "")}
-          title=${"pid " + (lastRun.pid || "?") + " · started " + (lastRun.started_utc || "?") +
-                  (lastRun.finished_utc ? " · finished " + lastRun.finished_utc : "")}>
-          ${runState === "running" ? "running" : runState === "noop" ? "no-op (lock/window)" :
-            lastRun.exit === 0 ? "exit 0" : "exit " + (lastRun.exit == null ? "?" : lastRun.exit)}
-        </span>` : null}
-        ${!data || !data.progress ? html`<span className="l-faint">no scan progress recorded on this tree yet</span>`
-          : html`${["preflight", "universe", "tier2", "tier3", "verdict"].map((k, i) => {
-              const idx = ["preflight", "universe", "tier2", "tier3", "verdict"].indexOf(data.progress.stage);
-              const done = data.progress.status === "done" || i < idx;
-              return html`<span key=${k} className=${"stage " + (done ? "done" : i === idx ? "now" : "todo")}>
-                ${done ? "✓ " : ""}${k}</span>`;
-            })}
-            ${data.progress.verdict ? html`<span className=${"badge " + (data.progress.verdict === "PROPOSAL" ? "pass" : "")}>${data.progress.verdict}</span>` : null}
-            <span className="l-faint">${data.progress.tests != null ? num0(data.progress.tests) + " tests" : ""}</span>`}
-        <span className="spacer"></span>
-        <span className="l-faint">the button cannot place an order — see §9 of AGENTS.md</span>
-      </div>
-
-      <main className="page">
-        ${route === "pipeline" ? html`<${FlowPage} d=${d} data=${data} />` : null}
-        ${route === "command" ? html`<${Overview} d=${d} data=${data} range=${range} setRange=${setRange} />` : null}
-        ${route === "research" ? html`<${Research} d=${d} data=${data} />` : null}
-        ${route === "account" ? html`<${Performance} d=${d} data=${data} />` : null}
-        ${route === "trials" ? html`<${Trials} d=${d} data=${data} />` : null}
-        ${route === "ops" ? html`<${Ops} d=${d} data=${data} />` : null}
-        ${route === "universe" ? html`<${Heatmap} d=${d} data=${data} />` : null}
-        ${route === "desk" ? html`<${DeskPage} d=${d} data=${data} up=${up} />` : null}
-      </main>
-      ${palette ? html`<${Palette} mode=${palette} onClose=${() => setPalette(null)} />` : null}
-      <footer className="foot">
-        <span className="mono">${data && data.ts ? localize(new Date(data.ts * 1000).toISOString()) : "—"}</span>
-        <span>schema v${(data && data.schema_version) || 1}</span>
-        <span className="spacer"></span>
-        <span className="foot-rule">Monitor only — no execution authority.</span>
-      </footer>
     </div>
   </div>`;
 }
 
-// Keys 1-8, Ctrl/Cmd+K, and `?` - ignored while typing in a field.
+// Keys 1-8, Ctrl/Cmd+K, and `?` - ignored while typing in a field. Single
+// characters are opt-out (WCAG 2.1.4); Ctrl/Cmd+K and Escape never are.
 document.addEventListener("keydown", (e) => {
   const el = e.target;
   if (el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable)) return;
@@ -3100,8 +3483,9 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === "?") { e.preventDefault(); PALETTE_OPEN("help"); return; }
   if (e.key === "Escape") { PALETTE_OPEN("close"); return; }
+  if (!SHORTCUTS) return;
+  if (e.key === "?") { e.preventDefault(); PALETTE_OPEN("help"); return; }
   const hit = ROUTES.find((r) => r[2] === e.key);
   if (hit) location.hash = "#/" + hit[0];
 });
