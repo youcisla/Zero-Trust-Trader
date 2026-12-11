@@ -94,3 +94,5 @@ Raw response is available in a collapsed details panel for checking.
 `ETORO_REDIRECT_URI=https://youcisla-trade-bot.vercel.app/api/connect?action=callback`,
 `APP_SECRET` (32+ random chars), `DEEPSEEK_API_KEY`,
 `OPENROUTER_API_KEY`. Values are never shown in the UI or health API.
+
+Preview retry: local `npm run build`, lint and tsc pass on this commit; if Vercel still fails, read the deployment build log in the dashboard (the log text is not exposed via the API/email).
