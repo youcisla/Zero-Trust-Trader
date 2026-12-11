@@ -48,7 +48,18 @@ export type NewsResponse = import("./types").NewsResult & { as_of: string; note:
 
 export type HistoryResponse = {
   ticker: string;
+  timeframe: string;
   points: import("./types").HistoryPoint[];
+  candles: import("./types").OhlcPoint[];
+  candles_error: string | null;
   n: number;
   as_of: string;
+};
+
+export type PortfolioResponse = {
+  mode: string;
+  account: string;
+  portfolio: unknown;
+  summary: import("./portfolio").PortfolioSummary;
+  note?: string;
 };

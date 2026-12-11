@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Link2, LogOut, TriangleAlert } from "lucide-react";
 import { api, type StatusResponse } from "@/lib/client";
@@ -13,8 +12,6 @@ export function ConnectPanel() {
   const qc = useQueryClient();
   const account = useUi((s) => s.account);
   const setAccount = useUi((s) => s.setAccount);
-  const [portfolio, setPortfolio] = useState<unknown>(null);
-  const [portfolioNote, setPortfolioNote] = useState<string | null>(null);
 
   const { data: status } = useQuery({
     queryKey: ["status"],
@@ -36,19 +33,10 @@ export function ConnectPanel() {
   const disconnect = useMutation({
     mutationFn: () => api("/api/connect?action=disconnect"),
     onSuccess: () => {
-      setPortfolio(null);
       qc.invalidateQueries({ queryKey: ["status"] });
+      qc.invalidateQueries({ queryKey: ["portfolio"] });
     },
   });
-  const showPortfolio = useMutation({
-    mutationFn: () => api<{ portfolio: unknown; note?: string; account: string }>(`/api/connect?action=portfolio&account=${account}`),
-    onSuccess: (d) => {
-      setPortfolio(d.portfolio);
-      setPortfolioNote(d.note ?? null);
-    },
-    onError: (e) => setPortfolioNote(String(e)),
-  });
-
   const connected = status?.connected ?? false;
 
   return (
@@ -94,8 +82,8 @@ export function ConnectPanel() {
             </Button>
           ) : (
             <>
-              <Button variant="secondary" disabled={showPortfolio.isPending} onClick={() => showPortfolio.mutate()}>
-                Show {account} portfolio
+              <Button variant="secondary" asChild>
+                <a href="#portfolio">See balance &amp; trades</a>
               </Button>
               <Button variant="outline" disabled={disconnect.isPending} onClick={() => disconnect.mutate()}>
                 <LogOut /> Disconnect
@@ -104,12 +92,6 @@ export function ConnectPanel() {
           )}
         </div>
         {connect.isError && <p className="text-sm text-destructive">Connect failed: {String(connect.error)}</p>}
-        {portfolioNote && <p className="text-sm text-muted-foreground">{portfolioNote}</p>}
-        {portfolio != null && (
-          <pre className="max-h-64 overflow-auto rounded-lg bg-secondary p-3 text-xs tnum">
-            {JSON.stringify(portfolio, null, 2)}
-          </pre>
-        )}
         {!connected && (
           <p className="text-xs text-muted-foreground">
             To open a new Demo or Real account, use eToro itself — this app cannot create eToro accounts.

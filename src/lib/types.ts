@@ -109,3 +109,12 @@ export type ActivityEntry = {
   message: string;
   detail?: unknown;
 };
+
+export type OhlcPoint = {
+  time: number; // unix seconds, ascending, unique
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  volume: number | null;
+};
