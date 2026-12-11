@@ -4,10 +4,11 @@ import { createHash } from "node:crypto";
 import {
   discovery,
   exchangeCode,
-  fetchPortfolio,
+  fetchPortfolioSummary,
   revokeToken,
   validateIdToken,
 } from "@/lib/etoro";
+import { processCallback } from "@/lib/callback";
 import { fernetDecrypt, fernetEncrypt, pkcePair, randomToken, signValue, verifySigned } from "@/lib/crypto";
 
 export const dynamic = "force-dynamic";
@@ -69,43 +70,26 @@ export async function GET(req: Request) {
   }
 
   if (action === "callback") {
-    const code = url.searchParams.get("code") ?? "";
-    const stateParam = url.searchParams.get("state") ?? "";
-    const raw = jar.get("ztt_oauth")?.value ?? "";
-    try {
-      const sig = raw.split(".").slice(-1)[0];
-      const payload = decodeURIComponent(raw.slice(0, raw.length - sig.length - 1));
-      const [savedState, verifier] = payload.split(".", 2);
-      if (!verifySigned(payload, sig) || savedState !== stateParam || !code) {
-        throw new Error("state mismatch");
-      }
-      const tok = await exchangeCode(code, redirectUri(), verifier);
-      if (!tok.access_token) {
-        return NextResponse.json({ error: "token_exchange_failed" }, { status: 400 });
-      }
-      let subHash: string | null = null;
-      if (tok.id_token) {
-        try {
-          const sub = await validateIdToken(tok.id_token, process.env.ETORO_CLIENT_ID ?? "");
-          subHash = createHash("sha256").update(sub).digest("hex").slice(0, 16);
-        } catch (e) {
-          return NextResponse.json({ error: "id_token_invalid", message: String(e) }, { status: 400 });
-        }
-      }
-      const res = NextResponse.json({ connected: true, mode: "demo-read-only" });
-      res.cookies.set(
-        "ztt_etoro",
-        encodeURIComponent(fernetEncrypt(JSON.stringify({ t: tok.access_token, u: subHash }))),
-        cookieOpts(3600),
-      );
-      res.cookies.set("ztt_oauth", "", { path: "/api/connect", maxAge: 0 });
-      return res;
-    } catch {
-      return NextResponse.json(
-        { error: "invalid_state", message: "OAuth state check failed. Start again." },
-        { status: 400 },
-      );
-    }
+    // Browser landing page: always redirect to the dashboard, never JSON.
+    const result = await processCallback(
+      {
+        code: url.searchParams.get("code") ?? "",
+        state: url.searchParams.get("state") ?? "",
+        rawCookie: jar.get("ztt_oauth")?.value ?? "",
+        providerError: url.searchParams.get("error") ?? undefined,
+      },
+      {
+        exchangeCode: (code, verifier) => exchangeCode(code, redirectUri(), verifier),
+        validateIdToken: (t) => validateIdToken(t, process.env.ETORO_CLIENT_ID ?? ""),
+        encryptSession: fernetEncrypt,
+        verifySigned,
+        hashSubject: (sub) => createHash("sha256").update(sub).digest("hex").slice(0, 16),
+      },
+    );
+    const res = NextResponse.redirect(new URL(result.location, req.url), 302);
+    if (result.sessionCookie) res.cookies.set("ztt_etoro", result.sessionCookie, cookieOpts(3600));
+    res.cookies.set("ztt_oauth", "", { path: "/api/connect", maxAge: 0 });
+    return res;
   }
 
   if (action === "portfolio") {
@@ -125,11 +109,12 @@ export async function GET(req: Request) {
       if (account !== "demo" && account !== "real") {
         return NextResponse.json({ error: "bad_account", message: "account must be demo or real" }, { status: 400 });
       }
-      const data = await fetchPortfolio(token, account);
+      const { raw, summary } = await fetchPortfolioSummary(token, account);
       return NextResponse.json({
         mode: `${account}-read-only`,
         account,
-        portfolio: data,
+        portfolio: raw,
+        summary,
         note: "Read-only. This app cannot place orders or create eToro accounts — to open a new Demo/Real account, use eToro itself: https://www.etoro.com/",
       });
     } catch {

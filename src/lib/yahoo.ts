@@ -2,7 +2,7 @@
 // Free Yahoo chart API, no key. Momentum = 12m return minus 1m return
 // (Moskowitz–Ooi–Pedersen time-series momentum), above/below 200-day average.
 
-import type { HistoryPoint, ScanRow } from "./types";
+import type { HistoryPoint, OhlcPoint, ScanRow } from "./types";
 
 export const TICKERS: Record<string, string> = {
   SPY: "US large cap S&P 500",
@@ -97,4 +97,47 @@ export async function historyFor(ticker: string): Promise<{
     v: Math.round(v * 100) / 100,
   }));
   return { points, error: null };
+}
+
+
+export const TIMEFRAME_PARAMS: Record<string, { range: string; interval: string }> = {
+  "1D": { range: "1d", interval: "5m" },
+  "1W": { range: "5d", interval: "15m" },
+  "1M": { range: "1mo", interval: "1d" },
+  "1Y": { range: "1y", interval: "1d" },
+  ALL: { range: "5y", interval: "1wk" },
+};
+
+export async function ohlcvFor(
+  ticker: string,
+  timeframe = "1Y",
+): Promise<{ candles: OhlcPoint[]; error: string | null }> {
+  const { range, interval } = TIMEFRAME_PARAMS[timeframe] ?? TIMEFRAME_PARAMS["1Y"];
+  try {
+    const res = await fetch(
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=${range}&interval=${interval}`,
+      { headers: UA, signal: AbortSignal.timeout(15000) },
+    );
+    if (!res.ok) return { candles: [], error: `HTTP ${res.status}` };
+    const j = await res.json();
+    const result = j?.chart?.result?.[0];
+    const ts: number[] = result?.timestamp ?? [];
+    const q = result?.indicators?.quote?.[0] ?? {};
+    const byTime = new Map<number, OhlcPoint>();
+    for (let i = 0; i < ts.length; i++) {
+      const [o, h, l, c] = [q.open?.[i], q.high?.[i], q.low?.[i], q.close?.[i]];
+      if (![o, h, l, c].every((v) => typeof v === "number" && Number.isFinite(v))) continue;
+      const v = q.volume?.[i];
+      byTime.set(ts[i], {
+        time: ts[i],
+        open: o, high: h, low: l, close: c,
+        volume: typeof v === "number" && Number.isFinite(v) ? v : null,
+      });
+    }
+    const candles = [...byTime.values()].sort((a, b) => a.time - b.time);
+    if (candles.length < 2) return { candles, error: "too few bars" };
+    return { candles, error: null };
+  } catch (e) {
+    return { candles: [], error: String(e) };
+  }
 }

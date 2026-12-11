@@ -7,6 +7,7 @@
 // NO order endpoint in this app, and it cannot create eToro accounts.
 
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { summarizePortfolio, type PortfolioSummary } from "./portfolio";
 
 export const DISCOVERY_URL = "https://www.etoro.com/.well-known/openid-configuration";
 export const DEMO_PORTFOLIO = "https://public-api.etoro.com/api/v1/trading/info/demo/portfolio";
@@ -97,4 +98,50 @@ export async function fetchPortfolio(
   });
   if (!res.ok) throw new Error(`eToro portfolio HTTP ${res.status}`);
   return await res.json();
+}
+
+
+async function etoroGet(accessToken: string, url: string): Promise<unknown> {
+  const res = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "x-request-id": Math.random().toString(16).slice(2) + Date.now().toString(16),
+    },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error(`eToro HTTP ${res.status}`);
+  return await res.json();
+}
+
+/** Portfolio + best-effort instrument names and live rates, normalised. */
+export async function fetchPortfolioSummary(
+  accessToken: string,
+  account: "demo" | "real",
+): Promise<{ raw: unknown; summary: PortfolioSummary }> {
+  const raw = await fetchPortfolio(accessToken, account);
+  const first = summarizePortfolio(raw);
+  const ids = [...new Set(first.positions.map((p) => p.instrumentId).filter((v): v is number => v !== null))];
+  const instruments = new Map<number, { symbol: string | null; name: string | null }>();
+  const rates = new Map<number, number>();
+  if (ids.length) {
+    const q = ids.join(",");
+    try {
+      const d = (await etoroGet(accessToken, `https://public-api.etoro.com/api/v1/market-data/instruments?instrumentIds=${q}`)) as {
+        instrumentDisplayDatas?: { instrumentID: number; instrumentDisplayName?: string; symbolFull?: string }[];
+      };
+      for (const it of d.instrumentDisplayDatas ?? []) {
+        instruments.set(it.instrumentID, { symbol: it.symbolFull ?? null, name: it.instrumentDisplayName ?? null });
+      }
+    } catch { /* names are enrichment only; ids still display */ }
+    try {
+      const d = (await etoroGet(accessToken, `https://public-api.etoro.com/api/v1/market-data/instruments/rates?instrumentIds=${q}`)) as {
+        rates?: { instrumentID: number; lastExecution?: number; bid?: number; ask?: number }[];
+      };
+      for (const r of d.rates ?? []) {
+        const v = r.lastExecution ?? r.bid ?? r.ask;
+        if (typeof v === "number") rates.set(r.instrumentID, v);
+      }
+    } catch { /* current price shows — if rates unavailable */ }
+  }
+  return { raw, summary: summarizePortfolio(raw, instruments, rates) };
 }
