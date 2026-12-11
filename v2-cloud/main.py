@@ -1,4 +1,4 @@
-"""Zero-Trust Trader v3 — single FastAPI app for Vercel (dashboard).
+"""Zero-Trust Trader v4 — single FastAPI app for Vercel (dashboard).
 
 Routes:
   GET /                         -> dashboard (index.html)
@@ -32,6 +32,10 @@ from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 app = FastAPI(title="Zero-Trust Trader v2")
 DISCOVERY_URL = "https://www.etoro.com/.well-known/openid-configuration"
 DEMO_PORTFOLIO = "https://public-api.etoro.com/api/v1/trading/info/demo/portfolio"
+REAL_PORTFOLIO = "https://public-api.etoro.com/api/v1/trading/info/portfolio"
+# v4: user-chosen strategy (in-memory; default = highest-ranked). Choosing a
+# strategy never enables live trading — auto runs Demo/paper only.
+SELECTED_STRATEGY = {"id": None}
 
 # --- v3 dashboard state (in-memory; Vercel serverless is not durable storage) ---
 # No live trading is enabled anywhere. Default mode is Demo/paper only.
@@ -151,11 +155,86 @@ def history(ticker: str = "USO"):
     except Exception as e:
         return JSONResponse({"error": "history_unavailable", "message": str(e)}, status_code=502)
 
+@app.get("/api/strategies")
+def strategies_list():
+    """All strategies with their full 12-dimension score breakdown. Past scores are not a promise of future profit."""
+    try:
+        from strategies import ranked, default_strategy
+        return {"strategies": ranked(), "default_id": default_strategy()["id"],
+                "note": "Scores are judgements of the published evidence as of 2026-12-11, not a measurement of this repo and not a promise of future profit. See docs/strategies.md."}
+    except Exception as e:
+        return JSONResponse({"error": "strategies_unavailable", "message": str(e)}, status_code=502)
+
+
+@app.get("/api/strategy")
+def strategy_get():
+    try:
+        from strategies import get as get_strategy, default_strategy, ranked
+        sid = SELECTED_STRATEGY["id"] or default_strategy()["id"]
+        return {"selected_id": sid, "strategy": get_strategy(sid), "all": ranked(),
+                "note": "Auto runs Demo/paper only. Choosing a strategy never enables live trading."}
+    except Exception as e:
+        return JSONResponse({"error": "strategy_unavailable", "message": str(e)}, status_code=502)
+
+
+@app.post("/api/strategy")
+def strategy_set(body: dict = Body(...)):
+    try:
+        from strategies import get as get_strategy, default_strategy
+        sid = str(body.get("id", "")).strip()
+        s = get_strategy(sid)
+        if not s:
+            return JSONResponse({"error": "unknown_strategy", "message": "Unknown strategy id. See GET /api/strategies."}, status_code=400)
+        SELECTED_STRATEGY["id"] = sid
+        _log("strategy", f"Strategy selected: {s['name']} (score {s['total']}/100) — Demo/paper only")
+        return {"selected_id": sid, "strategy": s}
+    except Exception as e:
+        return JSONResponse({"error": "strategy_unavailable", "message": str(e)}, status_code=502)
+
+
+@app.get("/api/agents")
+def agents_list():
+    """Agent-per-action architecture: every agent, its input/output, and what it may not do."""
+    try:
+        from agents import orchestrate
+        return {"agents": [
+            {"id": "scout", "job": "Strongest bullish fact, with the cited number", "may_not": "Trade, size, or approve anything"},
+            {"id": "skeptic", "job": "Strongest bearish fact / kill condition", "may_not": "Trade, size, or approve anything"},
+            {"id": "chief", "job": "Weigh scout vs skeptic, with costs + French tax", "may_not": "Place or size an order"},
+            {"id": "jury", "job": "Final verdict BUY/HOLD/SELL, with citations", "may_not": "Place or size an order"},
+            {"id": "risk", "job": "Position size, stop, daily loss, kill-switch — veto power", "may_not": "Be overridden by any other agent"},
+            {"id": "news", "job": "Fetch + dedupe news, source + time + crude sentiment", "may_not": "Treat a headline as a fact"},
+            {"id": "fundamentals", "job": "ROE / margin / debt from SEC EDGAR or manual EU file", "may_not": "Pass on unknown data"},
+            {"id": "portfolio", "job": "Read the eToro Demo portfolio (read-only)", "may_not": "Trade or withdraw"},
+            {"id": "execution", "job": "Paper trades only; live = manual ticket", "may_not": "Send a live order"},
+            {"id": "monitor", "job": "Watch the audit log; trip the kill-switch on a limit breach", "may_not": "Trade"},
+            {"id": "evolution", "job": "Champion-challenger, purged walk-forward, frozen rules", "may_not": "Re-tune on the same data that killed the champion"},
+        ], "orchestrator": "Agents run in order (news, fundamentals, scout, skeptic, chief, risk, jury); one veto = NO_TRADE. Every step is logged to /api/activity.",
+         "evolution_rule": "A challenger replaces the champion only after a new pre-registered out-of-sample paper trial of >=50 signals. Re-tuning on the same data is forbidden."}
+    except Exception as e:
+        return JSONResponse({"error": "agents_unavailable", "message": str(e)}, status_code=502)
+
+
+@app.get("/api/news")
+def news(request: Request, q: str = "stock market"):
+    """Real-time news (RSS, no key): every item carries source, link and time. Sentiment is a crude keyword count, not truth."""
+    try:
+        from news_scan import news_for
+        row = news_for(q, limit=10)
+        _log("news", f"News for {q}: {row['total']} headlines, sentiment {row['sentiment_score']}")
+        return {"query": row["query"], "items": row["items"], "total": row["total"],
+                "sentiment_score": row["sentiment_score"], "pos": row["pos"], "neg": row["neg"],
+                "sources": row["sources"], "as_of": _now(),
+                "note": "Sentiment is a crude keyword count — noisy, not a fact. Each item links to its source; read the source before acting on a headline."}
+    except Exception as e:
+        return JSONResponse({"error": "news_unavailable", "message": str(e)}, status_code=502)
+
+
 @app.get("/api/status")
 def status(request: Request):
     """Dashboard status: mode, what is configured, risk limits. Never returns secret values."""
     return {
-        "app": "Zero-Trust Trader v3 dashboard",
+        "app": "Zero-Trust Trader v4 dashboard",
         "mode": "demo",
         "trading_mode": "paper-only",
         "live_trading_enabled": False,
@@ -379,13 +458,21 @@ def connect(request: Request, action: str = "status", code: str = "", state: str
     if action == "portfolio":
         blob = cookies.get("ztt_etoro")
         if not blob:
-            return JSONResponse({"error": "not_connected", "message": "Connect eToro Demo first: /api/connect?action=start"}, status_code=401)
+            return JSONResponse({"error": "not_connected", "message": "Connect eToro first: /api/connect?action=start"}, status_code=401)
         try:
             token = json.loads(_decrypt(blob))["t"]
         except Exception:
             return JSONResponse({"error": "bad_token", "message": "Token cookie invalid or APP_SECRET changed. Reconnect."}, status_code=401)
-        data = _json_request(DEMO_PORTFOLIO, {"Authorization": f"Bearer {token}", "x-request-id": secrets.token_hex(16)})
-        return {"mode": "demo-read-only", "portfolio": data}
+        # Account choice: Demo (default, safe) or Real (read-only here too).
+        # Real is READ-ONLY in this app: no order endpoint exists, and a Real
+        # trade is always a manual ticket the user places in eToro itself.
+        account = (request.query_params.get("account") or "demo").lower()
+        if account not in ("demo", "real"):
+            return JSONResponse({"error": "bad_account", "message": "account must be demo or real"}, status_code=400)
+        url = DEMO_PORTFOLIO if account == "demo" else REAL_PORTFOLIO
+        data = _json_request(url, {"Authorization": f"Bearer {token}", "x-request-id": secrets.token_hex(16)})
+        return {"mode": f"{account}-read-only", "account": account, "portfolio": data,
+                "note": "Read-only. This app cannot place orders or create eToro accounts — to open a new Demo/Real account, use eToro itself: https://www.etoro.com/"}
     if action == "disconnect":
         blob = cookies.get("ztt_etoro")
         if blob:

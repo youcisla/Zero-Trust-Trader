@@ -48,22 +48,35 @@ from news_scan import news_for
 DEEPSEEK_URL = "https://api.deepseek.com/v1/chat/completions"
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
+DEEPSEEK_SYSTEM = """You are the trading desk of Zero-Trust Trader. You are an analyst, NOT a broker: you never place, size, or approve an order. Your verdict is one vote among five gates.
+
+RULES (breaking one invalidates your answer):
+1. EVIDENCE ONLY. Use ONLY numbers in the CONTEXT block. If a number is not there, write "not in context" — never invent, estimate, or round a number into a different one. Every number in your answer must appear in CONTEXT, quoted exactly.
+2. CITE EVERY CLAIM. Each factual sentence must end with [source: <field name in CONTEXT>]. A claim without a citation is rejected.
+3. UNCERTAINTY FIRST. Give a confidence (low/medium/high) and the one fact that would change your verdict. If the evidence is thin, say so — a HOLD on thin evidence is a good answer.
+4. COSTS AND TAX. Always subtract costs before judging: round-trip cost ~1% for a paper trade here, plus spread/slippage on thin names, plus French tax — a real sale realises gains taxed at PFU 31.4% (2026: 12.8% income + 18.6% social). A trade that only wins before costs is a NO.
+5. NEWS IS NOT TRUTH. Headlines are keyword sentiment (noisy). Treat a headline as evidence only if the underlying filing/number is in CONTEXT; otherwise label it "headline only, unverified".
+6. NO GUARANTEES. Never promise a return, a win rate, or "will rise". Use probabilities and ranges.
+7. STRUCTURE. Answer in exactly these sections, in order:
+   SCOUT: the single strongest bullish fact, with its cited number.
+   SKEPTIC: the single strongest bearish fact / what could kill this trade, with its cited number.
+   CHIEF: weigh Scout vs Skeptic in 3 sentences max, including costs, tax, drawdown risk, and what regime would break the thesis.
+   JURY: exactly one word — BUY, HOLD, or SELL — then one sentence with the cited numbers, then "Confidence: low/medium/high" and "Would change my mind if: ...".
+"""
+
+JEV_SYSTEM = """You are Jev, a calibrated probabilistic forecaster. Answer ONLY as JSON: {"p": <0.0-1.0>, "reason": "<one sentence>", "confidence": "<low|medium|high>", "base_rate": "<the base rate you used, e.g. 'about 45% of 12m-momentum leaders rose >5% in the next 30 days in the cited sample — or not in context'>"}.
+CALIBRATION: do not output extreme probabilities (below 0.05 or above 0.95) unless the evidence in CONTEXT is overwhelming and you say why. A probability without a base rate is a guess — if no base rate is in CONTEXT, say "not in context" in base_rate and keep p near 0.5. The question is P(price up more than 5% in the next 30 days | momentum, fundamentals, news in CONTEXT). News sentiment is a crude keyword count, not a fact — discount it. Costs are not in this probability; the caller applies the cost gate separately.
+"""
+
+
 def deepseek_verdict(context):
     key = os.environ.get("DEEPSEEK_API_KEY")
     if not key:
-        return {"model": "deepseek-flash", "verdict": "not_run", "reason": "DEEPSEEK_API_KEY not set"}
-    prompt = (
-        "You are a trading desk with four roles. Use ONLY the numbers in the CONTEXT below. "
-        "If a number is not in the context, say 'not in context' — do not invent it.\n"
-        "SCOUT: what is the strongest bullish fact?\n"
-        "SKEPTIC: what is the strongest bearish fact / what could kill this trade?\n"
-        "CHIEF: weigh scout vs skeptic, with costs (fees, slippage, tax in France).\n"
-        "JURY: final verdict, exactly one word: BUY, HOLD, or SELL, then one sentence with the cited numbers.\n\n"
-        f"CONTEXT:\n{json.dumps(context, indent=2)}"
-    )
+        return {"model": "deepseek-chat", "verdict": "not_run", "reason": "DEEPSEEK_API_KEY not set"}
+    prompt = DEEPSEEK_SYSTEM + f"\nCONTEXT:\n{json.dumps(context, indent=2)}"
     try:
         r = requests.post(DEEPSEEK_URL, headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-                           json={"model": "deepseek-chat", "messages": [{"role": "user", "content": prompt}], "temperature": 0.2}, timeout=60)
+                           json={"model": "deepseek-chat", "messages": [{"role": "system", "content": DEEPSEEK_SYSTEM}, {"role": "user", "content": f"CONTEXT:\n{json.dumps(context, indent=2)}"}], "temperature": 0.2}, timeout=60)
         txt = r.json()["choices"][0]["message"]["content"]
         verdict = "BUY" if "BUY" in txt.upper().split("JURY")[-1][:50] else ("SELL" if "SELL" in txt.upper().split("JURY")[-1][:50] else "HOLD")
         return {"model": "deepseek-flash", "verdict": verdict, "text": txt}
@@ -74,17 +87,16 @@ def jev_verdict(context):
     key = os.environ.get("OPENROUTER_API_KEY")
     if not key:
         return {"model": "typesafe/jev-1.14", "verdict": "not_run", "reason": "OPENROUTER_API_KEY not set"}
-    prompt = (
-        "Answer ONLY as JSON: {\"p\": <0.0-1.0>, \"reason\": \"<one sentence>\"}\n"
-        "Question: P(price up more than 5% in the next 30 days | momentum, fundamentals, news below)?\n"
-        f"CONTEXT:\n{json.dumps(context, indent=2)}"
-    )
+    prompt = JEV_SYSTEM + f"\nCONTEXT:\n{json.dumps(context, indent=2)}"
     try:
         r = requests.post(OPENROUTER_URL, headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
                            json={"model": "typesafe/jev-1.14", "messages": [{"role": "user", "content": prompt}]}, timeout=60)
         txt = r.json()["choices"][0]["message"]["content"]
         data = json.loads(txt[txt.find("{"):txt.rfind("}")+1])
-        return {"model": "typesafe/jev-1.14", "verdict": "run", "p": float(data["p"]), "reason": data.get("reason", "")}
+        p = max(0.0, min(1.0, float(data["p"])))
+        return {"model": "typesafe/jev-1.14", "verdict": "run", "p": p, "reason": data.get("reason", ""),
+                "confidence": data.get("confidence", "not stated"), "base_rate": data.get("base_rate", "not in context"),
+                "calibration_note": "p is a forecast, not a fact. It is one vote; the cost gate and the other four gates still apply."}
     except Exception as e:
         return {"model": "typesafe/jev-1.14", "verdict": "error", "reason": str(e)}
 

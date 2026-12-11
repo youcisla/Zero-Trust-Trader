@@ -1,4 +1,23 @@
-# Zero-Trust Trader v3 — Dashboard
+# Zero-Trust Trader v4 — Dashboard
+
+## What is new in v4
+
+- **Strategy library** (`bot/strategies.py`, `GET /api/strategies`, `POST /api/strategy`): 9 strategies, each scored 0–100 on 12 dimensions (evidence, sample size, costs, drawdown, win rate, Sharpe/DSR, PBO, data quality, liquidity, crowding, regime dependence, live/paper evidence). Default = highest-ranked (200-day trend filter, 66.7/100). The user chooses in the dashboard and sees the full breakdown. Past scores are not a promise of future profit. See `docs/strategies.md`.
+- **Upgraded AI prompts** (`bot/ai_decision.py`, `docs/prompts.md`): DeepSeek system prompt with citation guard, uncertainty, costs + French tax, news-is-not-truth; Jev with calibration + base rate. Both fail closed.
+- **Real-time news** (`GET /api/news?q=...`): Google News RSS + Yahoo Finance RSS, every item with source, link, and published time. Sentiment is a crude keyword count, labelled as such.
+- **Agent-per-action architecture** (`bot/agents.py`, `GET /api/agents`, `docs/architecture.md`): scout, skeptic, chief, jury, risk (veto), news, fundamentals, portfolio, execution (paper only), monitor, evolution (champion-challenger, frozen rules). One veto = NO_TRADE.
+- **Logo + metadata:** inline SVG logo (rising line inside a rounded tile, "ZTT"), SVG data-URI favicon, full meta tags (title, description, canonical, Open Graph, Twitter card, theme-color). No `og:image` yet — the 1200×630 preview image does not exist, and a 404 image is worse than none.
+- **eToro account choice:** after connecting, choose Demo (default) or Real (read-only here too), with a plain-language Real warning. The app cannot create eToro accounts — it links to eToro for that. Real trades stay manual tickets only.
+- **Docs:** `docs/research.md`, `docs/strategies.md`, `docs/prompts.md`, `docs/architecture.md`, `docs/dos-and-donts.md`, and a rewritten professional README.
+- **Repo setup for agents:** `CLAUDE.md`, `.claude/commands/`, `.claude/agents/`, `.github/workflows/` — see `docs/research.md` (Claude Code docs, checked 2026-12-11).
+
+## The four questions, answered honestly (v4)
+
+1. **Top professional, unasked:** pre-register every rule, purged CV / DSR / PBO, independent adjudicator, kill criteria in advance — plus, for a multi-user app: least-privilege scopes, separate Demo/Real, audit log, and a suitability warning for non-technical users.
+2. **Rawest material:** own broker fills, tick/order-book (LOBSTER, Databento, Dukascopy), audited SEC EDGAR filings — not digested headlines or an LLM summary.
+3. **Methods/tools:** see `docs/strategies.md` and `docs/research.md` — momentum, quality, trend, factor blend, purged CV, triple-barrier, DSR/PBO, cost gate, half-Kelly; FastAPI/Vercel, Yahoo, EDGAR, Google News RSS, DeepSeek, Jev; Tailwind v4 + shadcn-style tokens; GitHub Actions; Claude Code (`CLAUDE.md`, `.claude/`).
+4. **What shows it is right (other than us):** a pre-registered out-of-sample paper record of ≥50 signals under frozen rules, then a tiny live audit with strict caps — judged by the ledger, not by a story. The activity log + paper ledger are that evidence.
+
 
 A full dashboard for a non-technical person. One FastAPI app (`main.py`),
 no new build step, no framework migration — it deploys on the existing
