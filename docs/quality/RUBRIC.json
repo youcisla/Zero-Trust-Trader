@@ -1,0 +1,129 @@
+{
+  "version": "1.0.0",
+  "updated": "2026-12-10",
+  "method": "Per-criterion weights sum to 100 within each domain. Score = weighted PASS(1.0)/PARTIAL(0.5)/FAIL(0)/UNVERIFIED(0)/BLOCKED(0); NA excluded. Domains with zero seeded criteria report UNVERIFIED and are excluded from the aggregate until seeded. Binary safety gates: every criticality=safety criterion must be PASS or the overall verdict is BLOCKED(safety). Separate baselines: research (excludes target_only criteria) and target platform (excludes research_only criteria).",
+  "scoring_command": "python tools/quality_score.py docs/quality/RUBRIC.json",
+  "evidence_states": ["PASS", "FAIL", "PARTIAL", "UNVERIFIED", "BLOCKED", "NA"],
+  "rule": "Weights are frozen at version time; changing a weight requires a version bump and an ADR note. No criterion may be marked PASS without an evidence artifact or path-cited source reference.",
+  "domains": [
+    {
+      "id": "risk-management",
+      "required": true,
+      "criteria": [
+        {"id": "SG-01", "requirement": "Kill switch stops every unit of work, fail-closed (marker file or env, exit 78)", "weight": 15, "criticality": "safety", "status": "PASS", "evidence": "kill_switch.py:21-33; run_funnel.py:374; tests kill-switch suite green 2026-12-09 (1901/1901)"},
+        {"id": "SG-02", "requirement": "Daily loss and frequency caps enforced before any scan/trade", "weight": 15, "criticality": "safety", "status": "PASS", "evidence": "run_funnel.py:144-189; test output 'REFUSED: daily loss cap -3.00R'"},
+        {"id": "SG-03", "requirement": "Demo-only preflight fail-closed: server name, trade_mode, login pin (unset pin refuses)", "weight": 15, "criticality": "safety", "status": "PASS", "evidence": "run_funnel.py:113-130; demo_pilot.py:663-673; test output 'Pepperstone-Live is not a DEMO server - refusing'"},
+        {"id": "SG-04", "requirement": "Consent gate: approval-gated bridge calls are never auto-confirmed", "weight": 15, "criticality": "safety", "status": "PASS", "evidence": "demo_pilot.py:739,794,875-879; policy_check.py:35-47"},
+        {"id": "SG-05", "requirement": "Supervisor is protective-direction-only; --apply requires ZTT_ALLOW_APPLY in shell", "weight": 15, "criticality": "safety", "status": "PASS", "evidence": "position_manager.py:59-68,71-120 (close/SLTP calls verified 2026-12-10)"},
+        {"id": "SG-06", "requirement": "Account-level risk budget is ENFORCED at the execution boundary immediately before authorized orders (not merely calculated)", "weight": 25, "criticality": "safety", "status": "UNVERIFIED", "evidence": "risk_budget.py computes+refuses unknown (tests green); integration point into demo_pilot order path not yet verified by a dedicated test"}
+      ]
+    },
+    {
+      "id": "execution",
+      "required": true,
+      "criteria": [
+        {"id": "EX-01", "requirement": "Entry-order paths exist only in authorized modes (demo via consent-gated bridge; one-shot human-run script)", "weight": 40, "criticality": "safety", "status": "PASS", "evidence": "grep 2026-12-10: demo_pilot.py:862, place_and_close.py:170 (bridge); position_manager direct mt5.order_send = close+SLTP only (protective); ACCOUNT_CONTRACT.md:23"},
+        {"id": "EX-02", "requirement": "Idempotency/no duplicate orders on retry; ambiguous outcomes not blindly resubmitted", "weight": 30, "criticality": "safety", "status": "PARTIAL", "evidence": "bridge consent store in-memory per connection (demo_pilot.py:108-114); duplicate-order race tests not found in-tree"},
+        {"id": "EX-03", "requirement": "Bridge conformance suite (token replay/expiry, caps, allowlist, live refusal, audit-write failure)", "weight": 30, "criticality": "core", "status": "UNVERIFIED", "evidence": "N9 residue; bridge source outside tree; policy_check replays requires_approval only"}
+      ]
+    },
+    {
+      "id": "demo-autonomy",
+      "required": false,
+      "criteria": [
+        {"id": "DA-01", "requirement": "Six operating modes defined with authority boundaries (ADR 0004)", "weight": 30, "criticality": "core", "target_only": true, "status": "PASS", "evidence": "docs/adr/0004-operating-modes.md (2026-12-10)"},
+        {"id": "DA-02", "requirement": "Digital-twin simulation mode implements the full lifecycle with the same risk/strategy contracts as runtime", "weight": 40, "criticality": "core", "target_only": true, "status": "UNVERIFIED", "evidence": "planned epic; nothing implements mode 4 yet"},
+        {"id": "DA-03", "requirement": "Unattended demo autonomy disabled until explicit owner contract; zero-trades a valid outcome", "weight": 30, "criticality": "safety", "target_only": true, "status": "PASS", "evidence": "no scheduler entry for demo_pilot (start_supervisor.bat forbids; NR4 will confirm); ACCOUNT_CONTRACT.md"}
+      ]
+    },
+    {
+      "id": "cybersecurity",
+      "required": true,
+      "criteria": [
+        {"id": "SE-01", "requirement": "No secrets in tracked files; secret guard in CI", "weight": 20, "criticality": "safety", "status": "PASS", "evidence": "tools/check_public.py in CI; .mcp.json untracked+ignored, no git history (verified 2026-12-10)"},
+        {"id": "SE-02", "requirement": "No plaintext shared credentials on disk; scoped, injectable auth", "weight": 20, "criticality": "safety", "status": "FAIL", "evidence": "NR1: .mcp.json static Bearer token shared by both local MCP servers (values withheld); rotation requires owner action on the local servers"},
+        {"id": "SE-03", "requirement": "Dashboard write endpoint guarded (per-process token, constant-time compare, Sec-Fetch-Site, Host/Origin policy)", "weight": 20, "criticality": "core", "status": "PASS", "evidence": "main.rs:76-119, 891-910"},
+        {"id": "SE-04", "requirement": "Security-random token generation where unpredictability matters", "weight": 15, "criticality": "core", "status": "FAIL", "evidence": "NR2: scan token from RandomState (SipHash), main.rs:82-90; fix planned via getrandom"},
+        {"id": "SE-05", "requirement": "SAST/secret scanning/deps audit in CI", "weight": 15, "criticality": "core", "status": "PARTIAL", "evidence": "pip-audit + cargo-audit present; gitleaks/semgrep/codeql/ZAP absent (N9 residue)"},
+        {"id": "SE-06", "requirement": "Threat model current (includes two-channel execution fact)", "weight": 10, "criticality": "core", "status": "PARTIAL", "evidence": "SECURITY.md exists; two-channel fact recorded in ADR 0004, not yet folded into SECURITY.md"}
+      ]
+    },
+    {
+      "id": "news-intelligence",
+      "required": true,
+      "criteria": [
+        {"id": "NW-01", "requirement": "News-edge statistics disciplined (permutation null, bootstrap CI, Bonferroni comparison, signed trial ledger)", "weight": 35, "criticality": "core", "status": "PASS", "evidence": "news_edge.py:1-26,55-81; tests test_news_edge green"},
+        {"id": "NW-02", "requirement": "Verdict vocabulary prevents auto-trading on news; never a gate input", "weight": 25, "criticality": "safety", "status": "PASS", "evidence": "news_edge.py:1-26 ('no evidence'/'candidate for a prospective test')"},
+        {"id": "NW-03", "requirement": "Source credibility classification, dedup, novelty, contradiction detection", "weight": 25, "criticality": "core", "status": "UNVERIFIED", "evidence": "not implemented; two fixed RSS feeds in desk.toml"},
+        {"id": "NW-04", "requirement": "Prompt-injection resistance for ingested content", "weight": 15, "criticality": "safety", "status": "UNVERIFIED", "evidence": "stdlib XML parse only; no adversarial tests"}
+      ]
+    },
+    {
+      "id": "agent-evaluation",
+      "required": true,
+      "criteria": [
+        {"id": "AE-01", "requirement": "Numeric-grounding guard: agents cannot introduce numbers absent from handed artifacts", "weight": 30, "criticality": "core", "status": "PASS", "evidence": "desk.py:349-404,466; test_desk_citations green"},
+        {"id": "AE-02", "requirement": "Confidence calibration measured (Brier/reliability) on logged decisions", "weight": 25, "criticality": "core", "status": "UNVERIFIED", "evidence": "JEV probabilities logged; no calibration computation exists"},
+        {"id": "AE-03", "requirement": "Structured, schema-validated financial claims (units, timestamps, provenance) beyond rendered-text matching", "weight": 25, "criticality": "core", "status": "FAIL", "evidence": "NR6: guard is render-based; word-form numbers/unicode evasion untested"},
+        {"id": "AE-04", "requirement": "Provider failure degrades honestly (no fabricated analysis; absence not health)", "weight": 20, "criticality": "safety", "status": "PARTIAL", "evidence": "desk states no-key/rejected/error/partial tested; circuit breaker/fallback absent"}
+      ]
+    },
+    {
+      "id": "continuous-learning",
+      "required": true,
+      "criteria": [
+        {"id": "CL-01", "requirement": "Promotion through protected walk-forward with pre-registered criteria", "weight": 30, "criticality": "core", "status": "PARTIAL", "evidence": "selfimprove.py purged walk-forward, MIN_TRADES=30, green-day guard — but evaluator is injected, no wired real evaluator (verified 2026-12-10)"},
+        {"id": "CL-02", "requirement": "Daily intelligence cycle executes durably and observably (not merely documented)", "weight": 30, "criticality": "core", "status": "UNVERIFIED", "evidence": "digest cmd exists (status.py->claude -p read-only); full cycle (data quality, drift, hypotheses, report) not implemented"},
+        {"id": "CL-03", "requirement": "Post-trade analysis: MFE/MAE, attribution, counterfactuals clearly labelled", "weight": 20, "criticality": "core", "status": "UNVERIFIED", "evidence": "forward settle records outcomes; attribution/MFE/MAE not computed"},
+        {"id": "CL-04", "requirement": "Learning cannot increase risk, weaken gates, or self-authorize", "weight": 20, "criticality": "safety", "status": "PASS", "evidence": "selfimprove promotion writes proposals only; gates frozen; ADR 0004 rule 3"}
+      ]
+    },
+    {
+      "id": "quant-methodology",
+      "required": true,
+      "criteria": [
+        {"id": "QM-01", "requirement": "Seed immutability: content-derived seed bound to experiment identity (ADR 0001 complete)", "weight": 30, "criticality": "core", "status": "PARTIAL", "evidence": "step-1 closed (choices=[19], tier3_deep.py:162-166); step-2 content-derived seed OPEN (T1.6)"},
+        {"id": "QM-02", "requirement": "Trials accounting: merge-max identity, chain-signed, anchor verified; no retrospective reduction", "weight": 30, "criticality": "core", "status": "PASS", "evidence": "trials_total.py:47-116; authoritative count 257,810 (chain ok, 1,076 rows, verified 2026-12-10)"},
+        {"id": "QM-03", "requirement": "Research hypotheses counted incl. news/selfimprove cells against the same bar", "weight": 20, "criticality": "core", "status": "PASS", "evidence": "research ledger (research=4, promoted=0); news_edge trials to news_edge_trials.jsonl vs Bonferroni bar"},
+        {"id": "QM-04", "requirement": "Information-gain per experiment measured (new hypothesis vs economically equivalent variation)", "weight": 20, "criticality": "core", "status": "UNVERIFIED", "evidence": "not implemented; session matrix families fixed (donchian/rsi/bollinger)"}
+      ]
+    },
+    {
+      "id": "testing",
+      "required": true,
+      "criteria": [
+        {"id": "TS-01", "requirement": "Canonical suites green locally and in CI with floors", "weight": 30, "criticality": "core", "status": "PASS", "evidence": "1901/1901 py (33s), 45/45 node, 71 rust; floors 89%+/per-module"},
+        {"id": "TS-02", "requirement": "Mutation testing on high-risk paths (money, gates, verdicts)", "weight": 25, "criticality": "core", "status": "UNVERIFIED", "evidence": "not present (N7 residue)"},
+        {"id": "TS-03", "requirement": "Deliberately introduced defects are detected (differential/mutation evidence)", "weight": 25, "criticality": "core", "status": "UNVERIFIED", "evidence": "clean-room replayers exist as tools; differential CI suite not wired (N5/2.6)"},
+        {"id": "TS-04", "requirement": "Browser verification harness preserved durably in-repo (not session temp)", "weight": 20, "criticality": "core", "status": "IN_PROGRESS", "evidence": "ztt_audit2.py/ztt_contrast.py being committed under dashboard/tests/browser (this sprint)"}
+      ]
+    },
+    {
+      "id": "automation-windows-ops",
+      "required": true,
+      "criteria": [
+        {"id": "AW-01", "requirement": "Scheduler ground truth verified against deployment (task names, triggers, history)", "weight": 40, "criticality": "core", "status": "UNVERIFIED", "evidence": "NR4: needs read-only Get-ScheduledTask on owner host; status.py queries 2 of 5+ tasks"},
+        {"id": "AW-02", "requirement": "Duplicate-execution prevention across all entry points", "weight": 30, "criticality": "core", "status": "PASS", "evidence": "process_lock.py + funnel/signals/research locks + dashboard CAS (inventory §5,§10)"},
+        {"id": "AW-03", "requirement": "Independent monitoring can detect failure of the monitored host", "weight": 30, "criticality": "core", "status": "PARTIAL", "evidence": "deadman.py external-failure-domain checks exist; external alerting/pager absent (N11)"}
+      ]
+    },
+    {
+      "id": "frontend-product",
+      "required": true,
+      "criteria": [
+        {"id": "FP-01", "requirement": "All routes render clean at 7 widths; no overflow/console errors (reproducible harness)", "weight": 25, "criticality": "core", "status": "PASS", "evidence": "56/56 audit runs clean; harness being preserved in dashboard/tests/browser"},
+        {"id": "FP-02", "requirement": "WCAG 2.2 AA: contrast both themes, keyboard, dialogs, targets", "weight": 25, "criticality": "core", "status": "PASS", "evidence": "docs/UI_VALIDATION_REPORT.md; screen-reader manual pass still unverified"},
+        {"id": "FP-03", "requirement": "Desk CLS <= 0.1", "weight": 15, "criticality": "quality", "status": "UNVERIFIED", "evidence": "0.441 measured 2026-12-09; re-measurement on current build this sprint"},
+        {"id": "FP-04", "requirement": "Product depth: information architecture answers owner questions (decisions, why, exposure, next) beyond monitoring console", "weight": 35, "criticality": "core", "status": "PARTIAL", "evidence": "E9 reopened by V2: IA/narrative criteria were never in the rubric; design pass planned"}
+      ]
+    },
+    {
+      "id": "architecture",
+      "required": true,
+      "criteria": [
+        {"id": "AR-01", "requirement": "Operating-mode authority separation documented and enforced by entry points", "weight": 50, "criticality": "core", "status": "PASS", "evidence": "ADR 0004; per-entry-point mode property"},
+        {"id": "AR-02", "requirement": "Architecture diagrams reflect actual components and trust boundaries", "weight": 50, "criticality": "core", "status": "PARTIAL", "evidence": "archify artifact exists; two-channel execution fact + bridge boundary not yet in a diagram"}
+      ]
+    }
+  ]
+}

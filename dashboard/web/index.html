@@ -461,6 +461,7 @@ html{scroll-padding-top:64px}
     background:linear-gradient(180deg,var(--surface2),var(--surface));
     transition:border-color .2s,opacity .2s}
   .dnode:hover{border-color:var(--dim)}
+  .dnode.absent{opacity:.62}
   .dnode[data-status="ok"]{border-color:var(--neon-line)}
   .dnode[data-status="ok"] .st-dot{background:var(--neon)}
   .dnode[data-status="rejected"],.dnode[data-status="error"]{border-color:var(--red-line)}
@@ -1148,33 +1149,37 @@ function deskGraph(notes) {
   const roles = n.roles || {};
   const meta = n.role_metadata || {};
   const nodes = [];
+  // The mesh is the fixed five-role topology: an absent role renders as an
+  // absent node rather than disappearing. A mesh that grows role-by-role as
+  // fields populate shifted the whole page on every snapshot (CLS 0.45).
   ["scout", "skeptic", "chief", "jury"].forEach((key, i) => {
-    const role = roles[key];
-    if (!role) return;
+    const role = roles[key] || null;
     const m = meta[key] || {};
     const u = m.usage || null;
     nodes.push({
       id: key, label: key, provider: "deepseek", kind: "chain", col: i,
       model: m.model || null,
-      status: role.status || null,
-      headline: deskSay(key, role),
+      status: role ? (role.status || null) : null,
+      headline: role ? deskSay(key, role) : null,
       tokens: u ? {in: u.prompt_tokens == null ? null : u.prompt_tokens,
                    out: u.completion_tokens == null ? null : u.completion_tokens} : null,
-      verdict: role.verdict || null,
-      items: Array.isArray(role.items) ? role.items.length : null,
+      verdict: role ? (role.verdict || null) : null,
+      items: role && Array.isArray(role.items) ? role.items.length : null,
+      absent: !role,
     });
   });
-  if (n.jev) {
-    nodes.push({
-      id: "jev", label: "jev", provider: "jev", kind: "model", col: 3,
-      model: n.jev.model || null,
-      status: n.jev.status || null,
-      headline: deskSay("jev", n.jev),
-      tokens: null, verdict: null, items: null,
-    });
-  }
+  nodes.push({
+    id: "jev", label: "jev", provider: "jev", kind: "model", col: 3,
+    model: n.jev ? (n.jev.model || null) : null,
+    status: n.jev ? (n.jev.status || null) : null,
+    headline: n.jev ? deskSay("jev", n.jev) : null,
+    tokens: null, verdict: null, items: null,
+    absent: !n.jev,
+  });
+  const byId = (id) => nodes.find((x) => x.id === id) || null;
+  // An edge claims a conversation happened: it never touches an absent role.
   const edges = [["scout", "skeptic"], ["skeptic", "chief"], ["chief", "jury"], ["jury", "jev"]]
-    .filter(([a, b]) => nodes.some((x) => x.id === a) && nodes.some((x) => x.id === b));
+    .filter(([a, b]) => { const na = byId(a), nb = byId(b); return na && nb && !na.absent && !nb.absent; });
   return {nodes: nodes, edges: edges};
 }
 
@@ -2088,7 +2093,7 @@ function DeskPage({d, data, up}) {
     // JEV sits beside the jury, not on a row of its own below.
     const idx = graph.nodes.findIndex((x) => x.id === n.id);
     return html`<div key=${n.id} role="button" tabIndex="0"
-        className=${"dnode" + (idx > 0 ? " wire" : "")}
+        className=${"dnode" + (idx > 0 ? " wire" : "") + (n.absent ? " absent" : "")}
         data-status=${deskTone(n.status)}
         onClick=${() => open(n.id)}
         onKeyDown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(n.id); } }}
@@ -2107,7 +2112,7 @@ function DeskPage({d, data, up}) {
   const observatory = html`<div>
     <div className="stage-top"><span className="zone-label">Agent mesh</span>
       <span className="l-faint" style=${{marginLeft: "auto", fontSize: "var(--t0)"}}>
-        ${graph.nodes.length + " agents · " + cards.length + " providers · click a node to inspect"}</span></div>
+        ${graph.nodes.filter((x) => !x.absent).length + " of " + graph.nodes.length + " roles present · " + cards.length + " providers · click a node to inspect"}</span></div>
     ${graph.nodes.length ? html`<div className="obs-grid">${graph.nodes.map(nodeCard)}</div>`
       : html`<div className="center-state"><h3>No agents in the mesh</h3>
           <p>Nothing is running right now. Run the desk and the graph fills; the panel stays empty until then.</p></div>`}

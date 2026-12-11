@@ -11,6 +11,9 @@ axum = { version = "0.8", features = ["ws"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "sync", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# NR2: the scan token must come from the OS CSPRNG, not a keyed hash never
+# designed as a random generator. 0.3 is already in Cargo.lock transitively.
+getrandom = "0.3"
 
 [dev-dependencies]
 # test-util is only for `#[tokio::test(start_paused = true)]`: the watch loop is

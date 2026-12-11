@@ -79,14 +79,15 @@ struct AppState {
     scan_token: String,
 }
 
-/// Unguessable within this process's lifetime: RandomState is seeded from the
-/// OS, so the value is not derivable from the port, pid or start time alone.
+/// 256 bits from the OS CSPRNG (NR2): a CSRF token's unguessability must not
+/// rest on a keyed hash that was never designed as a random generator. The
+/// previous token was one 64-bit SipHash digest over the pid. A failed OS
+/// entropy read refuses to start: fail closed beats serving a guessable token.
 fn new_scan_token() -> String {
-    use std::collections::hash_map::RandomState;
-    use std::hash::{BuildHasher, Hasher};
-    let mut h = RandomState::new().build_hasher();
-    h.write_u64(u64::from(std::process::id()));
-    format!("{:016x}", h.finish())
+    let mut buf = [0u8; 32];
+    getrandom::fill(&mut buf)
+        .expect("OS CSPRNG unavailable; refusing to start with a guessable scan token");
+    buf.iter().map(|b| format!("{:02x}", b)).collect()
 }
 
 /// The one write requires both a token a cross-origin page cannot read and a

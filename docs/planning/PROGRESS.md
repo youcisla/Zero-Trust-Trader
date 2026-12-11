@@ -1,6 +1,6 @@
 # Progress ledger
 
-Companion to `MASTER_PLAN.md`. Newest entries last. The live agent to-do state also
+Companion to `MASTER_PLAN.md`. Newest entries first. The live agent to-do state also
 mirrors this file (claude-mem work state list `ztt-ui-transformation` → superseded by
 `ztt-institutional-transformation`).
 
@@ -11,6 +11,52 @@ before it is considered done: `docs/planning/PROGRESS.md` after each work packag
 `docs/planning/MASTER_PLAN.md` when scope/status shifts; findings and evidence in
 `docs/audit/`; research decisions in `docs/research/`. A work package without its
 documentation update is incomplete.
+
+## 2026-12-10 (later) — V2 adversarial re-audit: challenge pass + first fixes
+
+**Independent challenge of prior claims (all re-verified in source, corrections
+recorded in `docs/audit/FINDINGS_REGISTER.md`):**
+
+- Entry-order paths exist in-repo for demo-gated modes (bridge `place_order` at
+  demo_pilot.py:862, place_and_close.py:170); the supervisor's direct
+  `mt5.order_send` calls are close-only + stop-modify. **Two execution channels**
+  now explicit (ADR 0004).
+- Authoritative trials: **257,810** (chain ok, 1,076 signed rows; legacy 2,205;
+  research 4, promoted 0) — the archived ~254,585 figure is stale.
+- `selfimprove.py` confirmed evaluator-injected only — no wired real evaluator.
+- v0.1 scores challenged: criterion-level rubric (`docs/quality/RUBRIC.json` +
+  `tools/quality_score.py`) yields **research 54.5 / target 55.0** over seeded
+  domains, lowest testing 30.0 — v0.1's 81.2 was generous; the rubric is now the
+  official measure. **Safety gate BLOCKED** on SG-06, EX-02, SE-02, NW-04, AE-04.
+
+**Implemented this pass (runtime changes, verified):**
+
+- **NR2 closed:** scan token = 256-bit OS CSPRNG (`getrandom::fill`); fail-to-start
+  on entropy failure; constant-time compare unchanged. cargo test **90/90**.
+- **Desk CLS 0.4522 → 0.0652:** `deskGraph` now renders the fixed five-role mesh
+  (absence as a visibly-absent node; edges never touch absent roles — no invented
+  facts). Regression tests updated to the new contract (45/45). Full viewport audit
+  re-run via the durable harness: **56/56 clean, 0 horiz/0 console/0 pageerr**.
+- **Browser harness preserved in-repo:** `dashboard/tests/browser/`
+  (audit_viewports.py, contrast_probe.py, README with evidence convention).
+- **ADR 0004** — six operating modes with authority boundaries; real-money autonomy
+  prohibited; mode-5 unattended activation owner-gated.
+- **NR1 investigated:** `.mcp.json` untracked, gitignored, no git history (never
+  committed); scope = local-disk plaintext, shared by both local MCP servers;
+  rotation steps documented for the owner; values never printed.
+- New observation **NR7** (P3): suite-vs-live-dashboard race suspected in one
+  combined run; isolated reruns 1,901/1,901 OK twice.
+
+**Verification commands:** `python tools/run_tests.py --annotate` (1,901 OK) ·
+`node --test dashboard/tests/ui.test.cjs` (45/45) · `cargo test --locked` (90/90) ·
+`python tools/quality_score.py docs/quality/RUBRIC.json` ·
+`python dashboard/tests/browser/audit_viewports.py http://127.0.0.1:8793`.
+
+**Next (sprint 2, ordered by the rubric's BLOCKED safety items):** SG-06 risk-budget
+enforcement at the order boundary (wire `risk_budget.check` into the demo order path
+with a test) · EX-02 duplicate-order race tests · NW-04 news injection-resistance
+tests · AE-04 provider-failure degradation contract · SE-02 owner rotation · TS-02/03
+mutation + differential evidence.
 
 ## 2026-12-10 — inventory landed, register built, scorecard re-scored
 

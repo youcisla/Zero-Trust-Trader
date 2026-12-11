@@ -403,7 +403,7 @@ const NOTES = {
   },
 };
 
-test('the graph carries the five agents the notes carry, and only those', () => {
+test('the mesh is the fixed five-role topology; absent roles render absent, never invented', () => {
   const g = h.deskGraph(NOTES);
   assert.deepEqual(Array.from(g.nodes, (n) => n.id), ['scout', 'skeptic', 'chief', 'jury', 'jev']);
   assert.deepEqual(Array.from(g.edges, (e) => e.join('>')).join(','),
@@ -413,13 +413,22 @@ test('the graph carries the five agents the notes carry, and only those', () => 
   assert.equal(g.nodes[4].headline, 'stand_down (p 0.91) · grounded: supported');
   assert.equal(g.nodes[4].provider, 'jev', 'jev is a model node, not a fifth chain link');
   assert.equal(g.nodes[4].kind, 'model');
-  // a missing agent leaves a gap, not an empty node
+  // A missing agent is an absent node — same mesh size, no invented facts, and
+  // no edge claims a conversation that never happened. (Contract change
+  // 2026-12-10: the mesh used to shrink per present role, which shifted the
+  // whole page whenever late fields landed — desk CLS 0.45.)
   const noJev = h.deskGraph({...NOTES, jev: undefined});
-  assert.deepEqual(Array.from(noJev.nodes, (n) => n.id), ['scout', 'skeptic', 'chief', 'jury']);
+  assert.deepEqual(Array.from(noJev.nodes, (n) => n.id), ['scout', 'skeptic', 'chief', 'jury', 'jev']);
+  assert.equal(noJev.nodes[4].absent, true, 'a missing agent is an absent node');
+  assert.equal(noJev.nodes[4].headline, null, 'an absent node invents no headline');
+  assert.equal(noJev.nodes[4].status, null, 'an absent node invents no status');
   assert.equal(noJev.edges.some(([a, b]) => a === 'jury' && b === 'jev'), false);
   const partial = h.deskGraph({roles: {jury: {status: 'ok', verdict: 'stand_down'}}});
-  assert.deepEqual(Array.from(partial.nodes, (n) => n.id), ['jury']);
-  assert.equal(h.deskGraph(null).nodes.length, 0);
+  assert.deepEqual(Array.from(partial.nodes, (n) => n.absent), [true, true, true, false, true]);
+  assert.equal(partial.edges.length, 0, 'no edge touches an absent role');
+  const none = h.deskGraph(null);
+  assert.deepEqual(Array.from(none.nodes, (n) => n.absent), [true, true, true, true, true]);
+  assert.equal(none.edges.length, 0);
 });
 
 test('the inspector reads one node and invents nothing', () => {

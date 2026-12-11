@@ -1,4 +1,47 @@
-# Quality Scorecard — v0.1 baseline (updated 2026-12-10)
+# Quality Scorecard — v0.2 (updated 2026-12-10)
+
+**v0.2 method change (V2 mission §6): the official score is now criterion-level.**
+`docs/quality/RUBRIC.json` defines weighted criteria with evidence states
+(PASS/PARTIAL/FAIL/UNVERIFIED/BLOCKED/NA) and is scored reproducibly by:
+
+```
+python tools/quality_score.py docs/quality/RUBRIC.json
+```
+
+**Rubric v1 result (2026-12-10): research platform 54.5/100, target platform 55.0/100
+over the seeded domains, lowest = testing 30.0 — and the binary safety gate reads
+BLOCKED on five criteria:** SG-06 (risk budget enforced at the order boundary —
+unverified), EX-02 (duplicate-order race tests), SE-02 (NR1 plaintext token), NW-04
+(news injection resistance), AE-04 (provider-failure degradation). **The 81.2 figure
+below is the generous domain-level v0.1 view retained for continuity; the rubric
+supersedes it as the official measure.** Weights are frozen at v1; criterion set
+grows per sprint (29 domains not yet seeded — reported UNVERIFIED, never scored).
+
+## What the criterion pass corrected
+
+- Testing 90 → 30: test *count* is not test *effectiveness*; mutation/differential
+  evidence is absent (TS-02/TS-03).
+- News intelligence 45/68 → 60: disciplined statistics (NW-01/02 PASS) but
+  credibility/dedup/injection absent (NW-03/04).
+- New FAIL criteria are created, not discovered: SE-02 (NR1), SE-04 (NR2 — closed
+  same day), AE-03 (NR6 render-guard).
+
+## Closed during the criterion pass
+
+- NR2: scan token → 256-bit OS CSPRNG (cargo 90/90).
+- Desk CLS 0.4522 → 0.0652 via the fixed five-role mesh (contract change documented
+  in the updated regression tests); full viewport audit re-run clean 56/56.
+- Browser verification harness preserved in-repo: `dashboard/tests/browser/`
+  (audit_viewports.py, contrast_probe.py, README) — session-temp scripts no longer
+  acceptable evidence.
+
+---
+
+# v0.1 domain-level baseline (retained for continuity; superseded by the rubric)
+
+*Updated 2026-12-10 after the repository inventory landed
+(`docs/audit/REPOSITORY_INVENTORY_2026-12-10.md`) and the findings register was
+built (`docs/audit/FINDINGS_REGISTER.md`).*
 
 **Status: BASELINE, not a completion claim.** The mission gate is ≥95/100 in every
 applicable domain with evidence. This v0.1 re-scores v0 after the full repository
