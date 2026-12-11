@@ -1,5 +1,4 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "crons": [{ "path": "/api/scan", "schedule": "0 7 * * *" }],
-  "functions": { "main.py": { "maxDuration": 60 } }
+  "crons": [{ "path": "/api/scan", "schedule": "0 7 * * *" }]
 }

@@ -70,23 +70,28 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 `CLAUDE.md` starts with `@AGENTS.md` — this file is the single shared contract. Claude-only rules live below the import in `CLAUDE.md`.
 
-## Project
+## Project (v6 — Next.js rewrite)
 
-Single FastAPI app (`main.py`, `app = FastAPI`, entrypoint `main:app`), Vercel project `youcisla-trade-bot`, root directory `./` (repo root — the app moved here from `v2-cloud/` in the v5 root move; see `VERCEL_ROOT_MIGRATION.md`), Python 3.12. Frontend is one `index.html`. No build step.
+Next.js 15.5.29 App Router, React 19, TypeScript (strict), Tailwind CSS v4, shadcn/ui (Radix), Recharts, TanStack Query, Zustand. Vercel project `youcisla-trade-bot`, root directory `./`, Node ≥20 (`.nvmrc` 26.12.1).
+
+**The FastAPI app (`main.py`, `bot/`) is the old app.** It stays on `main` / in `research-pipeline/` until the Next.js rewrite is proven on a Vercel Preview. Do not add new features to it. Do not delete it until the rewrite is proven.
 
 ## Commands
 
 ```bash
-python3 -m venv .venv && .venv/bin/pip install -r requirements.txt fastapi uvicorn
-.venv/bin/python bot/strategies.py
-# TestClient checks: / /api/status /api/strategies /api/decision (fail-closed) — see .github/workflows/app-ci.yml
+npm install
+npm run dev        # http://localhost:3000
+npm run build      # must pass before any PR
+npm run lint
+npx tsc --noEmit
+# API smoke test (dev server running): / /api/status /api/strategies /api/scan /api/news
 ```
 
 ## Hard rules (enforced by hooks + CI + branch protection, not just this file)
 
 - Demo / paper only. Never remove "Demo / Paper only" labels. Never claim profit or guaranteed wins. Keep "Not financial advice. You can lose money." visible.
 - No live trading: no live broker order endpoint, no auto live orders, no unattended Real trading. Live = manual ticket only.
-- No secrets in the repo. Env vars only. Never commit `.env`, keys, tokens, or CSV exports.
+- No secrets in the repo. Env vars only, server-side only (never `NEXT_PUBLIC_` for a secret). Never commit `.env`, keys, tokens, or CSV exports.
 - Fail closed: missing AI keys = `not_run` = NO_TRADE. Unknown fundamentals = fail. Never invent data.
 - No re-tuning on the same data. Self-evolution = champion-challenger, new pre-registered out-of-sample trial (≥50 signals). See `docs/architecture.md`.
 - Push to `dev` only. Never merge to `main` yourself; open a PR for human review.
@@ -98,3 +103,8 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt fastapi uvico
 - The v4 app lives at repo root now. The original research pipeline is preserved at its root locations; see `research-pipeline/README.md` for the manifest and the planned `git mv`.
 - `v2-cloud/` is a pointer README only — do not add new code there.
 - Research findings are wired into code, not just docs: Wang et al. 0/91 alpha in `bot/strategies.py` (`RESEARCH_FINDINGS`) and `/api/strategies`; momentum crashes, factor decay, PEAD trap and news-IR decay in the strategy failure modes.
+
+## Next.js rewrite note (v6)
+
+- Vercel: Framework Preset must be **Next.js** (not Python) before the rewrite merges to `main`, or production will fail to build.
+- Research findings are wired into code, not just docs: Wang et al. 0/91 alpha in `src/lib/research.ts` and `src/lib/strategies.ts` (`RESEARCH_FINDINGS`) and `/api/strategies`; momentum crashes, factor decay, PEAD trap and news-IR decay in the strategy failure modes. Numerical computation is done by TypeScript tools in `src/lib/`, never by the LLM.

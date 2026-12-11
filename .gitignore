@@ -119,3 +119,14 @@ trade_republic_export.csv
 *export*.csv
 keyfile.pem
 *.pem
+
+# next.js (v6 rewrite)
+node_modules/
+/.next/
+/out/
+/build
+.DS_Store
+*.pem
+*.tsbuildinfo
+next-env.d.ts
+.vercel
