@@ -1,7 +1,22 @@
 <!doctype html>
 <html lang="en" data-theme="dark"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Zero-Trust Trader — Dashboard</title>
+<title>Zero-Trust Trader — Demo Paper Trading Dashboard</title>
+<meta name="description" content="Zero-Trust Trader: a Demo, paper-only trading dashboard. Cross-asset scan, AI decisions from DeepSeek and Jev, real-time news with sources, and a paper trade ledger. Not financial advice — you can lose money.">
+<link rel="canonical" href="https://youcisla-trade-bot.vercel.app/">
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="theme-color" content="#0a0f1a">
+<meta property="og:title" content="Zero-Trust Trader">
+<meta property="og:description" content="Demo, paper-only trading dashboard: market scan, DeepSeek + Jev AI decisions, real-time news with sources, and a paper ledger. Not financial advice.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://youcisla-trade-bot.vercel.app/">
+<meta property="og:site_name" content="Zero-Trust Trader">
+<meta property="og:locale" content="en_US">
+<!-- No og:image yet: the 1200x630 preview image does not exist, and a 404 image is worse than none. Add one (absolute HTTPS URL) when it is produced. -->
+<meta name="twitter:card" content="summary">
+<meta name="twitter:title" content="Zero-Trust Trader">
+<meta name="twitter:description" content="Demo, paper-only trading dashboard: market scan, DeepSeek + Jev AI decisions, real-time news with sources. Not financial advice.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230a0f1a'/%3E%3Cpath d='M14 44 L26 34 L34 38 L50 20' stroke='%2338bdf8' stroke-width='5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3Ccircle cx='50' cy='20' r='4' fill='%2334d399'/%3E%3C/svg%3E" type="image/svg+xml">
 <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -65,7 +80,7 @@
 <!-- TOP BAR -->
 <header class="sticky top-0 z-30" style="background:var(--bg)">
   <div class="max-w-7xl mx-auto px-4 py-3 flex items-center gap-3 flex-wrap">
-    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
+    <svg width="32" height="32" viewBox="0 0 64 64" role="img" aria-label="Zero-Trust Trader logo" style="flex:none"><rect width="64" height="64" rx="14" fill="#0a0f1a" stroke="#38bdf8" stroke-width="2"/><path d="M14 44 L26 34 L34 38 L50 20" stroke="#38bdf8" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="50" cy="20" r="4" fill="#34d399"/><text x="32" y="56" text-anchor="middle" font-family="Inter,system-ui,sans-serif" font-size="13" font-weight="800" fill="#f3f4f6">ZTT</text></svg>
     <span class="text-lg font-extrabold tracking-tight">Zero-Trust Trader</span>
     <span class="pill warn-bg warn-t" id="modeBadge">● DEMO · PAPER ONLY</span>
     <span class="pill" id="connBadge" style="background:var(--surface-3);color:var(--muted)">Not connected</span>
@@ -158,6 +173,42 @@
     <div id="decisionOut" class="mt-4"><p class="sub">No decision yet. When you ask, you will see a one-line answer first, then the evidence behind it.</p></div>
   </section>
 
+  <!-- 5b · STRATEGIES: choose, see the full score, know it is not a promise -->
+  <section class="card" aria-label="Strategies">
+    <h2 class="font-bold text-base">Strategies — choose one, see the whole score</h2>
+    <p class="sub">Ranked by a 12-dimension score (evidence, costs, drawdown, overfitting risk, liquidity, and more). A high score means the <em>evidence</em> is stronger — never that it will win. Past scores are not a promise of future profit. The default is the highest-ranked strategy, and it runs Demo/paper only.</p>
+    <div class="flex flex-wrap gap-2 mt-3">
+      <select id="strategySelect" aria-label="Choose a strategy" style="max-width:340px"></select>
+      <button class="btn" id="strategyBtn">Use this strategy</button>
+    </div>
+    <div id="strategyOut" class="mt-4"><p class="sub">Loading strategies…</p></div>
+  </section>
+
+  <!-- 5c · NEWS: real-time, with source + time for every item -->
+  <section class="card" aria-label="News">
+    <h2 class="font-bold text-base">News — real-time, with sources</h2>
+    <p class="sub">Every item links to its source, with its published time. Sentiment is a crude keyword count — noisy, not a fact. Read the source before acting on a headline.</p>
+    <div class="flex flex-wrap gap-2 mt-3">
+      <input id="newsInput" value="stock market" style="max-width:220px" aria-label="News topic">
+      <button class="btn" id="newsBtn">Load news</button>
+      <span class="sub self-center" id="newsMeta"></span>
+    </div>
+    <div id="newsList" class="mt-3 space-y-2"><p class="sub">News loads on demand — press “Load news”.</p></div>
+  </section>
+
+  <!-- 5d · ACCOUNT: Demo or Real, chosen AFTER connecting -->
+  <section class="card" aria-label="Account choice">
+    <h2 class="font-bold text-base">eToro account — Demo or Real?</h2>
+    <p class="sub">Connect first, then choose. <strong>Demo is the default and the safe choice.</strong> Real is read-only in this app too — this app cannot place orders, and a Real trade is always a manual ticket you place in eToro yourself.</p>
+    <div class="card-flat mt-3" style="background:var(--warn-bg)"><strong class="warn-t">⚠ Real account warning</strong><p class="sub mt-1">A Real account uses real money. You can lose it — all of it, on a bad trade. Nothing in this app protects a Real account except you: the kill-switch, the limits, and the manual ticket. If you are not sure, stay on Demo.</p></div>
+    <div class="flex gap-2 mt-3 flex-wrap">
+      <button class="btn" id="acctDemoBtn">Use Demo account</button>
+      <button class="btn2" id="acctRealBtn">Use Real account (read-only)</button>
+      <a class="btn2" href="https://www.etoro.com/" target="_blank" rel="noopener">Open a new eToro account ↗</a>
+    </div>
+    <p class="sub mt-2" id="acctMsg">This app cannot create eToro accounts — eToro does not offer that through this app. Use the link above to open one at eToro.</p>
+  </section>
+
   <!-- 6 · TRADE TICKET: restates everything, separates pending from settled -->
   <div class="grid lg:grid-cols-2 gap-5">
     <section class="card" aria-label="Paper trade ticket">
@@ -226,7 +277,7 @@
     <p class="sub mt-3">You log in on eToro's own page — we never see your password. Your token lives only in an encrypted cookie in your browser. Disconnecting also revokes it at eToro.</p>
   </details>
 
-  <footer class="sub text-center pb-2">Zero-Trust Trader v3 · Demo / paper only · Not financial advice · No guaranteed returns · <a class="underline" href="/api/scan">/api/scan</a> · <a class="underline" href="/api/status">/api/status</a></footer>
+  <footer class="sub text-center pb-2">Zero-Trust Trader v4 · Demo / paper only · Not financial advice · No guaranteed returns · <a class="underline" href="/api/scan">/api/scan</a> · <a class="underline" href="/api/status">/api/status</a> · <a class="underline" href="/api/strategies">/api/strategies</a> · <a class="underline" href="/api/news">/api/news</a> · <a class="underline" href="/api/agents">/api/agents</a></footer>
 </main>
 
 <nav class="bottom-nav" aria-label="Sections">
@@ -393,6 +444,53 @@ async function decide(){
     <p class="sub mt-2">This is a suggestion for a practice trade, not a guarantee — and it places no order.</p>`;
   loadActivity();
 }
+async function loadStrategies(){
+  const {data} = await j('/api/strategies');
+  if(!data.strategies){ $('strategyOut').innerHTML = '<p class="sub">Strategies unavailable right now.</p>'; return; }
+  $('strategySelect').innerHTML = data.strategies.map(s=>`<option value="${esc(s.id)}">${esc(s.name)} — ${esc(s.total)}/100</option>`).join('');
+  $('strategySelect').value = data.default_id;
+  showStrategy(data.default_id, data.strategies);
+  $('strategySelect').onchange = e=>showStrategy(e.target.value, data.strategies);
+}
+function showStrategy(id, list){
+  const s = (list||[]).find(x=>x.id===id); if(!s) return;
+  $('strategyOut').innerHTML = `
+    <p class="text-lg"><strong>${esc(s.name)}</strong> <span class="tnum font-bold">${esc(s.total)}/100</span> <span class="sub">· ${esc(s.family)} · ${esc(s.universe)}</span></p>
+    <p class="text-sm mt-1">${esc(s.description)}</p>
+    <p class="sub mt-1"><strong>Evidence:</strong> ${esc(s.evidence)}</p>
+    <p class="sub mt-1"><strong>Fails when:</strong> ${esc(s.failure_modes)}</p>
+    <p class="sub mt-1"><strong>Costs:</strong> ${esc(s.cost_note)}</p>
+    <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-2 mt-3">${(s.breakdown||[]).map(b=>`<div class="card-flat" style="padding:10px"><div class="flex justify-between text-sm"><span>${esc(b.label)}</span><strong class="tnum">${esc(b.score)}/10</strong></div><div class="h-bar mt-1"><div style="width:${b.score*10}%;background:var(--accent)"></div></div></div>`).join('')}</div>
+    <p class="sub mt-3">Scores are judgements of the published evidence as of 2026-12-11 — not a measurement of this app, and not a promise of future profit. Live/paper evidence here: 0/10 for every strategy so far.</p>`;
+}
+$('strategyBtn').onclick = async ()=>{
+  const id = $('strategySelect').value;
+  const {ok, data} = await j('/api/strategy', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({id})});
+  if(ok){ showStrategy(id, data.all); alert('Strategy set: ' + data.strategy.name + ' (Demo/paper only).'); } else { alert(data.message || 'Could not set strategy.'); }
+};
+async function loadNews(){
+  const q = $('newsInput').value.trim() || 'stock market';
+  $('newsList').innerHTML = '<p class="sub">Loading news…</p>';
+  const {ok, data} = await j('/api/news?q=' + encodeURIComponent(q));
+  if(!ok){ $('newsList').innerHTML = '<p class="down">News unavailable right now — try again. Nothing was invented.</p>'; return; }
+  $('newsMeta').textContent = `${data.total} headlines · sentiment ${data.sentiment_score} (crude keyword count) · as of ${new Date(data.as_of).toLocaleTimeString()}`;
+  $('newsList').innerHTML = (data.items||[]).map(it=>`<div class="card-flat" style="padding:10px"><a class="font-bold underline" href="${esc(it.link)}" target="_blank" rel="noopener">${esc(it.title)}</a><div class="sub mt-1">${esc(it.via||'')} · ${esc(it.pubDate||'')} · <a class="underline" href="${esc(it.link)}" target="_blank" rel="noopener">source ↗</a></div></div>`).join('') || '<p class="sub">No headlines for this topic right now.</p>';
+  loadActivity();
+}
+$('newsBtn').onclick = loadNews;
+let accountChoice = 'demo';
+async function loadAccountPortfolio(){
+  const {ok, data} = await j('/api/connect?action=portfolio&account=' + accountChoice);
+  if(!ok){ $('acctMsg').textContent = 'Could not load the ' + accountChoice + ' portfolio: ' + (data.message || 'not connected. Connect eToro first.'); return; }
+  $('acctMsg').textContent = 'Showing the ' + accountChoice.toUpperCase() + ' account (read-only). Real trades are manual tickets only.';
+  // Reuse the portfolio loader's raw view by calling it through the same endpoint shape:
+  $('pfRaw').textContent = JSON.stringify(data, null, 2);
+}
+$('acctDemoBtn').onclick = ()=>{ accountChoice='demo'; loadAccountPortfolio(); loadPortfolio(); };
+$('acctRealBtn').onclick = ()=>{
+  if(!confirm('REAL account — read-only in this app, but this is REAL money. Are you sure you want to view the Real account?')) return;
+  accountChoice='real'; loadAccountPortfolio();
+};
 function restatePaper(){
   const t = $('ptTicker').value.trim().toUpperCase()||'—', side = $('ptSide').value, amt = Number($('ptAmount').value||0), stop = Number($('ptStop').value||0);
   $('ptRestate').textContent = `You will record a paper ${side.toUpperCase()} of ${t} for €${amt.toFixed(2)}. Estimated round-trip cost €${(amt*0.01).toFixed(2)}. If it falls ${stop}% you lose about €${(amt*stop/100).toFixed(2)} (paper). Nothing real is bought.`;
@@ -426,7 +524,7 @@ $('liveForm').onsubmit = e => {
     <p class="mt-2 text-sm">Buy <strong>${esc($('lvTicker').value.trim().toUpperCase())}</strong> for <strong>€${esc($('lvAmount').value)}</strong> in the eToro app, yourself.</p>
     <p class="sub mt-1">Steps: open eToro → search the ticker → check the price, fees and your balance → place the order there → come back here and record it as a paper trade if you want it tracked. If anything looks wrong, do not place it. Not financial advice.</p></div>`;
 };
-async function refreshAll(){ await loadStatus(); await loadScan(); await loadChart(); await loadPaper(); await loadActivity(); restatePaper(); }
+async function refreshAll(){ await loadStatus(); await loadScan(); await loadChart(); await loadPaper(); await loadActivity(); loadStrategies(); restatePaper(); }
 refreshAll();
 </script>
 </body></html>

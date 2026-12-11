@@ -1,0 +1,38 @@
+name: v2-cloud CI
+on:
+  pull_request:
+    paths: ["v2-cloud/**"]
+  push:
+    branches: [dev, main]
+    paths: ["v2-cloud/**"]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: v2-cloud
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt fastapi httpx requests cryptography PyJWT
+      - run: python -m py_compile main.py bot/*.py
+      - run: python bot/strategies.py
+      - run: |
+          python - << 'PY'
+          from fastapi.testclient import TestClient
+          from main import app
+          c = TestClient(app, raise_server_exceptions=False)
+          for path in ["/", "/api/status", "/api/strategies", "/api/strategy", "/api/agents", "/api/connect?action=status"]:
+              r = c.get(path)
+              assert r.status_code == 200, f"{path} -> {r.status_code}"
+              print(path, r.status_code)
+          # decision fail-closed without keys
+          assert c.get("/api/decision?ticker=USO").status_code == 200
+          # bad strategy rejected
+          assert c.post("/api/strategy", json={"id": "nope"}).status_code == 400
+          print("v2-cloud CI: all checks passed")
+          PY
