@@ -1,180 +1,263 @@
 <!doctype html>
-<html lang="en"><head>
+<html lang="en" data-theme="dark"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Zero-Trust Trader — Dashboard</title>
-<script src="https://cdn.tailwindcss.com"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-  body{background:#0b1220;color:#e5e7eb}
-  .card{background:#111827;border:1px solid #1f2937;border-radius:16px;padding:20px}
-  .card h2{font-size:15px;font-weight:700;letter-spacing:.02em;color:#fff}
-  .sub{font-size:13px;color:#9ca3af}
-  .pill{display:inline-flex;align-items:center;gap:6px;border-radius:9999px;padding:4px 12px;font-size:12px;font-weight:700}
-  .btn{background:#0ea5e9;color:#fff;font-weight:700;border-radius:10px;padding:10px 16px}
-  .btn:hover{background:#0284c7}
-  .btn2{background:#1f2937;color:#e5e7eb;font-weight:600;border-radius:10px;padding:10px 16px;border:1px solid #374151}
+  /* Design tokens — one palette, dark primary, light toggle. Zones separated by
+     subtle background shifts, not heavy borders. 8px spacing scale. */
+  :root{
+    --bg:#0a0f1a; --surface:#111827; --surface-2:#0d1526; --surface-3:#1a2438;
+    --text:#f3f4f6; --muted:#9ca3af; --faint:#6b7280;
+    --accent:#38bdf8; --accent-2:#0ea5e9;
+    --up:#34d399; --up-bg:rgba(52,211,153,.12);
+    --down:#f87171; --down-bg:rgba(248,113,113,.12);
+    --warn:#fbbf24; --warn-bg:rgba(251,191,36,.12);
+    --radius:16px;
+  }
+  [data-theme="light"]{
+    --bg:#f3f4f6; --surface:#ffffff; --surface-2:#eef2f7; --surface-3:#e5e9f0;
+    --text:#111827; --muted:#4b5563; --faint:#6b7280;
+    --accent:#0284c7; --accent-2:#0369a1;
+    --up:#047857; --up-bg:rgba(4,120,87,.10);
+    --down:#b91c1c; --down-bg:rgba(185,28,28,.10);
+    --warn:#92400e; --warn-bg:rgba(146,64,14,.10);
+  }
+  html{scroll-behavior:smooth}
+  body{background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+  .tnum{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"} /* digits never jitter */
+  .card{background:var(--surface);border-radius:var(--radius);padding:20px}
+  .card-flat{background:var(--surface-2);border-radius:var(--radius);padding:20px}
+  .sub{color:var(--muted);font-size:13px;line-height:1.5}
+  .pill{display:inline-flex;align-items:center;gap:6px;border-radius:9999px;padding:4px 12px;font-size:12px;font-weight:700;white-space:nowrap}
+  .up{color:var(--up)} .down{color:var(--down)} .warn-t{color:var(--warn)}
+  .up-bg{background:var(--up-bg)} .down-bg{background:var(--down-bg)} .warn-bg{background:var(--warn-bg)}
+  .btn{background:var(--accent-2);color:#fff;font-weight:700;border-radius:10px;padding:10px 18px}
+  .btn:hover{filter:brightness(1.15)} .btn:disabled{opacity:.5;cursor:not-allowed}
+  .btn2{background:var(--surface-3);color:var(--text);font-weight:600;border-radius:10px;padding:10px 16px}
   .btn-danger{background:#b91c1c;color:#fff;font-weight:700;border-radius:10px;padding:10px 16px}
-  input,select{width:100%;background:#0b1220;border:1px solid #374151;border-radius:10px;padding:10px 12px;color:#fff}
-  input:focus,select:focus{outline:2px solid #0ea5e9}
-  table{width:100%;font-size:14px} th{text-align:left;color:#9ca3af;font-weight:600;padding:8px 4px;border-bottom:1px solid #1f2937}
-  td{padding:8px 4px;border-bottom:1px solid #111827}
-  .gate{display:flex;gap:10px;align-items:flex-start;padding:10px;border-radius:10px;background:#0b1220;border:1px solid #1f2937}
-  .ok{color:#34d399}.bad{color:#f87171}.warn{color:#fbbf24}
-  details summary{cursor:pointer;font-weight:600}
+  .seg{display:inline-flex;background:var(--surface-3);border-radius:10px;padding:3px;gap:2px}
+  .seg button{border-radius:8px;padding:6px 12px;font-size:13px;font-weight:600;color:var(--muted)}
+  .seg button[aria-pressed="true"]{background:var(--surface);color:var(--text)}
+  input,select{width:100%;background:var(--surface-2);border:1px solid transparent;border-radius:10px;padding:10px 12px;color:var(--text)}
+  input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  table{width:100%;font-size:14px} th{text-align:left;color:var(--muted);font-weight:600;padding:8px 4px}
+  td{padding:10px 4px;border-top:1px solid var(--surface-2)}
+  .h-bar{height:10px;border-radius:9999px;background:var(--surface-3);overflow:hidden}
+  .h-bar>div{height:100%;border-radius:9999px}
+  .icon{width:18px;height:18px;flex:none}
+  .kpi-label{font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+  .bottom-nav{position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--surface);border-top:1px solid var(--surface-3);display:flex;justify-content:space-around;padding:8px 4px calc(8px + env(safe-area-inset-bottom))}
+  .bottom-nav a{display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;color:var(--muted);padding:4px 8px}
+  .bottom-nav a:focus-visible{outline:2px solid var(--accent)}
+  @media (min-width:768px){ .bottom-nav{display:none} }
+  @media (max-width:767px){ body{padding-bottom:64px} }
+  .stale{color:var(--warn);font-weight:600}
+  .skip{position:absolute;left:-9999px} .skip:focus{left:8px;top:8px;z-index:50;background:var(--surface);padding:8px 12px;border-radius:8px}
 </style>
 </head>
 <body>
-<div class="max-w-7xl mx-auto px-4 py-6">
+<a class="skip" href="#main">Skip to dashboard</a>
 
-  <!-- HEADER -->
-  <header class="flex flex-wrap items-start justify-between gap-4 mb-4">
-    <div>
-      <h1 class="text-3xl font-extrabold text-white">Zero-Trust Trader</h1>
-      <p class="sub mt-1">Your trading dashboard, in plain English. Nothing here is a promise that you will make money — you can lose money, and past price moves do not predict the future.</p>
-    </div>
-    <div class="flex flex-wrap gap-2 items-center">
-      <span class="pill bg-amber-500/20 text-amber-300" id="modeBadge">● DEMO · PAPER ONLY</span>
-      <span class="pill bg-slate-700 text-slate-200" id="connBadge">Not connected</span>
-      <span class="pill bg-emerald-500/20 text-emerald-300" id="riskBadge">Kill-switch: OFF</span>
-    </div>
-  </header>
-
-  <div class="card mb-5" style="border-color:#92400e;background:#451a03">
-    <p class="text-sm text-amber-200"><strong>Read this first.</strong> This app is in <strong>Demo / paper mode</strong>. It shows ideas and records practice trades — it does <strong>not</strong> place real orders, and it cannot move real money. Even if you gave the eToro app wide permissions, this app never uses them to trade on its own. Any real trade is a separate, manual step that <em>you</em> do in eToro, after checking the ticket yourself. Not financial advice.</p>
+<!-- TOP BAR -->
+<header class="sticky top-0 z-30" style="background:var(--bg)">
+  <div class="max-w-7xl mx-auto px-4 py-3 flex items-center gap-3 flex-wrap">
+    <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>
+    <span class="text-lg font-extrabold tracking-tight">Zero-Trust Trader</span>
+    <span class="pill warn-bg warn-t" id="modeBadge">● DEMO · PAPER ONLY</span>
+    <span class="pill" id="connBadge" style="background:var(--surface-3);color:var(--muted)">Not connected</span>
+    <span class="pill" id="riskBadge" style="background:var(--surface-3);color:var(--muted)">Kill-switch: OFF</span>
+    <span class="ml-auto flex items-center gap-2">
+      <span class="sub tnum" id="freshness" title="When the numbers on this page were last refreshed">Updated —</span>
+      <button class="btn2" id="themeBtn" aria-label="Switch light / dark mode" style="padding:8px 12px">☾ / ☀</button>
+      <button class="btn2" id="refreshBtnTop" style="padding:8px 12px">Refresh</button>
+    </span>
   </div>
+</header>
 
-  <!-- SETUP CHECKLIST -->
-  <section class="card mb-5">
-    <h2>Setup checklist — what is ready, what is missing</h2>
-    <p class="sub mb-3">Green means ready. Grey means not set up yet — the app will say so instead of guessing. Secret values are never shown here.</p>
-    <div id="setup" class="grid sm:grid-cols-2 lg:grid-cols-5 gap-3 text-sm"></div>
-    <div class="mt-4 flex flex-wrap gap-2">
-      <button class="btn" id="connectBtn">Connect eToro (Demo, read-only)</button>
-      <button class="btn2" id="disconnectBtn">Disconnect</button>
-      <button class="btn2" id="refreshBtn">Refresh everything</button>
-    </div>
-    <p class="sub mt-2">You log in on eToro's own page — we never see your password. Your token lives only in an encrypted cookie in your browser. Disconnecting also revokes it at eToro.</p>
+<main id="main" class="max-w-7xl mx-auto px-4 py-5 space-y-5">
+
+  <!-- 1 · DECISION-FIRST STRIP: what changed, why, what needs attention, what to do next -->
+  <section aria-label="What you need to know first" class="grid md:grid-cols-4 gap-3">
+    <div class="card-flat"><p class="kpi-label">What changed</p><p class="font-bold mt-1" id="dChanged">Loading…</p><p class="sub" id="dChangedSub"></p></div>
+    <div class="card-flat"><p class="kpi-label">Why it changed</p><p class="font-bold mt-1" id="dWhy">—</p><p class="sub">Momentum only shows where the trend has been. It does not say why, and it is not a prediction.</p></div>
+    <div class="card-flat"><p class="kpi-label">Needs attention</p><p class="font-bold mt-1" id="dAttention">—</p><p class="sub" id="dAttentionSub"></p></div>
+    <div class="card-flat" style="background:var(--up-bg)"><p class="kpi-label">What you can safely do next</p><p class="font-bold mt-1" id="dNext">Ask the AI about one ticker, then record a paper trade.</p><p class="sub">No real money moves in this app. A real trade is always a separate manual step in eToro.</p></div>
   </section>
 
-  <div class="grid lg:grid-cols-3 gap-5">
-    <!-- PORTFOLIO -->
-    <section class="card lg:col-span-2">
-      <div class="flex justify-between items-start">
-        <div><h2>Your Demo portfolio</h2><p class="sub">What you actually hold in the eToro Demo account. This is practice money, not real money.</p></div>
+  <!-- 2 · HERO: one number, one chart -->
+  <section class="card" aria-label="Portfolio overview">
+    <div class="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <p class="kpi-label">Demo portfolio value</p>
+        <p class="tnum font-extrabold leading-none mt-1" style="font-size:clamp(40px,7vw,64px)" id="heroValue">—</p>
+        <p class="mt-2 text-lg"><span id="heroPnl" class="tnum font-bold">—</span> <span class="sub" id="heroVs">vs benchmark</span></p>
+        <p class="sub mt-1" id="heroNote">Connect your eToro Demo account to see your portfolio here. Until then, the chart below shows the strongest market in the scan.</p>
+      </div>
+      <div class="text-right">
+        <p class="kpi-label mb-2">Chart</p>
+        <div class="flex gap-2 flex-wrap items-center">
+          <select id="chartTicker" aria-label="Asset shown in chart" style="width:auto;min-width:140px">
+            <option>USO</option><option>XLE</option><option>SPY</option><option>QQQ</option><option>GLD</option><option>BTC-USD</option><option>AI.PA</option>
+          </select>
+          <div class="seg" role="group" aria-label="Chart timeframe" id="tfSeg">
+            <button data-tf="1D" aria-pressed="false">1D</button><button data-tf="1W" aria-pressed="false">1W</button><button data-tf="1M" aria-pressed="false">1M</button><button data-tf="1Y" aria-pressed="true">1Y</button><button data-tf="ALL" aria-pressed="false">ALL</button>
+          </div>
+        </div>
+        <p class="sub mt-2 tnum" id="chartMeta">—</p>
+      </div>
+    </div>
+    <div class="h-64 mt-4"><canvas id="perfChart" aria-label="Price history chart"></canvas></div>
+    <p class="sub mt-2">This is a price history, not a forecast. The line shows what already happened.</p>
+  </section>
+
+  <!-- 3 · KPI CARDS: 3–5 metrics, consistent deltas -->
+  <section class="grid grid-cols-2 lg:grid-cols-4 gap-3" aria-label="Key numbers">
+    <div class="card"><p class="kpi-label">Cash (Demo)</p><p class="tnum text-2xl font-bold mt-1" id="kpiCash">—</p><p class="sub" id="kpiCashSub">Available to invest in Demo</p></div>
+    <div class="card"><p class="kpi-label">Profit / loss (Demo)</p><p class="tnum text-2xl font-bold mt-1" id="kpiPnl">—</p><p class="sub" id="kpiPnlSub">Since you opened the positions</p></div>
+    <div class="card"><p class="kpi-label">Strongest market · 12m</p><p class="tnum text-2xl font-bold mt-1" id="kpiTop">—</p><p class="sub" id="kpiTopSub">Momentum, not a buy signal</p></div>
+    <div class="card"><p class="kpi-label">AI readiness</p><p class="tnum text-2xl font-bold mt-1" id="kpiAi">—</p><p class="sub" id="kpiAiSub">DeepSeek + Jev need their keys in Vercel</p></div>
+  </section>
+
+  <!-- 4 · TRENDS: allocation donut + momentum bars -->
+  <div class="grid lg:grid-cols-2 gap-5">
+    <section class="card" aria-label="Where your money is">
+      <h2 class="font-bold text-base">Where your Demo money is</h2>
+      <p class="sub">Donut = share of each holding. Every slice shows $ and %.</p>
+      <div class="h-60 mt-3"><canvas id="allocChart"></canvas></div>
+      <div class="overflow-x-auto mt-2"><table id="pfTable"><thead><tr><th>Holding</th><th>Amount</th><th>Value</th><th>Profit / loss</th></tr></thead><tbody><tr><td colspan="4" class="sub">Connect eToro Demo, then press “Load portfolio” below.</td></tr></tbody></table></div>
+      <div class="flex gap-2 mt-3 flex-wrap">
+        <button class="btn" id="connectBtn">Connect eToro (Demo, read-only)</button>
         <button class="btn2" id="loadPortfolioBtn">Load portfolio</button>
+        <button class="btn2" id="disconnectBtn">Disconnect</button>
       </div>
-      <div id="portfolioSummary" class="grid grid-cols-3 gap-3 my-4 text-center">
-        <div class="bg-slate-900 rounded-xl p-3"><div class="sub">Total value</div><div class="text-xl font-bold" id="pfTotal">—</div></div>
-        <div class="bg-slate-900 rounded-xl p-3"><div class="sub">Cash</div><div class="text-xl font-bold" id="pfCash">—</div></div>
-        <div class="bg-slate-900 rounded-xl p-3"><div class="sub">Profit / loss</div><div class="text-xl font-bold" id="pfPnl">—</div></div>
-      </div>
-      <div class="h-56 mb-4"><canvas id="allocChart"></canvas></div>
-      <div class="overflow-x-auto"><table id="pfTable"><thead><tr><th>What it is</th><th>Amount</th><th>Value</th><th>Profit / loss</th></tr></thead><tbody><tr><td colspan="4" class="sub">Connect eToro Demo and press “Load portfolio”.</td></tr></tbody></table></div>
-      <details class="mt-3 sub"><summary>Raw portfolio data (for checking)</summary><pre id="pfRaw" class="whitespace-pre-wrap break-words text-xs mt-2"></pre></details>
+      <details class="sub mt-3"><summary>Raw portfolio data (for checking)</summary><pre id="pfRaw" class="whitespace-pre-wrap break-words text-xs mt-2"></pre></details>
     </section>
-
-    <!-- RISK -->
-    <section class="card">
-      <h2>Risk — your safety limits</h2>
-      <p class="sub mb-3">These limits protect your practice trades. The kill-switch stops <strong>all</strong> trading in this app, paper included.</p>
-      <dl class="text-sm space-y-2" id="riskList"></dl>
-      <div class="mt-4 space-y-2">
-        <button class="btn-danger w-full" id="killBtn">STOP ALL TRADING (kill-switch)</button>
-        <button class="btn2 w-full hidden" id="unkillBtn">Re-enable trading</button>
+    <section class="card" aria-label="Momentum comparison">
+      <div class="flex justify-between items-start gap-2 flex-wrap">
+        <div><h2 class="font-bold text-base">Momentum, strongest to weakest</h2><p class="sub">12-month return minus last month. Bars, not a pie — easier to compare.</p></div>
+        <button class="btn2" id="scanBtn">Run scan</button>
       </div>
-      <p class="sub mt-3">Plain-English rules the app follows: never put more than the max position in one idea; never trade after losing 3% in a day (paper); never let one idea be your whole portfolio; every idea must pass all five gates before it is even suggested.</p>
+      <div id="momBars" class="space-y-3 mt-4"><p class="sub">Loading scan…</p></div>
+      <p class="sub mt-3" id="scanMeta"></p>
     </section>
   </div>
 
-  <!-- MARKET SCAN -->
-  <section class="card mt-5">
-    <div class="flex justify-between items-start flex-wrap gap-2">
-      <div><h2>Market scan — where is the momentum?</h2><p class="sub">Momentum = the last 12 months' return minus the last month's. A strong past move is <strong>not</strong> a buy signal — it is just where the trend has been. Updated daily at 07:00 UTC.</p></div>
-      <button class="btn2" id="scanBtn">Run scan now</button>
-    </div>
-    <div class="grid md:grid-cols-2 gap-5 mt-4">
-      <div><h3 class="font-bold text-emerald-300 mb-2">Strongest momentum</h3><div id="scanTop" class="space-y-2"></div></div>
-      <div><h3 class="font-bold text-rose-300 mb-2">Weakest momentum</h3><div id="scanBottom" class="space-y-2"></div></div>
-    </div>
-    <p class="sub mt-3" id="scanMeta"></p>
-  </section>
-
-  <!-- AI DECISIONS -->
-  <section class="card mt-5">
-    <h2>AI decisions — DeepSeek (Free) + Jev (Premium)</h2>
-    <p class="sub mb-3">DeepSeek plays four roles — Scout (best bullish fact), Skeptic (what could kill it), Chief (weighs both, with French tax and costs), Jury (final word). Jev gives one number: the chance the price rises more than 5% in 30 days. <strong>A trade is only suggested if all five gates pass.</strong> If a key is missing, the app says “not set up” instead of inventing an answer.</p>
-    <div class="flex flex-wrap gap-2 mb-4">
-      <input id="tickerInput" value="AI.PA" style="max-width:180px" aria-label="Ticker">
+  <!-- 5 · AI DECISIONS: executive summary first, gates one click away -->
+  <section class="card" aria-label="AI decisions">
+    <h2 class="font-bold text-base">AI decisions — DeepSeek (Free) + Jev (Premium)</h2>
+    <p class="sub">DeepSeek plays four roles: Scout (best bullish fact), Skeptic (what could kill it), Chief (weighs both, with French tax and costs), Jury (final word). Jev gives one number: the chance the price rises more than 5% in 30 days. A trade is only suggested if <strong>all five gates pass</strong>.</p>
+    <div class="flex flex-wrap gap-2 mt-3">
+      <input id="tickerInput" value="AI.PA" style="max-width:180px" aria-label="Ticker to ask the AI about">
       <button class="btn" id="decideBtn">Ask the AI about this ticker</button>
       <span class="sub self-center">Try: AI.PA · TTE.PA · PSX · AMGN · KO · USO · SPY</span>
     </div>
-    <div id="decisionOut"><p class="sub">No decision yet. Pick a ticker and ask.</p></div>
+    <div id="decisionOut" class="mt-4"><p class="sub">No decision yet. When you ask, you will see a one-line answer first, then the evidence behind it.</p></div>
   </section>
 
-  <!-- TRADE TICKET -->
-  <div class="grid lg:grid-cols-2 gap-5 mt-5">
-    <section class="card">
-      <h2>Paper trade ticket — practice first</h2>
-      <p class="sub mb-3">This records a practice trade. No real money moves, no order is sent to any broker.</p>
-      <form id="paperForm" class="space-y-3">
+  <!-- 6 · TRADE TICKET: restates everything, separates pending from settled -->
+  <div class="grid lg:grid-cols-2 gap-5">
+    <section class="card" aria-label="Paper trade ticket">
+      <h2 class="font-bold text-base">Paper trade — practice first</h2>
+      <p class="sub">This records a practice trade. No real money moves, no order is sent to any broker.</p>
+      <form id="paperForm" class="space-y-3 mt-3">
         <div class="grid grid-cols-2 gap-3">
-          <div><label class="sub">Ticker</label><input id="ptTicker" value="AI.PA"></div>
-          <div><label class="sub">Buy or sell</label><select id="ptSide"><option value="buy">Buy</option><option value="sell">Sell</option></select></div>
-          <div><label class="sub">Amount (€, max €50)</label><input id="ptAmount" type="number" min="1" max="50" step="1" value="50"></div>
-          <div><label class="sub">Stop-loss (%) — optional</label><input id="ptStop" type="number" step="0.5" value="5"></div>
-          <div><label class="sub">Target (%) — optional</label><input id="ptTarget" type="number" step="0.5" value="10"></div>
-          <div><label class="sub">Price (optional, €)</label><input id="ptPrice" type="number" step="0.01" placeholder="leave blank"></div>
+          <div><label class="sub" for="ptTicker">Ticker</label><input id="ptTicker" value="AI.PA"></div>
+          <div><label class="sub" for="ptSide">Buy or sell</label><select id="ptSide"><option value="buy">Buy</option><option value="sell">Sell</option></select></div>
+          <div><label class="sub" for="ptAmount">Amount (€, max €50)</label><input id="ptAmount" type="number" min="1" max="50" step="1" value="50"></div>
+          <div><label class="sub" for="ptStop">Stop-loss (%)</label><input id="ptStop" type="number" step="0.5" value="5"></div>
+          <div><label class="sub" for="ptTarget">Target (%)</label><input id="ptTarget" type="number" step="0.5" value="10"></div>
+          <div><label class="sub" for="ptPrice">Price (€, optional)</label><input id="ptPrice" type="number" step="0.01" placeholder="leave blank"></div>
         </div>
-        <p class="text-sm">Estimated round-trip cost: <strong id="ptCost">€0.50</strong> <span class="sub">(about 1% — fees and spread are never free)</span></p>
+        <div class="card-flat" aria-live="polite">
+          <p class="kpi-label">Before you confirm — read this back</p>
+          <p class="text-sm mt-1" id="ptRestate">You will record a paper BUY of AI.PA for €50.00. Estimated round-trip cost €0.50. If it falls 5% you lose about €2.50 (paper). Nothing real is bought.</p>
+          <p class="sub mt-1">Not financial advice. You can lose money on a real trade like this.</p>
+        </div>
         <label class="flex gap-2 items-start text-sm"><input type="checkbox" id="ptConfirm" style="width:auto"> <span>I understand I can lose money, and this is a practice trade only.</span></label>
         <button class="btn w-full" type="submit">Record paper trade</button>
       </form>
-      <p id="paperMsg" class="text-sm mt-3"></p>
-      <h3 class="font-bold mt-5 mb-2">Your paper trades</h3>
-      <div id="paperList" class="text-sm space-y-1"><p class="sub">None yet.</p></div>
+      <p id="paperMsg" class="text-sm mt-3" aria-live="polite"></p>
+      <h3 class="font-bold mt-5 mb-2">Paper trades — <span class="up">recorded</span> (practice) vs settled</h3>
+      <div id="paperList" class="text-sm space-y-1"><p class="sub">None yet in this session.</p></div>
     </section>
 
-    <section class="card">
-      <h2>Real trade — manual ticket only</h2>
-      <p class="sub mb-3">This app <strong>does not place real orders</strong>. If you ever want a real trade, use this ticket as a checklist, then place the order yourself in the eToro app — that is where the final approval happens.</p>
-      <form id="liveForm" class="space-y-3">
+    <section class="card" aria-label="Real trade, manual only">
+      <h2 class="font-bold text-base">Real trade — manual ticket only</h2>
+      <p class="sub">This app <strong>does not place real orders</strong>. If you ever want a real trade, use this ticket as a checklist, then place the order yourself in the eToro app — that is where the final approval happens.</p>
+      <form id="liveForm" class="space-y-3 mt-3">
         <div class="grid grid-cols-2 gap-3">
-          <div><label class="sub">Ticker</label><input id="lvTicker" value="AI.PA"></div>
-          <div><label class="sub">Amount (€)</label><input id="lvAmount" type="number" min="1" value="50"></div>
+          <div><label class="sub" for="lvTicker">Ticker</label><input id="lvTicker" value="AI.PA"></div>
+          <div><label class="sub" for="lvAmount">Amount (€)</label><input id="lvAmount" type="number" min="1" value="50"></div>
         </div>
         <label class="flex gap-2 items-start text-sm"><input type="checkbox" id="lvConfirm" style="width:auto"> <span>I understand I can lose this money, and I will place this order myself in eToro.</span></label>
-        <label class="sub">Type the word LIVE to see the ticket (this still places nothing):</label>
+        <label class="sub" for="lvType">Type the word LIVE to see the ticket (this still places nothing):</label>
         <input id="lvType" placeholder="LIVE" style="max-width:180px">
         <button class="btn2 w-full" type="submit">Show my manual ticket</button>
       </form>
-      <div id="liveTicket" class="mt-4"></div>
+      <div id="liveTicket" class="mt-4" aria-live="polite"></div>
     </section>
   </div>
 
-  <!-- ACTIVITY -->
-  <section class="card mt-5">
-    <h2>Activity — everything the app did, with times</h2>
-    <p class="sub mb-3">Every scan, AI decision, paper trade and connect/disconnect is written here so you can check it later.</p>
-    <div id="activity" class="text-sm space-y-1 max-h-72 overflow-y-auto"><p class="sub">Nothing yet in this session.</p></div>
-  </section>
+  <!-- 7 · EXPERT DETAIL, one click away -->
+  <details class="card">
+    <summary class="font-bold">Risk limits &amp; kill-switch — expert detail</summary>
+    <p class="sub mt-2">These limits protect your practice trades. The kill-switch stops <strong>all</strong> trading in this app, paper included. Daily loss limit −3%, max paper trade €50 (5% of portfolio), never let one idea be your whole portfolio.</p>
+    <dl class="text-sm space-y-2 mt-3" id="riskList"></dl>
+    <div class="mt-4 flex gap-2 flex-wrap">
+      <button class="btn-danger" id="killBtn">STOP ALL TRADING (kill-switch)</button>
+      <button class="btn2 hidden" id="unkillBtn">Re-enable trading</button>
+    </div>
+  </details>
 
-  <footer class="sub mt-6 text-center">Zero-Trust Trader v3 · Demo / paper only · Not financial advice · No guaranteed returns · <a class="underline" href="/api/scan">/api/scan</a> · <a class="underline" href="/api/status">/api/status</a></footer>
-</div>
+  <details class="card">
+    <summary class="font-bold">Activity log — everything the app did, with times</summary>
+    <p class="sub mt-1">Every scan, AI decision, paper trade and connect/disconnect is written here so you can check it later.</p>
+    <div id="activity" class="text-sm space-y-1 max-h-72 overflow-y-auto mt-3"><p class="sub">Nothing yet in this session.</p></div>
+  </details>
+
+  <details class="card">
+    <summary class="font-bold">Setup checklist — what is ready, what is missing</summary>
+    <p class="sub mt-1">Green means ready. Grey means not set up yet — the app says so instead of guessing. Secret values are never shown here.</p>
+    <div id="setup" class="grid sm:grid-cols-2 lg:grid-cols-5 gap-3 text-sm mt-3"></div>
+    <p class="sub mt-3">You log in on eToro's own page — we never see your password. Your token lives only in an encrypted cookie in your browser. Disconnecting also revokes it at eToro.</p>
+  </details>
+
+  <footer class="sub text-center pb-2">Zero-Trust Trader v3 · Demo / paper only · Not financial advice · No guaranteed returns · <a class="underline" href="/api/scan">/api/scan</a> · <a class="underline" href="/api/status">/api/status</a></footer>
+</main>
+
+<nav class="bottom-nav" aria-label="Sections">
+  <a href="#main"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12l9-9 9 9"/><path d="M9 21V12h6v9"/></svg>Home</a>
+  <a href="#main"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 17l6-6 4 4 8-8"/></svg>Scan</a>
+  <a href="#main"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 8v4l3 2"/></svg>Decide</a>
+  <a href="#main"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Trade</a>
+</nav>
 
 <script>
 const $ = id => document.getElementById(id);
+const fmt$ = n => (n===null||n===undefined||isNaN(n)) ? '—' : '$' + Number(n).toLocaleString('en-US',{maximumFractionDigits:0});
+const fmtPct = n => (n===null||n===undefined||isNaN(n)) ? '—' : (Number(n)>=0?'+':'') + Number(n).toFixed(1) + '%';
+const arrow = n => Number(n)>0 ? '↑' : Number(n)<0 ? '↓' : '→'; /* arrows + text, never colour alone */
 async function j(u, opts){ const r = await fetch(u, opts); let d={}; try{ d = await r.json(); }catch(e){} return {ok:r.ok, status:r.status, data:d}; }
 function esc(s){ return String(s??'').replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
-function verdict(mom, above){ if(mom>20 && above) return 'Strong upward trend — but that is the past, not a promise.'; if(mom>0 && above) return 'Rising, above its 200-day average.'; if(mom>0) return 'Rising lately, but below its 200-day average — weak trend.'; return 'Falling / weak momentum.'; }
-let chart=null;
+let lastRefresh = null, chart = null, allocChart = null, chartTicker = 'USO', chartTf = '1Y', scanData = null, statusData = null;
+
+function setFresh(){ lastRefresh = new Date(); $('freshness').textContent = 'Updated ' + lastRefresh.toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'}); }
+function markStale(){ const el=$('freshness'); if(lastRefresh && Date.now()-lastRefresh > 15*60*1000){ el.textContent = 'Stale — last updated ' + lastRefresh.toLocaleTimeString(); el.classList.add('stale'); } }
+setInterval(markStale, 60000);
+
+function verdict(mom, above){ if(mom>20 && above) return 'Strong upward trend — the past, not a promise.'; if(mom>0 && above) return 'Rising, above its 200-day average.'; if(mom>0) return 'Rising lately, below its 200-day average — weak trend.'; return 'Falling / weak momentum.'; }
 
 async function loadStatus(){
-  const {data:s} = await j('/api/status');
+  const {data:s} = await j('/api/status'); statusData = s;
   $('modeBadge').textContent = s.live_trading_enabled ? '● LIVE' : '● DEMO · PAPER ONLY';
   $('riskBadge').textContent = 'Kill-switch: ' + (s.risk?.kill_switch ? 'ON — trading stopped' : 'OFF');
-  $('riskBadge').className = 'pill ' + (s.risk?.kill_switch ? 'bg-red-500/20 text-red-300' : 'bg-emerald-500/20 text-emerald-300');
   $('killBtn').classList.toggle('hidden', !!s.risk?.kill_switch);
   $('unkillBtn').classList.toggle('hidden', !s.risk?.kill_switch);
+  $('connBadge').textContent = s.connected ? 'Connected — Demo' : 'Not connected';
   const c = s.configured||{};
   const items = [
     ['eToro app (client keys)', c.etoro_client, c.etoro_client ? 'Set in Vercel' : 'Not set — add ETORO_CLIENT_ID / SECRET in Vercel'],
@@ -183,113 +266,167 @@ async function loadStatus(){
     ['Jev — Premium AI', c.jev_openrouter, c.jev_openrouter ? 'Ready' : 'Not set — add OPENROUTER_API_KEY in Vercel'],
     ['eToro Demo connection', s.connected, s.connected ? 'Connected — Demo, read-only' : 'Not connected yet'],
   ];
-  $('setup').innerHTML = items.map(([n, ok, d]) =>
-    `<div class="bg-slate-900 rounded-xl p-3"><div class="${ok?'ok':'warn'} font-bold">${ok?'✓':'○'} ${esc(n)}</div><div class="sub mt-1">${esc(d)}</div></div>`).join('');
+  $('setup').innerHTML = items.map(([n, ok, d]) => `<div class="card-flat"><div class="${ok?'up':'warn-t'} font-bold">${ok?'✓':'○'} ${esc(n)}</div><div class="sub mt-1">${esc(d)}</div></div>`).join('');
   $('riskList').innerHTML = `
-    <div class="flex justify-between"><dt>Max paper trade</dt><dd class="font-bold">€${s.risk?.max_position_eur} (${s.risk?.max_position_pct}% of portfolio)</dd></div>
-    <div class="flex justify-between"><dt>Daily loss limit</dt><dd class="font-bold">−${s.risk?.daily_loss_limit_pct}%</dd></div>
-    <div class="flex justify-between"><dt>Kill-switch</dt><dd class="font-bold ${s.risk?.kill_switch?'bad':'ok'}">${s.risk?.kill_switch?'ON — trading stopped':'OFF'}</dd></div>
-    <div class="flex justify-between"><dt>Live trading</dt><dd class="font-bold bad">NOT ENABLED</dd></div>`;
-  $('connBadge').textContent = s.connected ? 'Connected — Demo' : 'Not connected';
-  $('connBadge').className = 'pill ' + (s.connected ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-700 text-slate-200');
+    <div class="flex justify-between"><dt>Max paper trade</dt><dd class="font-bold tnum">€${s.risk?.max_position_eur} (${s.risk?.max_position_pct}% of portfolio)</dd></div>
+    <div class="flex justify-between"><dt>Daily loss limit</dt><dd class="font-bold tnum">−${s.risk?.daily_loss_limit_pct}%</dd></div>
+    <div class="flex justify-between"><dt>Kill-switch</dt><dd class="font-bold ${s.risk?.kill_switch?'down':'up'}">${s.risk?.kill_switch?'ON — trading stopped':'OFF'}</dd></div>
+    <div class="flex justify-between"><dt>Live trading</dt><dd class="font-bold down">NOT ENABLED</dd></div>`;
+  $('kpiAi').textContent = (c.deepseek && c.jev_openrouter) ? 'Ready' : (c.deepseek ? 'DeepSeek only' : 'Not set');
+  $('kpiAiSub').textContent = (c.deepseek && c.jev_openrouter) ? 'Both AIs ready' : (c.deepseek ? 'Jev (Premium) key missing' : 'Add DEEPSEEK_API_KEY in Vercel to use the AI');
   return s;
 }
 async function loadScan(){
-  const {data:s} = await j('/api/scan');
-  const row = r => `<div class="bg-slate-900 rounded-xl p-3 flex justify-between gap-2"><div><strong>${esc(r.ticker)}</strong> <span class="sub">${esc(r.label||'')}</span><div class="sub">${verdict(r.momentum_pct, r.above_200d)}</div></div><div class="text-right"><div class="font-bold ${r.momentum_pct>=0?'ok':'bad'}">${r.momentum_pct>=0?'+':''}${r.momentum_pct}%</div><div class="sub">12m ${r.ret_12m_pct}% · ${r.above_200d?'above':'below'} 200d</div></div></div>`;
-  $('scanTop').innerHTML = (s.top||[]).map(row).join('') || '<p class="sub">Scan unavailable.</p>';
-  $('scanBottom').innerHTML = (s.bottom||[]).map(row).join('');
+  const {data:s} = await j('/api/scan'); scanData = s;
+  const all = [...(s.top||[]), ...(s.bottom||[])].sort((a,b)=>b.momentum_pct-a.momentum_pct);
+  const max = Math.max(...all.map(r=>Math.abs(r.momentum_pct)), 1);
+  $('momBars').innerHTML = all.map(r => {
+    const w = Math.abs(r.momentum_pct)/max*100;
+    return `<div><div class="flex justify-between text-sm"><span><strong>${esc(r.ticker)}</strong> <span class="sub">${esc(r.label||'')}</span></span><span class="tnum font-bold ${r.momentum_pct>=0?'up':'down'}">${arrow(r.momentum_pct)} ${fmtPct(r.momentum_pct)}</span></div>
+    <div class="h-bar mt-1"><div style="width:${w}%;background:${r.momentum_pct>=0?'var(--up)':'var(--down)'}"></div></div>
+    <div class="sub">${verdict(r.momentum_pct, r.above_200d)}</div></div>`;
+  }).join('') || '<p class="sub">Scan unavailable right now — try Refresh. Nothing was invented.</p>';
   $('scanMeta').textContent = `Scanned ${s.n||0} markets · mode: ${s.mode||''} · DeepSeek ${s.deepseek_configured?'ready':'not set'} · Jev ${s.jev_configured?'ready':'not set'}`;
+  const top = (s.top||[])[0], bot = (s.bottom||[]).slice(-1)[0];
+  if(top){
+    $('dChanged').textContent = `${top.ticker} leads the scan at ${fmtPct(top.momentum_pct)} momentum`;
+    $('dChangedSub').textContent = `12-month return ${fmtPct(top.ret_12m_pct)}. Weakest: ${bot ? bot.ticker + ' ' + fmtPct(bot.momentum_pct) : '—'}.`;
+    $('kpiTop').textContent = top.ticker + ' ' + fmtPct(top.momentum_pct);
+    $('kpiTopSub').textContent = `12m ${fmtPct(top.ret_12m_pct)} · ${top.above_200d?'above':'below'} 200-day average`;
+    chartTicker = top.ticker; $('chartTicker').value = top.ticker in [...$('chartTicker').options].map(o=>o.value) ? top.ticker : 'USO';
+  }
+  $('dWhy').textContent = 'Momentum only — the trend that already happened.';
+  const s2 = statusData||{};
+  const attn = [];
+  if(s2.risk?.kill_switch) attn.push('Kill-switch is ON — trading is stopped');
+  if(!s2.configured?.deepseek) attn.push('DeepSeek is not configured yet');
+  if(!s2.connected) attn.push('eToro Demo is not connected yet');
+  $('dAttention').textContent = attn.length ? attn[0] : 'Nothing urgent.';
+  $('dAttentionSub').textContent = attn.length > 1 ? 'Also: ' + attn.slice(1).join(' · ') : 'All five gates still apply before any trade is suggested.';
+  setFresh();
   return s;
+}
+async function loadChart(){
+  const {ok, data} = await j('/api/history?ticker=' + encodeURIComponent(chartTicker));
+  if(!ok || !data.points?.length){ $('chartMeta').textContent = 'Price history unavailable right now — the chart will appear when the data source answers.'; return; }
+  let pts = data.points;
+  const days = {'1D':2,'1W':7,'1M':22,'1Y':252,'ALL':9999}[chartTf] || 252;
+  pts = pts.slice(-days);
+  const first = pts[0].v, last = pts[pts.length-1].v, chg = (last/first-1)*100;
+  $('chartMeta').textContent = `${chartTicker} · ${chartTf} · ${pts.length} days · ${arrow(chg)} ${fmtPct(chg)} over this period · as of ${pts[pts.length-1].t}`;
+  const up = chg >= 0;
+  if(chart) chart.destroy();
+  Chart.defaults.color = getComputedStyle(document.documentElement).getPropertyValue('--muted');
+  chart = new Chart($('perfChart'), {type:'line', data:{labels:pts.map(p=>p.t), datasets:[{label:chartTicker, data:pts.map(p=>p.v), borderColor: up ? '#34d399' : '#f87171', backgroundColor:'transparent', borderWidth:2, pointRadius:0, tension:.2}]},
+    options:{responsive:true, maintainAspectRatio:false, interaction:{mode:'index',intersect:false},
+      plugins:{legend:{display:false}, tooltip:{callbacks:{label:c=>' $' + Number(c.parsed.y).toLocaleString()}}},
+      scales:{x:{ticks:{maxTicksLimit:6}}, y:{ticks:{callback:v=>'$'+v}}}}});
 }
 async function loadPortfolio(){
   const {ok, data} = await j('/api/connect?action=portfolio');
-  if(!ok){ $('pfRaw').textContent = JSON.stringify(data, null, 2); $('pfTotal').textContent='—'; return; }
+  if(!ok){ $('pfRaw').textContent = JSON.stringify(data, null, 2); $('heroNote').textContent = 'Could not load the Demo portfolio: ' + (data.message || 'not connected. Connect eToro Demo first.'); return; }
   const p = data.portfolio || data;
   $('pfRaw').textContent = JSON.stringify(data, null, 2);
   const positions = p.positions || p.Positions || p.items || [];
   let total = p.totalValue ?? p.TotalValue ?? p.value ?? null;
   let cash = p.cash ?? p.Cash ?? p.availableCash ?? null;
   let pnl = p.totalPnl ?? p.TotalPnl ?? p.pnl ?? null;
+  const val = x => Number(x.value ?? x.Value ?? x.marketValue ?? x.MarketValue ?? 0);
+  const pl = x => Number(x.pnl ?? x.Pnl ?? x.profit ?? 0);
   if(Array.isArray(positions) && positions.length){
-    const val = x => x.value ?? x.Value ?? x.marketValue ?? x.MarketValue ?? 0;
-    const pl = x => x.pnl ?? x.Pnl ?? x.profit ?? 0;
-    if(total===null) total = positions.reduce((a,x)=>a+Number(val(x)||0),0);
-    if(pnl===null) pnl = positions.reduce((a,x)=>a+Number(pl(x)||0),0);
+    if(total===null) total = positions.reduce((a,x)=>a+val(x),0);
+    if(pnl===null) pnl = positions.reduce((a,x)=>a+pl(x),0);
     $('pfTable').querySelector('tbody').innerHTML = positions.map(x=>{
       const name = x.instrumentName ?? x.InstrumentName ?? x.name ?? x.ticker ?? x.symbol ?? 'Position';
-      return `<tr><td>${esc(name)}</td><td>${esc(x.units ?? x.Units ?? x.amount ?? '')}</td><td>${esc(val(x))}</td><td class="${Number(pl(x))>=0?'ok':'bad'}">${esc(pl(x))}</td></tr>`;
+      const p2 = pl(x);
+      return `<tr><td>${esc(name)}</td><td class="tnum">${esc(x.units ?? x.Units ?? x.amount ?? '')}</td><td class="tnum">${fmt$(val(x))}</td><td class="tnum ${p2>=0?'up':'down'}">${arrow(p2)} ${fmt$(p2)}</td></tr>`;
     }).join('');
-    if(chart) chart.destroy();
-    chart = new Chart($('allocChart'), {type:'doughnut', data:{labels:positions.map(x=>x.instrumentName??x.name??x.ticker??'?'), datasets:[{data:positions.map(x=>Number(val(x)||0)), backgroundColor:['#0ea5e9','#34d399','#fbbf24','#f87171','#a78bfa','#22d3ee','#f472b6']}]}, options:{plugins:{legend:{labels:{color:'#e5e7eb'}}}}});
+    if(allocChart) allocChart.destroy();
+    allocChart = new Chart($('allocChart'), {type:'doughnut', data:{labels:positions.map(x=>(x.instrumentName??x.name??x.ticker??'?')), datasets:[{data:positions.map(x=>val(x)), backgroundColor:['#38bdf8','#34d399','#fbbf24','#f87171','#a78bfa','#22d3ee','#f472b6'], borderWidth:0}]},
+      options:{responsive:true, maintainAspectRatio:false, cutout:'62%', plugins:{legend:{position:'right', labels:{color:getComputedStyle(document.documentElement).getPropertyValue('--text'), boxWidth:12}}, tooltip:{callbacks:{label:c=>` ${c.label}: ${fmt$(c.parsed)} (${total?Math.round(c.parsed/total*100):0}%)`}}}}});
   } else {
     $('pfTable').querySelector('tbody').innerHTML = '<tr><td colspan="4" class="sub">Portfolio data came back in a format this page does not split into rows yet — see “Raw portfolio data” below. No positions were invented.</td></tr>';
   }
-  $('pfTotal').textContent = total===null ? '—' : '$' + Number(total).toLocaleString();
-  $('pfCash').textContent = cash===null ? '—' : '$' + Number(cash).toLocaleString();
-  $('pfPnl').textContent = pnl===null ? '—' : (Number(pnl)>=0?'+':'') + '$' + Number(pnl).toLocaleString();
-  $('pfPnl').className = 'text-xl font-bold ' + (pnl!==null && Number(pnl)<0 ? 'bad' : 'ok');
+  $('heroValue').textContent = total===null ? '—' : fmt$(total);
+  const spy = (scanData?.top||[]).find(r=>r.ticker==='SPY') || (scanData?.bottom||[]).find(r=>r.ticker==='SPY');
+  const bench = spy ? spy.ret_12m_pct : null;
+  if(pnl!==null){
+    $('heroPnl').textContent = `${arrow(pnl)} ${fmt$(pnl)} profit/loss`;
+    $('heroPnl').className = 'tnum font-bold ' + (pnl>=0?'up':'down');
+    $('heroVs').textContent = bench===null ? 'vs benchmark (SPY data unavailable)' : `vs S&P 500 benchmark ${fmtPct(bench)} over 12 months`;
+  }
+  $('kpiCash').textContent = fmt$(cash); $('kpiPnl').textContent = pnl===null ? '—' : `${arrow(pnl)} ${fmt$(pnl)}`;
+  $('kpiPnl').className = 'tnum text-2xl font-bold mt-1 ' + (pnl!==null && pnl<0 ? 'down' : 'up');
+  $('heroNote').textContent = 'Demo money only — not real money. Values are from your eToro Demo account, read-only.';
+  setFresh();
 }
 async function loadPaper(){
   const {data} = await j('/api/paper-trades');
   $('paperList').innerHTML = (data.trades||[]).length
-    ? data.trades.map(t=>`<div class="bg-slate-900 rounded-lg p-2">PAPER ${esc(t.side||'').toUpperCase()} ${esc(t.ticker)} · €${esc(t.amount_eur)} · est. cost €${esc(t.estimated_round_trip_cost_eur)} · <span class="sub">${esc(t.ts||'')}</span></div>`).join('')
+    ? data.trades.map(t=>`<div class="card-flat" style="padding:10px">✓ Recorded (practice) — ${esc(t.side||'').toUpperCase()} ${esc(t.ticker)} · €${esc(t.amount_eur)} · est. cost €${esc(t.estimated_round_trip_cost_eur)} · <span class="sub tnum">${esc(t.ts||'')}</span></div>`).join('')
     : '<p class="sub">None yet. Saved ledger entries on file: ' + (data.saved_ledger_entries||0) + '.</p>';
 }
 async function loadActivity(){
   const {data} = await j('/api/activity');
   $('activity').innerHTML = (data.activity||[]).length
-    ? data.activity.map(a=>`<div class="bg-slate-900 rounded-lg p-2"><span class="sub">${esc(a.ts||'')}</span> <strong>${esc(a.kind||'')}</strong> — ${esc(a.message||'')}</div>`).join('')
+    ? data.activity.map(a=>`<div class="card-flat" style="padding:8px 10px"><span class="sub tnum">${esc(a.ts||'')}</span> <strong>${esc(a.kind||'')}</strong> — ${esc(a.message||'')}</div>`).join('')
     : '<p class="sub">Nothing yet in this session.</p>';
 }
 async function decide(){
   const t = $('tickerInput').value.trim().toUpperCase();
-  $('decisionOut').innerHTML = '<p class="sub">Asking DeepSeek and Jev… (if their keys are not set, this will say so honestly)</p>';
+  $('decisionOut').innerHTML = '<p class="sub">Asking DeepSeek and Jev… If their keys are not set, this will say so honestly instead of inventing an answer.</p>';
   const {data} = await j('/api/decision?ticker=' + encodeURIComponent(t));
-  if(data.error){ $('decisionOut').innerHTML = `<p class="bad">${esc(data.message||data.error)}</p>`; return; }
-  const gate = g => `<div class="gate"><span class="${g.passed?'ok':'bad'} font-bold">${g.passed?'✓':'✗'}</span><div><strong>${esc(g.name)}</strong><div class="sub">${esc(g.detail)}</div></div></div>`;
+  if(data.error){ $('decisionOut').innerHTML = `<p class="down">${esc(data.message||data.error)}</p>`; return; }
+  const gate = g => `<div class="card-flat" style="padding:10px"><div class="flex gap-2"><span class="${g.passed?'up':'down'} font-bold">${g.passed?'✓ Pass':'✗ Fail'}</span><div><strong>${esc(g.name)}</strong><div class="sub">${esc(g.detail)}</div></div></div></div>`;
   const ds = data.deepseek||{}, jv = data.jev||{};
   $('decisionOut').innerHTML = `
-    <div class="flex items-center gap-3 flex-wrap mb-3">
-      <span class="pill ${data.decision==='BUY'?'bg-emerald-500/20 text-emerald-300':'bg-slate-700 text-slate-200'}">${esc(data.decision)} — ${esc(t)}</span>
-      <span class="sub">${esc(data.decision_plain||'')}</span>
-    </div>
-    <div class="grid md:grid-cols-2 gap-2 mb-4">${(data.gates||[]).map(gate).join('')}</div>
-    <div class="grid md:grid-cols-2 gap-3">
-      <div class="bg-slate-900 rounded-xl p-3"><strong>DeepSeek — Free</strong> <span class="sub">(${esc(ds.model||'')})</span><div class="mt-1">Verdict: <strong>${esc(ds.verdict||'')}</strong></div><div class="sub">${esc(ds.reason||ds.text||'')}</div>${ds.text?`<details class="sub mt-2"><summary>Full DeepSeek answer</summary><pre class="whitespace-pre-wrap text-xs mt-1">${esc(ds.text)}</pre></details>`:''}</div>
-      <div class="bg-slate-900 rounded-xl p-3"><strong>Jev — Premium</strong> <span class="sub">(${esc(jv.model||'')})</span><div class="mt-1">Chance of +5% in 30 days: <strong>${jv.p!==undefined && jv.p!==null ? Math.round(jv.p*100)+'%':'not available'}</strong></div><div class="sub">${esc(jv.reason||'')}</div></div>
+    <p class="text-lg"><span class="pill ${data.decision==='BUY'?'up-bg up':' '}" style="${data.decision==='BUY'?'':'background:var(--surface-3)'}">${data.decision==='BUY'?'↑ BUY — all five gates passed':'→ NO TRADE'}</span>
+    <span class="ml-2">${esc(data.decision_plain||'')}</span></p>
+    <details class="mt-3" open><summary class="font-bold">See the evidence — all five gates</summary>
+      <div class="grid md:grid-cols-2 gap-2 mt-2">${(data.gates||[]).map(gate).join('')}</div>
+    </details>
+    <div class="grid md:grid-cols-2 gap-3 mt-3">
+      <div class="card-flat"><strong>DeepSeek — Free</strong> <span class="sub">(${esc(ds.model||'')})</span><div class="mt-1">Verdict: <strong>${esc(ds.verdict||'')}</strong></div><div class="sub">${esc(ds.reason||'')}</div>${ds.text?`<details class="sub mt-2"><summary>Full DeepSeek answer</summary><pre class="whitespace-pre-wrap text-xs mt-1">${esc(ds.text)}</pre></details>`:''}</div>
+      <div class="card-flat"><strong>Jev — Premium</strong> <span class="sub">(${esc(jv.model||'')})</span><div class="mt-1">Chance of +5% in 30 days: <strong>${jv.p!==undefined && jv.p!==null ? Math.round(jv.p*100)+'%':'not available'}</strong></div><div class="sub">${esc(jv.reason||'')}</div></div>
     </div>
     ${(data.reasons||[]).length?`<p class="sub mt-3">Why not a trade: ${esc(data.reasons.join(' · '))}</p>`:''}
     <p class="sub mt-2">This is a suggestion for a practice trade, not a guarantee — and it places no order.</p>`;
   loadActivity();
 }
+function restatePaper(){
+  const t = $('ptTicker').value.trim().toUpperCase()||'—', side = $('ptSide').value, amt = Number($('ptAmount').value||0), stop = Number($('ptStop').value||0);
+  $('ptRestate').textContent = `You will record a paper ${side.toUpperCase()} of ${t} for €${amt.toFixed(2)}. Estimated round-trip cost €${(amt*0.01).toFixed(2)}. If it falls ${stop}% you lose about €${(amt*stop/100).toFixed(2)} (paper). Nothing real is bought.`;
+}
+['ptTicker','ptSide','ptAmount','ptStop'].forEach(id=>$(id).addEventListener('input', restatePaper));
+$('themeBtn').onclick = ()=>{ const h=document.documentElement; h.dataset.theme = h.dataset.theme==='dark' ? 'light' : 'dark'; if(chart) loadChart(); };
 $('connectBtn').onclick = async ()=>{ const {data} = await j('/api/connect?action=start'); if(data.redirect_to) location.href = data.redirect_to; else alert(data.message || JSON.stringify(data)); };
 $('disconnectBtn').onclick = async ()=>{ await j('/api/connect?action=disconnect'); refreshAll(); };
-$('refreshBtn').onclick = refreshAll;
-$('scanBtn').onclick = loadScan;
+$('refreshBtnTop').onclick = refreshAll;
+$('scanBtn').onclick = async ()=>{ await loadScan(); loadChart(); };
 $('loadPortfolioBtn').onclick = loadPortfolio;
 $('decideBtn').onclick = decide;
+$('chartTicker').onchange = e=>{ chartTicker = e.target.value; loadChart(); };
+$('tfSeg').querySelectorAll('button').forEach(b=>b.onclick=()=>{ chartTf=b.dataset.tf; $('tfSeg').querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed', String(x===b))); loadChart(); });
 $('killBtn').onclick = async ()=>{ if(!confirm('Stop ALL trading in this app?')) return; await j('/api/risk', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({kill_switch:true, reason:'manual kill-switch from dashboard'})}); refreshAll(); };
 $('unkillBtn').onclick = async ()=>{ await j('/api/risk', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({kill_switch:false})}); refreshAll(); };
-$('ptAmount').oninput = ()=>{ $('ptCost').textContent = '€' + (Number($('ptAmount').value||0)*0.01).toFixed(2); };
 $('paperForm').onsubmit = async e => {
   e.preventDefault();
   const body = {ticker:$('ptTicker').value.trim().toUpperCase(), side:$('ptSide').value, amount_eur:Number($('ptAmount').value), stop_pct:Number($('ptStop').value)||null, target_pct:Number($('ptTarget').value)||null, price:Number($('ptPrice').value)||null, confirm_understand:$('ptConfirm').checked};
   const {ok, data} = await j('/api/paper-trades', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
   $('paperMsg').textContent = ok ? `Recorded: ${data.trade.id}. No real money moved.` : ('Could not record: ' + (data.message||data.error||'error'));
-  $('paperMsg').className = 'text-sm mt-3 ' + (ok?'ok':'bad');
+  $('paperMsg').className = 'text-sm mt-3 ' + (ok?'up':'down');
   loadPaper(); loadActivity();
 };
 $('liveForm').onsubmit = e => {
   e.preventDefault();
-  if(!$('lvConfirm').checked){ $('liveTicket').innerHTML = '<p class="bad">Tick the “I understand” box first.</p>'; return; }
-  if($('lvType').value.trim().toUpperCase() !== 'LIVE'){ $('liveTicket').innerHTML = '<p class="bad">Type LIVE to see the ticket.</p>'; return; }
-  $('liveTicket').innerHTML = `<div class="bg-amber-900/40 border border-amber-700 rounded-xl p-4">
+  if(!$('lvConfirm').checked){ $('liveTicket').innerHTML = '<p class="down">Tick the “I understand” box first.</p>'; return; }
+  if($('lvType').value.trim().toUpperCase() !== 'LIVE'){ $('liveTicket').innerHTML = '<p class="down">Type LIVE to see the ticket.</p>'; return; }
+  $('liveTicket').innerHTML = `<div class="card-flat" style="background:var(--warn-bg)">
     <strong>MANUAL TICKET — this places NOTHING</strong>
     <p class="mt-2 text-sm">Buy <strong>${esc($('lvTicker').value.trim().toUpperCase())}</strong> for <strong>€${esc($('lvAmount').value)}</strong> in the eToro app, yourself.</p>
-    <p class="sub mt-1">Steps: open eToro → search the ticker → check the price, fees and your balance → place the order there → come back here and record it as a paper trade if you want it tracked. If anything looks wrong, do not place it.</p></div>`;
+    <p class="sub mt-1">Steps: open eToro → search the ticker → check the price, fees and your balance → place the order there → come back here and record it as a paper trade if you want it tracked. If anything looks wrong, do not place it. Not financial advice.</p></div>`;
 };
-async function refreshAll(){ await loadStatus(); await loadScan(); await loadPaper(); await loadActivity(); }
+async function refreshAll(){ await loadStatus(); await loadScan(); await loadChart(); await loadPaper(); await loadActivity(); restatePaper(); }
 refreshAll();
 </script>
 </body></html>

@@ -113,6 +113,50 @@ sizes, or places a trade.
 | `GET /api/activity` | Audit log (in-memory, capped at 200) |
 | `GET /api/connect?action=status\|start\|callback\|portfolio\|disconnect` | eToro OAuth, Demo read-only |
 
+## UI/UX rules applied (2026 professional dashboard standards)
+
+Sources: uxmagic.ai Dashboard UI Trends 2026, think.design, bradyux.com,
+blog.requestum.com, wandr.studio, lollypop.design, designpixil.com,
+shadcn/ui + Tailwind v4 guides.
+
+1. **Decision-first:** the top strip answers in order — What changed?
+   Why? What needs attention? What can I safely do next? — before any
+   data dump. Hero metric first, supporting KPIs next, detail behind
+   a click (progressive disclosure, inverted pyramid).
+2. **Brutal hierarchy:** one hero number (Demo portfolio value) + one
+   chart at top, 4 KPI cards below, trends in the middle, tables and
+   expert detail (risk, activity, setup) in `<details>` at the bottom.
+   Top-left = most critical. Zones are separated by subtle background
+   shifts, not borders everywhere.
+3. **Fintech specifics:** tabular numerals everywhere (`font-variant-numeric:
+   tabular-nums`, class `.tnum`), large high-contrast hero price,
+   green/red only with ↑/↓ arrows + text labels (never colour alone),
+   freshness timestamp + stale labelling, timeframe selectors
+   1D/1W/1M/1Y/ALL next to the chart (real data from
+   `GET /api/history?ticker=...`), donut for allocation with $ + %
+   labels, one line chart (max 1 series shown), horizontal bars for
+   momentum comparisons. No pie charts.
+4. **Design system:** shadcn/ui-style, Tailwind v4 browser build,
+   CSS-variable tokens, dark primary with a light-mode toggle,
+   one card style, one table style, Inter/system font, Lucide-style
+   inline SVG icons (no emoji as UI icons), 8px spacing scale.
+5. **Calm real-time:** no flashing/jitter on updates, stale data
+   labelled stale after 15 min, loading/empty/error states explain
+   what will appear, when, and what to do (e.g. "DeepSeek not
+   configured yet").
+6. **Error prevention:** the paper ticket restates amount, ticker,
+   side, fees and the loss at the stop in plain language before
+   submit, requires the "I understand I can lose money" tick,
+   separates recorded (practice) from settled, and puts "not
+   financial advice" where the decision happens.
+7. **Accessibility + responsive:** keyboard-reachable controls with
+   visible focus, skip link, aria labels, 200%-zoom-friendly layout,
+   stacked mobile layout + fixed bottom nav on small screens.
+8. **Density:** sparse executive view by default (decision strip +
+   hero + 4 KPIs); expert detail one click away in `<details>`.
+9. **Cohesion:** one token palette, consistent deltas (vs previous
+   period / vs S&P 500 benchmark) on every number.
+
 ## Limits to know
 
 - On Vercel, the in-memory paper-trade and activity lists reset

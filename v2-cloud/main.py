@@ -130,6 +130,27 @@ def scan():
             "etoro_configured": bool(os.environ.get("ETORO_API_KEY") and os.environ.get("ETORO_USER_KEY")),
             "trade_republic_configured": False, "top": rows[:5], "bottom": rows[-5:], "n": len(rows)}
 
+@app.get("/api/history")
+def history(ticker: str = "USO"):
+    """Price history (1y daily closes) for the performance chart + timeframe selectors.
+    Returns raw closes with dates; the frontend filters by 1D/1W/1M/1Y/ALL. No advice, no prediction."""
+    t = ticker.strip().upper()
+    if not _valid_ticker(t):
+        return JSONResponse({"error": "bad_ticker"}, status_code=400)
+    try:
+        import requests as _rq
+        r = _rq.get(f"https://query1.finance.yahoo.com/v8/finance/chart/{t}",
+                    params={"range": "1y", "interval": "1d"},
+                    headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+        res = r.json().get("chart", {}).get("result", [{}])[0]
+        ts = res.get("timestamp", [])
+        closes = res.get("indicators", {}).get("quote", [{}])[0].get("close", [])
+        pts = [{"t": datetime.fromtimestamp(x, tz=timezone.utc).date().isoformat(), "v": round(c, 2)}
+               for x, c in zip(ts, closes) if c is not None]
+        return {"ticker": t, "points": pts, "n": len(pts), "as_of": _now()}
+    except Exception as e:
+        return JSONResponse({"error": "history_unavailable", "message": str(e)}, status_code=502)
+
 @app.get("/api/status")
 def status(request: Request):
     """Dashboard status: mode, what is configured, risk limits. Never returns secret values."""
