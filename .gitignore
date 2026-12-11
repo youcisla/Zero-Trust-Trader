@@ -112,3 +112,10 @@ KILL_SWITCH
 # Local MCP client configs carry bearer tokens; never committed.
 .mcp.json
 .codex/config.toml
+
+# v4 app (repo root)
+APPROVED
+trade_republic_export.csv
+*export*.csv
+keyfile.pem
+*.pem
