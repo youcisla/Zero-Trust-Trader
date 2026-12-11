@@ -1,3 +1,7 @@
+@AGENTS.md
+
+<!-- CLAUDE.md starts with @AGENTS.md so Claude Code, Codex, Copilot and Cursor share one contract. Claude-only rules follow. -->
+
 # CLAUDE.md — Zero-Trust Trader (v2-cloud)
 
 ## Project
