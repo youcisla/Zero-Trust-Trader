@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Zero-Trust Trader — Connect eToro Demo (Read-only)</title>
+<style>body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 20px;line-height:1.5}
+button{font-size:16px;padding:12px 20px;border-radius:10px;border:0;background:#111;color:#fff;cursor:pointer}
+button.secondary{background:#eee;color:#111} pre{background:#f4f4f4;padding:12px;border-radius:8px;overflow:auto}
+.warn{background:#fff3cd;padding:12px;border-radius:8px}</style></head>
+<body>
+<h1>Zero-Trust Trader</h1>
+<p><strong>Connect your eToro Demo account — read-only.</strong></p>
+<p class="warn">You log in on eToro's own page. We never see your password.
+We never store your token in a database — it's kept only in an encrypted cookie in your browser.
+We only read your Demo portfolio. No trading, no Real account, no withdrawals.</p>
+<p id="status">Checking…</p>
+<button id="connect">Connect eToro (Demo, Read-only)</button>
+<button id="disconnect" class="secondary">Disconnect</button>
+<button id="portfolio" class="secondary">Show Demo portfolio</button>
+<pre id="out"></pre>
+<p>Not financial advice. Demo data only. Disconnect anytime — it also revokes the token at eToro.</p>
+<script>
+async function j(u){const r=await fetch(u);return r.json()}
+async function refresh(){const s=await j('/api/connect?action=status');document.getElementById('status').textContent=s.connected?'Connected — Demo, read-only':'Not connected';document.getElementById('out').textContent=JSON.stringify(s,null,2)}
+document.getElementById('connect').onclick=async()=>{const s=await j('/api/connect?action=start');if(s.redirect_to)location.href=s.redirect_to;else document.getElementById('out').textContent=JSON.stringify(s,null,2)};
+document.getElementById('disconnect').onclick=async()=>{await j('/api/connect?action=disconnect');refresh()};
+document.getElementById('portfolio').onclick=async()=>{document.getElementById('out').textContent=JSON.stringify(await j('/api/connect?action=portfolio'),null,2)};
+refresh();
+</script></body></html>

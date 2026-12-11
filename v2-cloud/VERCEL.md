@@ -37,3 +37,13 @@ Vercel env vars are NOT in the repo — `vercel.json` here contains only the cro
 - eToro API: YES in code, needs ETORO_API_KEY + ETORO_USER_KEY, Demo first.
 - Trade Republic: NO official API — CSV export only, pytr unofficial.
 - Vercel: YES for dashboard + daily scan, NO for always-on minute bot.
+
+## Multi-user eToro connect (read-only Demo, v1)
+- Flow: `api/connect.py` — OAuth 2.0 / OIDC + PKCE, discovery at https://www.etoro.com/.well-known/openid-configuration
+- Endpoints: /api/connect?action=start|callback|portfolio|status|disconnect
+- Token storage: encrypted httpOnly cookie only (Fernet, APP_SECRET). No DB, no token in repo/log.
+- Portfolio call ONLY: GET /trading/info/demo/portfolio. No trading endpoint in this file.
+- Register app at https://api-portal.etoro.com/ , then set in Vercel env vars:
+  ETORO_CLIENT_ID, ETORO_CLIENT_SECRET, ETORO_REDIRECT_URI, APP_SECRET
+- Without those, /api/connect?action=start returns 501 not_configured.
+- Page: index.html — Connect / Disconnect / Show Demo portfolio.
