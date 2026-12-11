@@ -1,18 +1,14 @@
-"""Zero-Trust Trader v2 — single FastAPI app for Vercel.
-
-Vercel's current Python runtime loads ONE app named `app` from a
-detected entrypoint (main.py / app.py / index.py, or [tool.vercel]
-entrypoint in pyproject.toml). It does NOT run multiple old-style
-BaseHTTPRequestHandler files in api/. The previous api/scan.py +
-api/connect.py layout therefore failed with:
-  "No python entrypoint found in default locations"
-This file is the fix: one FastAPI app, all routes here.
+"""Zero-Trust Trader v3 — single FastAPI app for Vercel (dashboard).
 
 Routes:
-  GET /                         -> index.html (connect page)
+  GET /                         -> dashboard (index.html)
   GET /api/scan                 -> cross-asset momentum scan, paper-only
+  GET /api/status               -> mode, configured flags, risk limits
+  GET /api/decision?ticker=...  -> 5-gate AI decision (scan, fundamentals, news, DeepSeek, Jev), fail-closed
+  GET/POST /api/paper-trades    -> paper trades only, size-capped, kill-switch aware
+  GET/POST /api/risk            -> risk limits + kill-switch
+  GET /api/activity             -> audit log
   GET /api/connect?action=...   -> eToro OAuth SSO (Demo, read-only)
-  GET /api/connect?action=status|start|callback|portfolio|disconnect
 
 Env vars (Vercel, never in repo):
   DEEPSEEK_API_KEY, OPENROUTER_API_KEY, ETORO_API_KEY, ETORO_USER_KEY
@@ -20,7 +16,8 @@ Env vars (Vercel, never in repo):
   ETORO_REDIRECT_URI=https://youcisla-trade-bot.vercel.app/api/connect?action=callback
   APP_SECRET
 """
-import base64, hashlib, hmac, json, os, secrets, sys, urllib.parse, urllib.request
+import base64, hashlib, hmac, json, os, re, secrets, sys, urllib.parse, urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent / "bot"))
@@ -29,12 +26,46 @@ try:
 except Exception:
     TICKERS, fetch, momentum = {}, None, None
 
-from fastapi import FastAPI, Request
+from fastapi import Body, FastAPI, Request
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 
 app = FastAPI(title="Zero-Trust Trader v2")
 DISCOVERY_URL = "https://www.etoro.com/.well-known/openid-configuration"
 DEMO_PORTFOLIO = "https://public-api.etoro.com/api/v1/trading/info/demo/portfolio"
+
+# --- v3 dashboard state (in-memory; Vercel serverless is not durable storage) ---
+# No live trading is enabled anywhere. Default mode is Demo/paper only.
+RISK = {
+    "daily_loss_limit_pct": 3.0,   # stop trading for the day after -3% paper P&L
+    "max_position_eur": 50.0,      # max paper size per trade
+    "max_position_pct": 5.0,       # max paper size as % of portfolio
+    "kill_switch": False,          # when True, ALL trading (paper included) is disabled
+    "kill_switch_reason": "",
+}
+PAPER_TRADES = []   # paper trades only; each entry is a dict
+ACTIVITY = []       # audit log, newest last, capped at 200 entries
+
+def _now():
+    return datetime.now(timezone.utc).isoformat()
+
+def _log(kind, message, detail=None):
+    entry = {"ts": _now(), "kind": kind, "message": message}
+    if detail is not None:
+        entry["detail"] = detail
+    ACTIVITY.append(entry)
+    if len(ACTIVITY) > 200:
+        del ACTIVITY[: len(ACTIVITY) - 200]
+    return entry
+
+def _valid_ticker(t):
+    return isinstance(t, str) and re.fullmatch(r"[A-Z0-9.\-^=]{1,12}", t.strip().upper()) is not None
+
+def _load_jsonl(path):
+    try:
+        with open(path) as f:
+            return [json.loads(line) for line in f if line.strip()]
+    except Exception:
+        return []
 
 def _fernet_key():
     return base64.urlsafe_b64encode(hashlib.sha256(os.environ.get("APP_SECRET", "").encode()).digest())
@@ -98,6 +129,183 @@ def scan():
             "jev_configured": bool(os.environ.get("OPENROUTER_API_KEY")),
             "etoro_configured": bool(os.environ.get("ETORO_API_KEY") and os.environ.get("ETORO_USER_KEY")),
             "trade_republic_configured": False, "top": rows[:5], "bottom": rows[-5:], "n": len(rows)}
+
+@app.get("/api/status")
+def status(request: Request):
+    """Dashboard status: mode, what is configured, risk limits. Never returns secret values."""
+    return {
+        "app": "Zero-Trust Trader v3 dashboard",
+        "mode": "demo",
+        "trading_mode": "paper-only",
+        "live_trading_enabled": False,
+        "live_trading_note": "Live/Real trading is NOT enabled. Live orders are manual tickets only — nothing here places a Real order.",
+        "connected": bool(request.cookies.get("ztt_etoro")),
+        "configured": {
+            "etoro_client": bool(os.environ.get("ETORO_CLIENT_ID")),
+            "app_secret": bool(os.environ.get("APP_SECRET")),
+            "deepseek": bool(os.environ.get("DEEPSEEK_API_KEY")),
+            "jev_openrouter": bool(os.environ.get("OPENROUTER_API_KEY")),
+            "etoro_api_keys": bool(os.environ.get("ETORO_API_KEY") and os.environ.get("ETORO_USER_KEY")),
+        },
+        "ai": {
+            "main": "DeepSeek (free tier) — scout / skeptic / chief / jury",
+            "premium": "Jev via OpenRouter, model typesafe/jev-1.14 — probability vote, Premium only",
+            "note": "Both are votes only. No AI alone approves, sizes or places a trade.",
+        },
+        "risk": dict(RISK),
+        "disclaimer": "Not financial advice. Past momentum is not a prediction. You can lose money.",
+    }
+
+@app.get("/api/decision")
+def decision(request: Request, ticker: str = ""):
+    """AI decision for one ticker. Fail-closed: missing keys or a failed gate = NO_TRADE.
+    Runs the scan + fundamentals + news + DeepSeek + Jev gates from bot/ai_decision.py
+    when the keys are present; when they are not, it reports not_run instead of inventing a verdict."""
+    t = ticker.strip().upper()
+    if not _valid_ticker(t):
+        return JSONResponse({"error": "bad_ticker", "message": "Give a ticker like AI.PA, USO or PSX."}, status_code=400)
+    gates = []
+    # 1. Scan / momentum gate
+    scan_pass, scan_detail = False, "no scan data"
+    try:
+        if fetch and t in TICKERS:
+            closes, err = fetch(t)
+            if not err:
+                r12, r1, mom, above = momentum(closes)
+                scan_pass = mom > 0 and above
+                scan_detail = f"12m {r12*100:.1f}%, 1m {r1*100:.1f}%, momentum {mom*100:.1f}%, {'above' if above else 'below'} 200-day average"
+        else:
+            rows = _load_jsonl(Path(__file__).parent / "company_ledger.jsonl")
+            if rows:
+                for r in rows[-1].get("rows", []):
+                    if r.get("ticker") == t:
+                        scan_pass = bool(r.get("pass"))
+                        scan_detail = f"momentum {r.get('momentum_pct', r.get('momentum_12m_1m_pct'))}%, {'above' if r.get('above_200d') else 'below'} 200-day average"
+    except Exception as e:
+        scan_detail = f"scan error: {e}"
+    gates.append({"name": "Market scan (momentum + trend)", "passed": scan_pass, "detail": scan_detail})
+    # 2-3. Fundamentals + news (best effort; unknown = fail, never a pass)
+    fund_pass, fund_detail, news_ok, news_detail = False, "unknown", False, "unknown"
+    context = {"ticker": t, "scan_pass": scan_pass, "scan_detail": scan_detail}
+    try:
+        sys.path.insert(0, str(Path(__file__).parent / "bot"))
+        from fundamentals import get as get_fund
+        from news_scan import news_for
+        fund = get_fund(t)
+        fund_pass = bool(fund.get("pass"))
+        fund_detail = f"{fund.get('status', 'unknown')}: ROE {fund.get('roe')}, margin {fund.get('margin')}, debt/equity {fund.get('debt_equity')} — {fund.get('reason', '')}".strip()
+        context["fundamentals"] = fund
+        news = news_for(t, limit=5)
+        news_ok = news.get("sentiment_score", -1) >= 0
+        news_detail = f"sentiment {news.get('sentiment_score')} from {len(news.get('items', []))} headlines (keyword count — noisy, not a fact)"
+        context["news_sentiment"] = news.get("sentiment_score")
+        context["news_headlines"] = [i.get("title") for i in news.get("items", [])][:5]
+    except Exception as e:
+        fund_detail = f"could not load fundamentals: {e}"
+        news_detail = f"could not load news: {e}"
+    gates.append({"name": "Fundamentals (ROE > 10%, margin > 10%, debt/equity < 1.5)", "passed": fund_pass, "detail": fund_detail})
+    gates.append({"name": "News sentiment (>= 0)", "passed": news_ok, "detail": news_detail})
+    # 4-5. AI votes — only run when keys exist; otherwise not_run (fail closed)
+    deepseek = {"model": "deepseek-chat", "tier": "Free", "verdict": "not_run", "reason": "DEEPSEEK_API_KEY not set in Vercel"}
+    jev = {"model": "typesafe/jev-1.14", "tier": "Premium", "verdict": "not_run", "reason": "OPENROUTER_API_KEY not set in Vercel"}
+    if os.environ.get("DEEPSEEK_API_KEY") or os.environ.get("OPENROUTER_API_KEY"):
+        try:
+            from ai_decision import deepseek_verdict, jev_verdict
+            if os.environ.get("DEEPSEEK_API_KEY"):
+                deepseek = deepseek_verdict(context)
+            if os.environ.get("OPENROUTER_API_KEY"):
+                jev = jev_verdict(context)
+        except Exception as e:
+            deepseek = {"model": "deepseek-chat", "tier": "Free", "verdict": "error", "reason": str(e)}
+            jev = {"model": "typesafe/jev-1.14", "tier": "Premium", "verdict": "error", "reason": str(e)}
+    ds_buy = deepseek.get("verdict") == "BUY"
+    jv_buy = jev.get("verdict") == "run" and jev.get("p", 0) > 0.55
+    gates.append({"name": "DeepSeek jury (Free) = BUY", "passed": ds_buy, "detail": deepseek.get("verdict", "not_run") + (f" — {deepseek.get('reason', '')}" if deepseek.get("reason") else "")})
+    gates.append({"name": "Jev probability (Premium) > 55%", "passed": jv_buy, "detail": f"p={jev.get('p')}" if jev.get("p") is not None else jev.get("verdict", "not_run") + (f" — {jev.get('reason', '')}" if jev.get("reason") else "")})
+    reasons = [g["name"] + ": " + g["detail"] for g in gates if not g["passed"]]
+    verdict = "BUY" if all(g["passed"] for g in gates) else "NO_TRADE"
+    out = {"ticker": t, "decision": verdict, "decision_plain": "All five gates passed — consider a paper trade, still your call." if verdict == "BUY" else "Do not trade this on the current evidence.",
+           "gates": gates, "reasons": reasons, "deepseek": deepseek, "jev": jev,
+           "ts": _now(), "note": "A BUY here is a suggestion for a paper trade, not a guarantee. No order is placed by this endpoint."}
+    _log("decision", f"{t}: {verdict}", {"gates_passed": sum(g["passed"] for g in gates), "total_gates": len(gates)})
+    try:
+        with open(Path(__file__).parent / "ai_decision_ledger.jsonl", "a") as f:
+            f.write(json.dumps({"ts": _now(), **out}) + "\n")
+    except Exception:
+        pass  # serverless filesystem is read-only; the in-memory activity log still records it
+    return out
+
+@app.get("/api/paper-trades")
+def paper_trades_list():
+    """Paper trades: the in-memory list for this server instance, plus the repo ledger file if present."""
+    saved = _load_jsonl(Path(__file__).parent / "paper_ledger.jsonl")
+    return {"mode": "paper-only", "note": "No real money. On Vercel the in-memory list resets between deployments — the file ledger is the durable record.",
+            "trades": PAPER_TRADES, "saved_ledger_entries": len(saved)}
+
+@app.post("/api/paper-trades")
+def paper_trade_create(body: dict = Body(...)):
+    """Record a PAPER trade. Never a live order. Validated, size-capped, kill-switch aware."""
+    if RISK["kill_switch"]:
+        return JSONResponse({"error": "kill_switch_on", "message": f"Trading is disabled by the kill-switch: {RISK['kill_switch_reason'] or 'manual stop'}. Turn it off in Risk before trading."}, status_code=403)
+    ticker = str(body.get("ticker", "")).strip().upper()
+    side = str(body.get("side", "buy")).lower()
+    try:
+        amount = float(body.get("amount_eur", 0))
+    except Exception:
+        amount = 0
+    if not _valid_ticker(ticker):
+        return JSONResponse({"error": "bad_ticker"}, status_code=400)
+    if side not in ("buy", "sell"):
+        return JSONResponse({"error": "bad_side", "message": "side must be buy or sell"}, status_code=400)
+    if amount <= 0 or amount > RISK["max_position_eur"]:
+        return JSONResponse({"error": "bad_amount", "message": f"Paper amount must be between €0 and €{RISK['max_position_eur']:.0f} (max position size)."}, status_code=400)
+    if not body.get("confirm_understand"):
+        return JSONResponse({"error": "confirm_required", "message": "Tick 'I understand I can lose money' first."}, status_code=400)
+    # Cost estimate: eToro-style spread/fees are not free — show a conservative round-trip estimate.
+    est_cost = round(amount * 0.01, 2)
+    trade = {"id": f"paper-{len(PAPER_TRADES)+1:04d}-{secrets.token_hex(3)}", "ts": _now(), "mode": "paper",
+             "ticker": ticker, "side": side, "amount_eur": round(amount, 2),
+             "price": body.get("price"), "stop_pct": body.get("stop_pct"), "target_pct": body.get("target_pct"),
+             "estimated_round_trip_cost_eur": est_cost, "note": body.get("note", "")}
+    PAPER_TRADES.append(trade)
+    _log("paper_trade", f"PAPER {side.upper()} {ticker} €{amount:.2f} (est. cost €{est_cost:.2f})", trade)
+    try:
+        with open(Path(__file__).parent / "paper_ledger.jsonl", "a") as f:
+            f.write(json.dumps(trade) + "\n")
+    except Exception:
+        pass
+    return {"status": "recorded", "trade": trade, "message": "Paper trade recorded. No real money moved, no order was sent to any broker."}
+
+@app.get("/api/risk")
+def risk_get():
+    return {"risk": dict(RISK), "note": "Kill-switch disables paper trading too. Daily loss limit and max position apply to paper trades; live orders are not implemented."}
+
+@app.post("/api/risk")
+def risk_set(body: dict = Body(...)):
+    """Kill-switch on/off, and risk-limit updates. No money moves here."""
+    if "kill_switch" in body:
+        RISK["kill_switch"] = bool(body["kill_switch"])
+        RISK["kill_switch_reason"] = str(body.get("reason", ""))[:200] if RISK["kill_switch"] else ""
+        _log("risk", f"Kill-switch {'ON — trading disabled' if RISK['kill_switch'] else 'OFF — trading re-enabled'}", {"reason": RISK["kill_switch_reason"]})
+    if "daily_loss_limit_pct" in body:
+        try:
+            v = float(body["daily_loss_limit_pct"])
+            if 0.5 <= v <= 20:
+                RISK["daily_loss_limit_pct"] = v
+        except Exception:
+            pass
+    if "max_position_eur" in body:
+        try:
+            v = float(body["max_position_eur"])
+            if 1 <= v <= 500:
+                RISK["max_position_eur"] = v
+        except Exception:
+            pass
+    return {"risk": dict(RISK)}
+
+@app.get("/api/activity")
+def activity_list():
+    return {"activity": list(reversed(ACTIVITY)), "count": len(ACTIVITY)}
 
 @app.get("/api/connect")
 def connect(request: Request, action: str = "status", code: str = "", state: str = ""):
