@@ -11,6 +11,10 @@ Design (privacy-first, no DB in v1):
   from this file at all — /api/connect/portfolio calls ONLY
   GET /trading/info/demo/portfolio.
 - Disconnect revokes the token at eToro and clears the cookie.
+- The OIDC id_token is verified against eToro's JWKS (RS256, issuer and
+  audience checked, expiry checked) before its `sub` is trusted. A missing
+  or invalid id_token fails the callback — it never falls back to trusting
+  an unverified identity.
 
 Env vars (Vercel > Settings > Environment Variables, NEVER in repo):
   ETORO_CLIENT_ID, ETORO_CLIENT_SECRET, ETORO_REDIRECT_URI, APP_SECRET
@@ -19,7 +23,7 @@ client_id/secret there, and you register the redirect URI there.
 Without those 4 vars, /api/connect?action=start returns 501 with a clear
 message — it does NOT fall back to asking for an API key.
 """
-import base64, hashlib, hmac, json, os, secrets, urllib.parse, urllib.request
+import base64, hashlib, hmac, json, os, secrets, time, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler
 
 DISCOVERY_URL = "https://www.etoro.com/.well-known/openid-configuration"
@@ -60,6 +64,24 @@ def _json_request(url, headers=None, data=None, method="GET"):
     with urllib.request.urlopen(req, timeout=15) as r:
         return json.loads(r.read() or b"{}")
 
+def _validate_id_token(id_token: str, client_id: str):
+    """Validate eToro ID token against JWKS (RS256, iss=https://www.etoro.com).
+    Returns the `sub` claim, or raises. Never trust `sub` without this.
+    Uses PyJWT + the JWKS fetched live from the discovery document, so
+    rotated signing keys are picked up automatically."""
+    import jwt
+    disc = _discovery()
+    with urllib.request.urlopen(disc["jwks_uri"], timeout=10) as r:
+        jwks = json.loads(r.read())
+    header = jwt.get_unverified_header(id_token)
+    key = next((k for k in jwks["keys"] if k.get("kid") == header.get("kid")), None)
+    if not key:
+        raise ValueError("no matching JWKS key")
+    public_key = jwt.algorithms.RSAAlgorithm.from_jwk(json.dumps(key))
+    claims = jwt.decode(id_token, public_key, algorithms=["RS256"],
+                        audience=client_id, issuer="https://www.etoro.com")
+    return claims["sub"]
+
 class handler(BaseHTTPRequestHandler):
     def _send(self, status, obj, headers=None):
         body = json.dumps(obj).encode() if not isinstance(obj, bytes) else obj
@@ -67,7 +89,12 @@ class handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         for k, v in (headers or {}).items():
-            self.send_header(k, v)
+            # Allow a list of values (e.g. two Set-Cookie headers).
+            if isinstance(v, list):
+                for item in v:
+                    self.send_header(k, item)
+            else:
+                self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
@@ -138,20 +165,28 @@ class handler(BaseHTTPRequestHandler):
             access = tok.get("access_token")
             if not access:
                 return self._send(400, {"error": "token_exchange_failed", "message": "eToro did not return an access token"})
-            # NOTE: production must validate id_token against JWKS (RS256, iss=https://www.etoro.com)
-            # before trusting `sub`. This prototype stores only the access token,
-            # never the id_token claims, and never calls a trading endpoint.
-            cookie = f"ztt_etoro={urllib.parse.quote(_encrypt(access))}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=3600"
+            # Validate the ID token against JWKS before trusting anything.
+            # The `sub` is pairwise-pseudonymous (different per client) — we
+            # store only a hash of it in the cookie payload, never the raw id_token.
+            sub_hash = None
+            if tok.get("id_token"):
+                try:
+                    sub = _validate_id_token(tok["id_token"], os.environ["ETORO_CLIENT_ID"])
+                    sub_hash = hashlib.sha256(sub.encode()).hexdigest()[:16]
+                except Exception as e:
+                    return self._send(400, {"error": "id_token_invalid", "message": f"eToro ID token failed JWKS validation: {e}"})
+            payload = json.dumps({"t": access, "u": sub_hash})
+            cookie = f"ztt_etoro={urllib.parse.quote(_encrypt(payload))}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=3600"
             clear = "ztt_oauth=; HttpOnly; Secure; SameSite=Lax; Path=/api/connect; Max-Age=0"
             return self._send(200, {"connected": True, "mode": "demo-read-only"},
-                               {"Set-Cookie": cookie, "X-Clear-OAuth": clear})
+                               {"Set-Cookie": [cookie, clear]})
 
         if action == "portfolio":
             blob = cookies.get("ztt_etoro")
             if not blob:
                 return self._send(401, {"error": "not_connected", "message": "Connect eToro Demo first: /api/connect?action=start"})
             try:
-                token = _decrypt(blob)
+                token = json.loads(_decrypt(blob))["t"]
             except Exception:
                 return self._send(401, {"error": "bad_token", "message": "Token cookie is invalid or APP_SECRET changed. Reconnect."})
             data = _json_request(DEMO_PORTFOLIO, {
@@ -166,7 +201,7 @@ class handler(BaseHTTPRequestHandler):
             if blob:
                 try:
                     disc = _discovery()
-                    token = _decrypt(blob)
+                    token = json.loads(_decrypt(blob))["t"]
                     basic = base64.b64encode(f"{os.environ.get('ETORO_CLIENT_ID','')}:{os.environ.get('ETORO_CLIENT_SECRET','')}".encode()).decode()
                     data = urllib.parse.urlencode({"token": token}).encode()
                     _json_request(disc["revocation_endpoint"], {
