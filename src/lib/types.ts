@@ -7,11 +7,17 @@ export type Gate = { name: string; passed: boolean; detail: string };
 export type ScanRow = {
   ticker: string;
   label: string;
-  price: number;
-  ret12mPct: number;
-  ret1mPct: number;
-  momentumPct: number;
-  above200d: boolean;
+  category?: string;
+  tags?: string[];
+  risk?: string | null;
+  source?: string;
+  available?: boolean;
+  error?: string | null;
+  price: number | null;
+  ret12mPct: number | null;
+  ret1mPct: number | null;
+  momentumPct: number | null;
+  above200d: boolean | null;
 };
 
 export type HistoryPoint = { t: string; v: number };

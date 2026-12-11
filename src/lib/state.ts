@@ -11,6 +11,7 @@ const g = globalThis as unknown as {
     paperTrades: PaperTrade[];
     activity: ActivityEntry[];
     selectedStrategyId: string | null;
+    etoroLastFetch: { ts: string; account: string; ok: boolean; detail: string } | null;
   };
 };
 
@@ -26,6 +27,7 @@ if (!g.__ztt) {
     paperTrades: [],
     activity: [],
     selectedStrategyId: null,
+    etoroLastFetch: null,
   };
 }
 

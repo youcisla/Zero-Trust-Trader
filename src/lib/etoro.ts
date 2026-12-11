@@ -13,6 +13,30 @@ export const DISCOVERY_URL = "https://www.etoro.com/.well-known/openid-configura
 export const DEMO_PORTFOLIO = "https://public-api.etoro.com/api/v1/trading/info/demo/portfolio";
 export const REAL_PORTFOLIO = "https://public-api.etoro.com/api/v1/trading/info/portfolio";
 
+/** Typed eToro error: status + a human message the UI can show as-is. */
+export class EtoroError extends Error {
+  status: number; code: string;
+  constructor(status: number, code: string, message: string) {
+    super(message); this.status = status; this.code = code;
+  }
+}
+export function etoroHumanError(status: number, what: string): EtoroError {
+  if (status === 401 || status === 403)
+    return new EtoroError(status, "etoro_token_expired",
+      "Your eToro sign-in expired or was revoked. Please sign in again — nothing was traded.");
+  if (status === 429)
+    return new EtoroError(status, "etoro_rate_limited",
+      "eToro rate limit hit. Wait a minute and try again; your portfolio is unchanged.");
+  if (status >= 500)
+    return new EtoroError(status, "etoro_unavailable",
+      `eToro is unavailable right now (HTTP ${status}) while loading ${what}. Try again shortly.`);
+  return new EtoroError(status, "etoro_request_failed",
+    `eToro request failed (HTTP ${status}) while loading ${what}.`);
+}
+function requestId(): string {
+  return globalThis.crypto?.randomUUID?.() ?? Math.random().toString(16).slice(2) + Date.now().toString(16);
+}
+
 export type Discovery = {
   issuer: string;
   authorization_endpoint: string;
@@ -64,7 +88,9 @@ export async function exchangeCode(
     }),
     signal: AbortSignal.timeout(15000),
   });
-  return (await res.json()) as { access_token?: string; id_token?: string; error?: string };
+  const body = (await res.json().catch(() => ({}))) as { access_token?: string; id_token?: string; error?: string };
+  if (!res.ok && !body.access_token) return { error: body.error ?? `token_http_${res.status}` };
+  return body;
 }
 
 export async function revokeToken(token: string): Promise<void> {
@@ -84,40 +110,53 @@ export async function revokeToken(token: string): Promise<void> {
   }
 }
 
+async function etoroGet(accessToken: string, url: string, what = "data"): Promise<unknown> {
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      headers: { Authorization: `Bearer ${accessToken}`, "x-request-id": requestId(), Accept: "application/json" },
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch {
+    throw new EtoroError(0, "etoro_network", `Could not reach eToro while loading ${what}. Check your connection and try again.`);
+  }
+  if (!res.ok) throw etoroHumanError(res.status, what);
+  return await res.json();
+}
+
 export async function fetchPortfolio(
   accessToken: string,
   account: "demo" | "real",
 ): Promise<unknown> {
-  const url = account === "demo" ? DEMO_PORTFOLIO : REAL_PORTFOLIO;
-  const res = await fetch(url, {
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      "x-request-id": Math.random().toString(16).slice(2) + Date.now().toString(16),
-    },
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!res.ok) throw new Error(`eToro portfolio HTTP ${res.status}`);
-  return await res.json();
+  return etoroGet(accessToken, account === "demo" ? DEMO_PORTFOLIO : REAL_PORTFOLIO, "your portfolio");
 }
 
+/** eToro instrument search (market-data). Best-effort enrichment only:
+ *  the catalogue/prices fallback is Yahoo, labelled as such in the UI. */
+export async function searchInstruments(accessToken: string, query: string): Promise<unknown> {
+  const url = `https://public-api.etoro.com/api/v1/market-data/search?query=${encodeURIComponent(query)}`;
+  return etoroGet(accessToken, url, "instrument search");
+}
 
-async function etoroGet(accessToken: string, url: string): Promise<unknown> {
-  const res = await fetch(url, {
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      "x-request-id": Math.random().toString(16).slice(2) + Date.now().toString(16),
-    },
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!res.ok) throw new Error(`eToro HTTP ${res.status}`);
-  return await res.json();
+export async function fetchRates(accessToken: string, instrumentIds: number[]): Promise<Map<number, number>> {
+  const rates = new Map<number, number>();
+  if (!instrumentIds.length) return rates;
+  const d = (await etoroGet(accessToken,
+    `https://public-api.etoro.com/api/v1/market-data/instruments/rates?instrumentIds=${instrumentIds.join(",")}`,
+    "live rates")) as { rates?: { instrumentID: number; lastExecution?: number; bid?: number; ask?: number }[] };
+  for (const r of d.rates ?? []) {
+    const v = r.lastExecution ?? r.bid ?? r.ask;
+    if (typeof v === "number") rates.set(r.instrumentID, v);
+  }
+  return rates;
 }
 
 /** Portfolio + best-effort instrument names and live rates, normalised. */
 export async function fetchPortfolioSummary(
   accessToken: string,
   account: "demo" | "real",
-): Promise<{ raw: unknown; summary: PortfolioSummary }> {
+): Promise<{ raw: unknown; summary: PortfolioSummary; fetchedAt: string; warnings: string[] }> {
+  const warnings: string[] = [];
   const raw = await fetchPortfolio(accessToken, account);
   const first = summarizePortfolio(raw);
   const ids = [...new Set(first.positions.map((p) => p.instrumentId).filter((v): v is number => v !== null))];
@@ -132,16 +171,9 @@ export async function fetchPortfolioSummary(
       for (const it of d.instrumentDisplayDatas ?? []) {
         instruments.set(it.instrumentID, { symbol: it.symbolFull ?? null, name: it.instrumentDisplayName ?? null });
       }
-    } catch { /* names are enrichment only; ids still display */ }
-    try {
-      const d = (await etoroGet(accessToken, `https://public-api.etoro.com/api/v1/market-data/instruments/rates?instrumentIds=${q}`)) as {
-        rates?: { instrumentID: number; lastExecution?: number; bid?: number; ask?: number }[];
-      };
-      for (const r of d.rates ?? []) {
-        const v = r.lastExecution ?? r.bid ?? r.ask;
-        if (typeof v === "number") rates.set(r.instrumentID, v);
-      }
-    } catch { /* current price shows — if rates unavailable */ }
+    } catch { warnings.push("Instrument names unavailable from eToro market-data; showing instrument IDs."); }
+    try { for (const [k, v] of await fetchRates(accessToken, ids)) rates.set(k, v); }
+    catch { warnings.push("Live rates unavailable from eToro; current price shows — where missing."); }
   }
-  return { raw, summary: summarizePortfolio(raw, instruments, rates) };
+  return { raw, summary: summarizePortfolio(raw, instruments, rates), fetchedAt: new Date().toISOString(), warnings };
 }

@@ -33,6 +33,8 @@ export type ScanResponse = {
   bottom: import("./types").ScanRow[];
   rows: import("./types").ScanRow[];
   n: number;
+  scanned?: number; requested?: number; universe_total?: number;
+  counts?: Record<string, number>; source?: string;
   as_of: string;
   deepseek_configured: boolean;
   jev_configured: boolean;
@@ -53,6 +55,8 @@ export type HistoryResponse = {
   candles: import("./types").OhlcPoint[];
   candles_error: string | null;
   n: number;
+  scanned?: number; requested?: number; universe_total?: number;
+  counts?: Record<string, number>; source?: string;
   as_of: string;
 };
 
@@ -61,5 +65,13 @@ export type PortfolioResponse = {
   account: string;
   portfolio: unknown;
   summary: import("./portfolio").PortfolioSummary;
+  fetched_at?: string;
+  warnings?: string[];
+  source?: string;
   note?: string;
+};
+export type UniverseResponse = {
+  total: number; page: number; pages: number; scanned: number; scanned_of: number;
+  universe_total: number; counts: Record<string, number>;
+  items: import("./types").ScanRow[]; as_of: string; source: string; note: string;
 };

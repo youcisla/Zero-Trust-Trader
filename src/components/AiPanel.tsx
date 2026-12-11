@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Brain, Check, Loader2, ShieldAlert, Sparkles } from "lucide-react";
 import { api } from "@/lib/client";
@@ -15,6 +15,7 @@ export function AiPanel() {
   const setTicker = useUi((s) => s.setTicker);
   const [input, setInput] = useState(ticker);
   const [decision, setDecision] = useState<Decision | null>(null);
+  useEffect(() => { setInput(ticker); }, [ticker]);
   const ask = useMutation({
     mutationFn: (t: string) => api<Decision>(`/api/decision?ticker=${encodeURIComponent(t)}`),
     onSuccess: (d) => setDecision(d),
