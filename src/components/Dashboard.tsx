@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowDownRight,
@@ -22,6 +22,7 @@ import { PaperTicket } from "./PaperTicket";
 import { NewsFeed } from "./NewsFeed";
 import { ActivityFeed, RiskPanel } from "./RiskActivity";
 import { ConnectPanel, SetupChecklist } from "./ConnectPanel";
+import { PortfolioPanel, usePortfolio } from "./PortfolioPanel";
 import { fmtPct } from "@/lib/utils";
 
 function useLiveFeed() {
@@ -49,8 +50,26 @@ function useLiveFeed() {
   }, [setLiveFeed]);
 }
 
+const CONNECT_ERRORS: Record<string, string> = {
+  invalid_state: "The eToro sign-in link expired or did not match. Please connect again.",
+  token_exchange_failed: "eToro did not return a token. Please connect again.",
+  id_token_invalid: "eToro sign-in could not be verified. Please connect again.",
+  etoro_denied: "You cancelled the eToro sign-in, so nothing was connected.",
+  callback_failed: "Connecting to eToro failed. Please try again.",
+};
+
 export default function Dashboard() {
   useLiveFeed();
+  const [connectMsg, setConnectMsg] = useState<string | null>(null);
+  const { data: portfolioData, connected: portfolioConnected } = usePortfolio();
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("connected") === "1") setConnectMsg("Connected to eToro — your balance and trades are below.");
+    else if (q.get("error")) setConnectMsg(CONNECT_ERRORS[q.get("error") ?? ""] ?? "Connecting to eToro failed. Please try again.");
+    if (q.has("connected") || q.has("error")) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+    }
+  }, []);
   const theme = useUi((s) => s.theme);
   const setTheme = useUi((s) => s.setTheme);
   const liveFeed = useUi((s) => s.liveFeed);
@@ -109,6 +128,12 @@ export default function Dashboard() {
       </header>
 
       <main id="main" className="mx-auto max-w-7xl space-y-4 px-4 py-4">
+        {connectMsg && (
+          <div role="status" className="rounded-lg border bg-card px-4 py-3 text-sm">
+            {connectMsg}{" "}
+            <button className="underline" onClick={() => setConnectMsg(null)}>Dismiss</button>
+          </div>
+        )}
         {/* Decision strip — what changed, why, what needs attention, what to do next. */}
         <Card>
           <CardContent className="grid gap-3 p-5 sm:grid-cols-2 lg:grid-cols-4">
@@ -153,8 +178,21 @@ export default function Dashboard() {
               <CardTitle>Demo portfolio value</CardTitle>
             </CardHeader>
             <CardContent>
-              {status?.connected ? (
-                <p className="text-sm">Connected — open “Show portfolio” in the eToro panel below to see positions.</p>
+              {portfolioConnected && portfolioData?.summary ? (
+                <div>
+                  <div className="tnum text-4xl font-bold">
+                    {portfolioData.summary.equityEstimate === null
+                      ? "—"
+                      : portfolioData.summary.equityEstimate.toLocaleString(undefined, { style: "currency", currency: "USD" })}
+                  </div>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Cash {portfolioData.summary.cash === null ? "—" : `$${portfolioData.summary.cash.toFixed(2)}`} ·
+                    {" "}{portfolioData.summary.positions.length} open position(s) ·{" "}
+                    <a href="#portfolio" className="underline">see balance &amp; trades</a>
+                  </p>
+                </div>
+              ) : portfolioConnected ? (
+                <p className="text-sm">Connected — loading your balance and trades…</p>
               ) : (
                 <p className="text-sm text-muted-foreground">
                   —<br />
@@ -195,6 +233,8 @@ export default function Dashboard() {
             <HeroChart />
           </div>
         </div>
+
+        <PortfolioPanel />
 
         {/* KPI cards */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
