@@ -1,0 +1,54 @@
+// Client-side API helpers. All data comes from the Next.js Route Handlers;
+// nothing is invented on the client. Errors are surfaced, not hidden.
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(path, init);
+  const json = (await res.json()) as T & { error?: string; message?: string };
+  if (!res.ok) throw new Error(json.message ?? json.error ?? `HTTP ${res.status}`);
+  return json as T;
+}
+
+export type StatusResponse = {
+  app: string;
+  mode: string;
+  trading_mode: string;
+  live_trading_enabled: boolean;
+  connected: boolean;
+  configured: Record<string, boolean>;
+  ai: { main: string; premium: string; note: string };
+  risk: {
+    dailyLossLimitPct: number;
+    maxPositionEur: number;
+    maxPositionPct: number;
+    killSwitch: boolean;
+    killSwitchReason: string;
+  };
+  disclaimer: string;
+};
+
+export type ScanResponse = {
+  status: string;
+  mode: string;
+  top: import("./types").ScanRow[];
+  bottom: import("./types").ScanRow[];
+  rows: import("./types").ScanRow[];
+  n: number;
+  as_of: string;
+  deepseek_configured: boolean;
+  jev_configured: boolean;
+};
+
+export type StrategiesResponse = {
+  strategies: import("./types").Strategy[];
+  default_id: string;
+  research: string;
+};
+
+export type NewsResponse = import("./types").NewsResult & { as_of: string; note: string };
+
+export type HistoryResponse = {
+  ticker: string;
+  points: import("./types").HistoryPoint[];
+  n: number;
+  as_of: string;
+};

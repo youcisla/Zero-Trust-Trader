@@ -1,0 +1,129 @@
+"use client";
+
+import { useState } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { ArrowDownRight, ArrowUpRight, Check, ChevronDown, ShieldAlert } from "lucide-react";
+import { api, type StrategiesResponse } from "@/lib/client";
+import { useUi } from "@/lib/store";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { fmtPct } from "@/lib/utils";
+
+export function StrategyChooser() {
+  const qc = useQueryClient();
+  const strategyId = useUi((s) => s.strategyId);
+  const setStrategyId = useUi((s) => s.setStrategyId);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["strategies"],
+    queryFn: () => api<StrategiesResponse>("/api/strategies"),
+    refetchInterval: 300_000,
+  });
+  const select = useMutation({
+    mutationFn: (id: string) =>
+      api("/api/strategy", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) }),
+    onSuccess: (_d, id) => {
+      setStrategyId(id);
+      qc.invalidateQueries({ queryKey: ["strategy"] });
+    },
+  });
+
+  if (isLoading) return <Card><CardContent className="p-5 text-sm text-muted-foreground">Loading strategies…</CardContent></Card>;
+  if (error || !data) return <Card><CardContent className="p-5 text-sm text-destructive">Strategies unavailable: {String(error ?? "unknown error")}</CardContent></Card>;
+
+  const selectedId = strategyId ?? data.default_id;
+  const selected = data.strategies.find((s) => s.id === selectedId) ?? data.strategies[0];
+
+  return (
+    <Card id="strategies">
+      <CardHeader>
+        <CardTitle>Strategy — choose one, see the full score</CardTitle>
+        <CardDescription>
+          Default: <strong>{selected.name}</strong> ({selected.total}/100). Auto runs Demo/paper only.
+          A high score means the evidence base is stronger — never “this will win”.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {data.strategies.map((s) => {
+          const isSel = s.id === selectedId;
+          const open = openId === s.id;
+          return (
+            <div key={s.id} className={`rounded-lg border p-3 ${isSel ? "border-accent bg-accent/5" : ""}`}>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <div className="font-medium">{s.name}</div>
+                  <div className="text-xs text-muted-foreground">{s.family} · {s.universe}</div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="tnum text-lg font-bold">{s.total}<span className="text-xs text-muted-foreground">/100</span></span>
+                  {isSel ? <Badge variant="up"><Check className="mr-1 size-3" />Selected</Badge> : (
+                    <Button size="sm" variant="outline" disabled={select.isPending} onClick={() => select.mutate(s.id)}>
+                      Choose
+                    </Button>
+                  )}
+                  <Button size="sm" variant="ghost" aria-label={open ? "Hide score breakdown" : "Show score breakdown"} onClick={() => setOpenId(open ? null : s.id)}>
+                    <ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} />
+                  </Button>
+                </div>
+              </div>
+              {open && (
+                <div className="mt-3 space-y-2 text-sm">
+                  <p className="text-muted-foreground">{s.description}</p>
+                  <div className="grid gap-1 sm:grid-cols-2">
+                    {s.breakdown.map((b) => (
+                      <div key={b.key} className="flex items-center justify-between gap-2">
+                        <span className="text-muted-foreground">{b.label}</span>
+                        <span className="tnum font-medium">{b.score}/10</span>
+                      </div>
+                    ))}
+                  </div>
+                  <p><strong>Evidence:</strong> {s.evidence}</p>
+                  <p className="flex gap-1.5"><ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-500" /><span><strong>Why this can fail:</strong> {s.failureModes}</span></p>
+                  <p className="text-muted-foreground"><strong>Costs:</strong> {s.costNote}</p>
+                </div>
+              )}
+            </div>
+          );
+        })}
+        <p className="text-xs text-muted-foreground">{data.research}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function MomentumBars({ rows }: { rows: import("@/lib/types").ScanRow[] }) {
+  const top = rows.slice(0, 5);
+  const bottom = rows.slice(-5).reverse();
+  const bar = (r: import("@/lib/types").ScanRow) => {
+    const up = r.momentumPct >= 0;
+    return (
+      <div key={r.ticker} className="flex items-center gap-2 text-sm">
+        <span className="w-20 font-medium">{r.ticker}</span>
+        <div className="h-2.5 flex-1 rounded bg-secondary">
+          <div
+            className={`h-2.5 rounded ${up ? "bg-emerald-500" : "bg-red-500"}`}
+            style={{ width: `${Math.min(100, Math.abs(r.momentumPct))}%` }}
+          />
+        </div>
+        <span className={`tnum w-20 text-right font-medium ${up ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}>
+          {up ? <ArrowUpRight className="mr-0.5 inline size-3" /> : <ArrowDownRight className="mr-0.5 inline size-3" />}
+          {fmtPct(r.momentumPct)}
+        </span>
+      </div>
+    );
+  };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Momentum — strongest and weakest</CardTitle>
+        <CardDescription>12m return minus 1m return. Momentum is the trend that already happened — not a prediction.</CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        {top.map(bar)}
+        <div className="pt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Weakest</div>
+        {bottom.map(bar)}
+      </CardContent>
+    </Card>
+  );
+}

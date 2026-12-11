@@ -1,0 +1,111 @@
+// Shared types for Zero-Trust Trader (Next.js rewrite, v6).
+// Every number shown in the UI comes from one of these shapes, or is
+// honestly labelled "not configured" / "stale" / "unknown".
+
+export type Gate = { name: string; passed: boolean; detail: string };
+
+export type ScanRow = {
+  ticker: string;
+  label: string;
+  price: number;
+  ret12mPct: number;
+  ret1mPct: number;
+  momentumPct: number;
+  above200d: boolean;
+};
+
+export type HistoryPoint = { t: string; v: number };
+
+export type NewsItem = {
+  title: string;
+  link: string;
+  pubDate: string;
+  via: string;
+};
+
+export type NewsResult = {
+  query: string;
+  items: NewsItem[];
+  total: number;
+  sentimentScore: number;
+  pos: number;
+  neg: number;
+  sources: { source: string; n: number; error: string | null }[];
+};
+
+export type Fundamentals = {
+  ticker: string;
+  source: string;
+  status: "pass" | "fail" | "unknown";
+  reason?: string;
+  roePct?: number | null;
+  profitMarginPct?: number | null;
+  debtEquity?: number | null;
+  pass: boolean;
+};
+
+export type StrategyScore = { key: string; label: string; score: number };
+
+export type Strategy = {
+  id: string;
+  name: string;
+  family: string;
+  universe: string;
+  description: string;
+  total: number;
+  breakdown: StrategyScore[];
+  evidence: string;
+  failureModes: string;
+  costNote: string;
+};
+
+export type AgentTraceStep = {
+  agent: string;
+  verdict: string;
+  detail: string;
+  evidence?: Record<string, unknown>;
+  ts: string;
+};
+
+export type Decision = {
+  ticker: string;
+  decision: "BUY" | "NO_TRADE";
+  decisionPlain: string;
+  gates: Gate[];
+  reasons: string[];
+  deepseek: Record<string, unknown>;
+  jev: Record<string, unknown>;
+  trace: AgentTraceStep[];
+  ts: string;
+  researchNote: string;
+  note: string;
+};
+
+export type PaperTrade = {
+  id: string;
+  ts: string;
+  mode: "paper";
+  ticker: string;
+  side: "buy" | "sell";
+  amountEur: number;
+  price?: number | null;
+  stopPct?: number | null;
+  targetPct?: number | null;
+  estimatedRoundTripCostEur: number;
+  note?: string;
+};
+
+export type RiskState = {
+  dailyLossLimitPct: number;
+  maxPositionEur: number;
+  maxPositionPct: number;
+  killSwitch: boolean;
+  killSwitchReason: string;
+};
+
+export type ActivityEntry = {
+  ts: string;
+  kind: string;
+  message: string;
+  detail?: unknown;
+};
