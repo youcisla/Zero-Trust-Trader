@@ -96,19 +96,19 @@ export function MomentumBars({ rows }: { rows: import("@/lib/types").ScanRow[] }
   const top = rows.slice(0, 5);
   const bottom = rows.slice(-5).reverse();
   const bar = (r: import("@/lib/types").ScanRow) => {
-    const up = r.momentumPct >= 0;
+    const up = (r.momentumPct ?? 0) >= 0;
     return (
       <div key={r.ticker} className="flex items-center gap-2 text-sm">
         <span className="w-20 font-medium">{r.ticker}</span>
         <div className="h-2.5 flex-1 rounded bg-secondary">
           <div
             className={`h-2.5 rounded ${up ? "bg-emerald-500" : "bg-red-500"}`}
-            style={{ width: `${Math.min(100, Math.abs(r.momentumPct))}%` }}
+            style={{ width: `${Math.min(100, Math.abs(r.momentumPct ?? 0))}%` }}
           />
         </div>
         <span className={`tnum w-20 text-right font-medium ${up ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}>
           {up ? <ArrowUpRight className="mr-0.5 inline size-3" /> : <ArrowDownRight className="mr-0.5 inline size-3" />}
-          {fmtPct(r.momentumPct)}
+          {fmtPct(r.momentumPct ?? 0)}
         </span>
       </div>
     );
