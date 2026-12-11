@@ -29,6 +29,9 @@ export type PortfolioSummary = {
   equityEstimate: number | null; // cash + invested + unrealized (estimate)
   positions: PositionRow[];
   pendingOrders: number;
+  pendingOrderRows: { id: string; instrumentId: number | null; direction: string | null; amount: number | null; rate: number | null }[];
+  closedTrades: { id: string; instrumentId: number | null; symbol: string | null; pnl: number | null; closeDate: string | null }[];
+  realizedPnl: number | null;
   allocation: { label: string; value: number; pct: number }[];
   missing: string[];
 };
@@ -117,6 +120,28 @@ export function summarizePortfolio(
     equityEstimate,
     positions,
     pendingOrders: arr(cp.orders).length + arr(cp.ordersForOpen).length,
+    pendingOrderRows: [...arr(cp.orders), ...arr(cp.ordersForOpen)].map((o, i) => {
+      const oo = obj(o);
+      const isBuy = typeof oo.isBuy === "boolean" ? oo.isBuy : null;
+      return { id: String(oo.orderID ?? oo.orderId ?? i), instrumentId: num(oo.instrumentID, oo.instrumentId),
+        direction: isBuy === null ? null : isBuy ? "long" : "short",
+        amount: num(oo.amount, oo.amountInDollars), rate: num(oo.rate, oo.openRate, oo.triggerRate) };
+    }),
+    closedTrades: [...arr(cp.history), ...arr(cp.closedPositions), ...arr(cp.trades)].map((t, i) => {
+      const tt = obj(t); const pnlObj = obj(tt.unrealizedPnL ?? tt.realizedPnL);
+      const iid = num(tt.instrumentID, tt.instrumentId);
+      return { id: String(tt.positionID ?? tt.tradeID ?? tt.id ?? i), instrumentId: iid,
+        symbol: (iid !== null ? instruments.get(iid)?.symbol : null) ?? (typeof tt.symbol === "string" ? tt.symbol : null),
+        pnl: num(pnlObj.pnL, pnlObj.pnl, tt.netProfit, tt.pnl, tt.profit, tt.realizedPnl),
+        closeDate: typeof tt.closeDateTime === "string" ? tt.closeDateTime : typeof tt.closeDate === "string" ? tt.closeDate : null };
+    }),
+    realizedPnl: (() => {
+      const vals = [...arr(cp.history), ...arr(cp.closedPositions)].map((t) => {
+        const tt = obj(t); const o = obj(tt.realizedPnL ?? tt.unrealizedPnL);
+        return num(o.pnL, o.pnl, tt.netProfit, tt.pnl, tt.profit, tt.realizedPnl);
+      }).filter((v): v is number => v !== null);
+      return vals.length ? vals.reduce((a, b) => a + b, 0) : null;
+    })(),
     allocation,
     missing,
   };

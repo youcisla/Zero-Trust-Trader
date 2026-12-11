@@ -11,7 +11,7 @@ import { Button } from "./ui/button";
 import { fmtPct } from "@/lib/utils";
 
 const FRAMES: Timeframe[] = ["1D", "1W", "1M", "1Y", "ALL"];
-export const CHART_SYMBOLS = ["USO", "SPY", "QQQ", "GLD", "SLV", "XLE", "XLK", "BTC-USD", "ETH-USD", "SOL-USD", "EURUSD=X", "^FCHI"];
+export const CHART_SYMBOLS = ["USO", "SPY", "QQQ", "GLD", "SLV", "XLE", "XLK", "BTC-USD", "ETH-USD", "SOL-USD", "EURUSD=X", "^FCHI"]; // quick picks only — full catalogue is in the Universe browser below
 
 function ema(values: number[], period: number): (number | null)[] {
   const k = 2 / (period + 1);
@@ -102,7 +102,7 @@ export function HeroChart() {
   }, [candles, theme, timeframe]);
 
   return (
-    <Card>
+    <Card id="chart">
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
@@ -125,13 +125,14 @@ export function HeroChart() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <label className="sr-only" htmlFor="chart-symbol">Symbol</label>
-            <select id="chart-symbol" value={CHART_SYMBOLS.includes(ticker) ? ticker : ""}
-              onChange={(e) => setTicker(e.target.value)}
-              className="h-9 rounded-md border border-input bg-background px-2 text-sm">
-              {!CHART_SYMBOLS.includes(ticker) && <option value="">{ticker}</option>}
-              {CHART_SYMBOLS.map((s) => <option key={s} value={s}>{s}</option>)}
-            </select>
+            <label className="sr-only" htmlFor="chart-symbol">Symbol (any of the full catalogue)</label>
+            <input id="chart-symbol" list="chart-symbol-list" value={ticker}
+              onChange={(e) => setTicker(e.target.value.toUpperCase())}
+              placeholder="Any symbol…"
+              className="tnum h-9 w-36 rounded-md border border-input bg-background px-2 text-sm" />
+            <datalist id="chart-symbol-list">
+              {CHART_SYMBOLS.map((s) => <option key={s} value={s} />)}
+            </datalist>
             <div className="flex rounded-md border" role="group" aria-label="Timeframe">
               {FRAMES.map((f) => (
                 <Button key={f} size="sm" variant={timeframe === f ? "default" : "ghost"}

@@ -55,8 +55,9 @@ export function PortfolioPanel() {
       <CardContent className="space-y-4">
         {!connected && (
           <p className="text-sm text-muted-foreground">
-            Not connected — use “Connect eToro” below and you will land back here with your
-            balance and open trades. Nothing is invented while you are not connected.
+            Not connected — <a href="/login" className="underline">sign in with eToro</a> and you
+            will land back here with your balance and open trades. Nothing is invented while you
+            are not connected.
           </p>
         )}
         {connected && isLoading && <p className="text-sm text-muted-foreground">Loading your eToro portfolio…</p>}
@@ -139,6 +140,29 @@ export function PortfolioPanel() {
                   </tbody>
                 </table>
               </div>
+            )}
+            {(data.warnings?.length ?? 0) > 0 && (
+              <p className="text-xs text-amber-600 dark:text-amber-400">{data.warnings!.join(" ")}</p>
+            )}
+            {data.fetched_at && <p className="text-xs text-muted-foreground">Fetched from eToro at {new Date(data.fetched_at).toLocaleTimeString()} · {data.source ?? ""}</p>}
+            {s.closedTrades.length > 0 && (
+              <div>
+                <h3 className="mb-1 text-sm font-medium">Closed trades returned by eToro{s.realizedPnl !== null ? <> · realized P&amp;L <Pnl v={s.realizedPnl} /></> : null}</h3>
+                <ul className="space-y-1 text-sm">
+                  {s.closedTrades.slice(0, 20).map((t) => (
+                    <li key={t.id} className="flex flex-wrap gap-2">
+                      <span className="font-medium">{t.symbol ?? (t.instrumentId ? `#${t.instrumentId}` : "—")}</span>
+                      <Pnl v={t.pnl} />
+                      {t.closeDate && <span className="text-muted-foreground">{t.closeDate.slice(0, 10)}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {s.pendingOrderRows.length > 0 && (
+              <p className="text-xs text-muted-foreground">
+                Pending: {s.pendingOrderRows.map((o) => `${o.direction ?? "order"} ${o.amount ?? "—"} @ ${o.rate ?? "—"}`).join(" · ")}
+              </p>
             )}
             {s.missing.length > 0 && (
               <p className="text-xs text-muted-foreground">

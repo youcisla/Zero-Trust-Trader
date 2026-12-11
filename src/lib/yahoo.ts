@@ -3,6 +3,7 @@
 // (Moskowitz–Ooi–Pedersen time-series momentum), above/below 200-day average.
 
 import type { HistoryPoint, OhlcPoint, ScanRow } from "./types";
+import { UNIVERSE, searchUniverse, type Instrument } from "./universe";
 
 export const TICKERS: Record<string, string> = {
   SPY: "US large cap S&P 500",
@@ -64,27 +65,60 @@ export function momentum(closes: number[]) {
   return { ret12m, ret1m, mom, above200d: closes[n - 1] > ma200 };
 }
 
-export async function scanAll(): Promise<ScanRow[]> {
-  const rows: ScanRow[] = [];
-  await Promise.all(
-    Object.entries(TICKERS).map(async ([ticker, label]) => {
-      const { closes, error } = await fetchCloses(ticker);
-      if (error || closes.length === 0) return;
-      const m = momentum(closes);
-      rows.push({
-        ticker,
-        label,
-        price: Math.round(closes[closes.length - 1] * 100) / 100,
-        ret12mPct: Math.round(m.ret12m * 1000) / 10,
-        ret1mPct: Math.round(m.ret1m * 1000) / 10,
-        momentumPct: Math.round(m.mom * 1000) / 10,
-        above200d: m.above200d,
-      });
-    }),
-  );
-  rows.sort((a, b) => b.momentumPct - a.momentumPct);
+// Batched, cached scan over the full catalogue. Yahoo is free/no-key and
+// rate-limits, so we never fire 883 requests at once: concurrency is
+// capped, results are cached 5 minutes, and callers must report
+// "scanned N of M" honestly rather than claiming everything instantly.
+const scanCache = new Map<string, { ts: number; row: ScanRow }>();
+const CACHE_MS = 5 * 60 * 1000;
+
+async function scanOne(inst: Instrument): Promise<ScanRow> {
+  const hit = scanCache.get(inst.symbol);
+  if (hit && Date.now() - hit.ts < CACHE_MS) return hit.row;
+  const { closes, error } = await fetchCloses(inst.symbol);
+  let row: ScanRow;
+  if (error || closes.length === 0) {
+    row = { ticker: inst.symbol, label: inst.name, category: inst.category, tags: inst.tags,
+      risk: inst.risk, source: "Yahoo Finance", available: false, error: error ?? "no data",
+      price: null, ret12mPct: null, ret1mPct: null, momentumPct: null, above200d: null };
+  } else {
+    const m = momentum(closes);
+    row = { ticker: inst.symbol, label: inst.name, category: inst.category, tags: inst.tags,
+      risk: inst.risk, source: "Yahoo Finance", available: true, error: null,
+      price: closes[closes.length - 1],
+      ret12mPct: Math.round(m.ret12m * 1000) / 10,
+      ret1mPct: Math.round(m.ret1m * 1000) / 10,
+      momentumPct: Math.round(m.mom * 1000) / 10, above200d: m.above200d };
+  }
+  scanCache.set(inst.symbol, { ts: Date.now(), row });
+  return row;
+}
+
+export async function scanInstruments(list: Instrument[]): Promise<ScanRow[]> {
+  const rows: ScanRow[] = new Array(list.length);
+  let next = 0;
+  async function worker() {
+    while (next < list.length) { const i = next++; rows[i] = await scanOne(list[i]); }
+  }
+  await Promise.all(Array.from({ length: Math.min(16, list.length) }, worker));
   return rows;
 }
+
+/** Representative cross-category sample for the dashboard strip. */
+export function defaultScanSet(limit = 160): Instrument[] {
+  const quotas: Record<string, number> = { forex: 28, crypto: 40, companies: 60, etfs: 16, indices: 10, commodities: 6, bonds: 0 };
+  const picked: Instrument[] = [];
+  for (const [cat, n] of Object.entries(quotas)) picked.push(...UNIVERSE.filter((i) => i.category === cat).slice(0, n));
+  return picked.slice(0, limit);
+}
+
+export async function scanAll(limit = 160): Promise<ScanRow[]> {
+  const rows = (await scanInstruments(defaultScanSet(limit))).filter((r) => r.available);
+  rows.sort((a, b) => (b.momentumPct ?? -999) - (a.momentumPct ?? -999));
+  return rows;
+}
+
+export { searchUniverse };
 
 export async function historyFor(ticker: string): Promise<{
   points: HistoryPoint[];

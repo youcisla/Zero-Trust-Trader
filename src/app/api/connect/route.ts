@@ -3,11 +3,13 @@ import { cookies } from "next/headers";
 import { createHash } from "node:crypto";
 import {
   discovery,
+  EtoroError,
   exchangeCode,
   fetchPortfolioSummary,
   revokeToken,
   validateIdToken,
 } from "@/lib/etoro";
+import { state } from "@/lib/state";
 import { processCallback } from "@/lib/callback";
 import { fernetDecrypt, fernetEncrypt, pkcePair, randomToken, signValue, verifySigned } from "@/lib/crypto";
 
@@ -32,7 +34,8 @@ export async function GET(req: Request) {
       connected: Boolean(jar.get("ztt_etoro")),
       mode: "demo-read-only",
       trading_enabled: false,
-      needs_setup: !process.env.ETORO_CLIENT_ID,
+      needs_setup: !process.env.ETORO_CLIENT_ID || !process.env.ETORO_CLIENT_SECRET || !process.env.APP_SECRET,
+      login_url: "/login",
     });
   }
 
@@ -96,32 +99,42 @@ export async function GET(req: Request) {
     const blob = jar.get("ztt_etoro")?.value;
     if (!blob) {
       return NextResponse.json(
-        { error: "not_connected", message: "Connect eToro first: /api/connect?action=start" },
+        { error: "not_connected", message: "Sign in with eToro first: /login" },
         { status: 401 },
       );
     }
+    const account = (url.searchParams.get("account") ?? "demo").toLowerCase();
+    if (account !== "demo" && account !== "real") {
+      return NextResponse.json({ error: "bad_account", message: "account must be demo or real" }, { status: 400 });
+    }
+    let token: string;
     try {
-      const token = JSON.parse(fernetDecrypt(decodeURIComponent(blob))).t as string;
-      // Demo (default, safe) or Real (read-only here too). Real is READ-ONLY:
-      // no order endpoint exists; a Real trade is always a manual ticket
-      // the user places in eToro itself.
-      const account = (url.searchParams.get("account") ?? "demo").toLowerCase();
-      if (account !== "demo" && account !== "real") {
-        return NextResponse.json({ error: "bad_account", message: "account must be demo or real" }, { status: 400 });
-      }
-      const { raw, summary } = await fetchPortfolioSummary(token, account);
-      return NextResponse.json({
-        mode: `${account}-read-only`,
-        account,
-        portfolio: raw,
-        summary,
-        note: "Read-only. This app cannot place orders or create eToro accounts — to open a new Demo/Real account, use eToro itself: https://www.etoro.com/",
-      });
+      token = JSON.parse(fernetDecrypt(decodeURIComponent(blob))).t as string;
+      if (!token) throw new Error("no token");
     } catch {
-      return NextResponse.json(
-        { error: "bad_token", message: "Token cookie invalid or APP_SECRET changed. Reconnect." },
+      const res = NextResponse.json(
+        { error: "bad_token", message: "Your sign-in cookie is invalid or the app secret changed. Please sign in again at /login." },
         { status: 401 },
       );
+      res.cookies.set("ztt_etoro", "", { path: "/", maxAge: 0 });
+      return res;
+    }
+    try {
+      // Demo (default) or Real — read-only either way. No order endpoint
+      // exists; a Real trade is a manual ticket in eToro itself.
+      const { raw, summary, fetchedAt, warnings } = await fetchPortfolioSummary(token, account);
+      state.etoroLastFetch = { ts: fetchedAt, account, ok: true, detail: `${summary.positions.length} open position(s)` };
+      return NextResponse.json({
+        mode: `${account}-read-only`, account, portfolio: raw, summary, fetched_at: fetchedAt,
+        warnings, source: "eToro public API (portfolio + market-data enrichment)",
+        note: "Read-only. This app cannot place orders or create eToro accounts — to open a new Demo/Real account, use eToro itself: https://www.etoro.com/",
+      });
+    } catch (e) {
+      const err = e instanceof EtoroError ? e : new EtoroError(0, "etoro_failed", "Could not load your eToro portfolio. Please try again.");
+      state.etoroLastFetch = { ts: new Date().toISOString(), account, ok: false, detail: err.code };
+      const res = NextResponse.json({ error: err.code, message: err.message }, { status: err.status === 401 || err.status === 403 ? 401 : 502 });
+      if (err.code === "etoro_token_expired") res.cookies.set("ztt_etoro", "", { path: "/", maxAge: 0 });
+      return res;
     }
   }
 

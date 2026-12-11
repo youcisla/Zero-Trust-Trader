@@ -21,7 +21,9 @@ import { AiPanel } from "./AiPanel";
 import { PaperTicket } from "./PaperTicket";
 import { NewsFeed } from "./NewsFeed";
 import { ActivityFeed, RiskPanel } from "./RiskActivity";
-import { ConnectPanel, SetupChecklist } from "./ConnectPanel";
+import { SetupChecklist } from "./ConnectPanel";
+import { UniverseBrowser } from "./UniverseBrowser";
+import { LoginPortal } from "./LoginPortal";
 import { PortfolioPanel, usePortfolio } from "./PortfolioPanel";
 import { fmtPct } from "@/lib/utils";
 
@@ -61,6 +63,7 @@ const CONNECT_ERRORS: Record<string, string> = {
 export default function Dashboard() {
   useLiveFeed();
   const [connectMsg, setConnectMsg] = useState<string | null>(null);
+  const [loginOpen, setLoginOpen] = useState(false);
   const { data: portfolioData, connected: portfolioConnected } = usePortfolio();
   useEffect(() => {
     const q = new URLSearchParams(window.location.search);
@@ -90,6 +93,7 @@ export default function Dashboard() {
   const top = scan?.top?.[0];
   const bottom = scan?.bottom?.[scan.bottom.length - 1];
   const updated = liveFeed?.ts ?? scan?.as_of;
+  const universeTotal: number | undefined = scan?.universe_total;
 
   return (
     <div className="min-h-screen pb-20 md:pb-8">
@@ -115,6 +119,14 @@ export default function Dashboard() {
               <Radio className="size-3 text-emerald-500" />
               Live {updated ? `· ${new Date(updated).toLocaleTimeString()}` : ""}
             </Badge>
+            {status?.connected ? (
+              <Button size="sm" asChild><a href="#portfolio">My balance &amp; trades</a></Button>
+            ) : (
+              <>
+                <Button size="sm" onClick={() => setLoginOpen(true)}>Sign in with eToro</Button>
+                <Button size="sm" variant="outline" asChild><a href="/login">Login portal</a></Button>
+              </>
+            )}
             <Button
               size="icon"
               variant="outline"
@@ -126,6 +138,18 @@ export default function Dashboard() {
           </div>
         </div>
       </header>
+
+      {loginOpen && (
+        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Sign in with eToro"
+          onClick={() => setLoginOpen(false)}>
+          <div className="w-full max-w-md rounded-2xl border bg-card p-6 shadow-lg" onClick={(e) => e.stopPropagation()}>
+            <div className="mb-2 flex justify-end">
+              <Button size="sm" variant="ghost" onClick={() => setLoginOpen(false)} aria-label="Close sign-in">Close ✕</Button>
+            </div>
+            <LoginPortal compact />
+          </div>
+        </div>
+      )}
 
       <main id="main" className="mx-auto max-w-7xl space-y-4 px-4 py-4">
         {connectMsg && (
@@ -141,11 +165,11 @@ export default function Dashboard() {
               <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">What changed</div>
               <p className="text-sm">
                 {scanLoading
-                  ? "Scanning 22 markets…"
+                  ? `Scanning markets — ${universeTotal?.toLocaleString() ?? "883"} symbols catalogued…`
                   : scanError
                     ? `Scan unavailable: ${String(scanError)}`
                     : top
-                      ? `${top.ticker} leads the scan at ${fmtPct(top.momentumPct)} momentum; 12-month return ${fmtPct(top.ret12mPct)}. Weakest: ${bottom?.ticker} ${fmtPct(bottom?.momentumPct ?? 0)}.`
+                      ? `${top.ticker} leads the scan at ${fmtPct(top.momentumPct ?? 0)} momentum; 12-month return ${fmtPct(top.ret12mPct ?? 0)}. Weakest: ${bottom?.ticker} ${fmtPct(bottom?.momentumPct ?? 0)}.`
                       : "No scan data yet."}
               </p>
             </div>
@@ -158,7 +182,7 @@ export default function Dashboard() {
               <p className="text-sm">
                 {status?.connected
                   ? "eToro is connected. Check the kill-switch and your paper trades below."
-                  : "eToro Demo is not connected yet — connect it to see your portfolio here."}
+                  : "eToro is not connected yet — use Sign in with eToro (top right) or the login portal."}
                 {!status?.configured.deepseek || !status?.configured.jev_openrouter
                   ? " An AI key is missing, so AI decisions will say NO_TRADE until it is set."
                   : ""}
@@ -196,15 +220,15 @@ export default function Dashboard() {
               ) : (
                 <p className="text-sm text-muted-foreground">
                   —<br />
-                  Connect your eToro Demo account to see your portfolio here. Nothing is invented while you are not connected.
+                  Sign in with eToro to see your portfolio here. Nothing is invented while you are not connected. <a href="/login" className="underline">Open the login portal</a>
                 </p>
               )}
               <div className="mt-4 grid grid-cols-2 gap-3">
                 <div>
                   <div className="text-xs uppercase tracking-wide text-muted-foreground">Strongest market · 12m</div>
                   <div className="tnum text-lg font-bold">
-                    {top ? `${top.ticker} ${fmtPct(top.momentumPct)}` : "—"}
-                    {top && (top.momentumPct >= 0 ? <ArrowUpRight className="ml-1 inline size-4 text-emerald-500" /> : <ArrowDownRight className="ml-1 inline size-4 text-red-500" />)}
+                    {top ? `${top.ticker} ${fmtPct(top.momentumPct ?? 0)}` : "—"}
+                    {top && ((top.momentumPct ?? 0) >= 0 ? <ArrowUpRight className="ml-1 inline size-4 text-emerald-500" /> : <ArrowDownRight className="ml-1 inline size-4 text-red-500" />)}
                   </div>
                 </div>
                 <div>
@@ -240,7 +264,7 @@ export default function Dashboard() {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Card>
             <CardHeader><CardTitle className="text-sm text-muted-foreground">Scanned markets</CardTitle></CardHeader>
-            <CardContent><div className="tnum text-2xl font-bold">{scan?.n ?? "—"}</div><p className="text-xs text-muted-foreground">mode: paper-only, no live orders</p></CardContent>
+            <CardContent><div className="tnum text-2xl font-bold">{scan ? `${scan.n} / ${universeTotal?.toLocaleString() ?? "—"}` : "—"}</div><p className="text-xs text-muted-foreground">scanned in this batch (batched + cached) of the full catalogue · paper-only</p></CardContent>
           </Card>
           <Card>
             <CardHeader><CardTitle className="text-sm text-muted-foreground">DeepSeek (Free)</CardTitle></CardHeader>
@@ -256,6 +280,8 @@ export default function Dashboard() {
           </Card>
         </div>
 
+        <UniverseBrowser />
+
         <div className="grid gap-4 lg:grid-cols-2">
           {scan?.rows ? <MomentumBars rows={scan.rows} /> : <Card><CardContent className="p-5 text-sm text-muted-foreground">Loading momentum…</CardContent></Card>}
           <StrategyChooser />
@@ -268,10 +294,7 @@ export default function Dashboard() {
 
         <div className="grid gap-4 lg:grid-cols-2">
           <NewsFeed />
-          <div className="space-y-4">
-            <ConnectPanel />
-            <RiskPanel />
-          </div>
+          <RiskPanel />
         </div>
 
         <div className="grid gap-4 lg:grid-cols-2">
@@ -291,7 +314,8 @@ export default function Dashboard() {
           <a href="#ai" className="px-2 py-1">AI</a>
           <a href="#trade" className="px-2 py-1">Trade</a>
           <a href="#news" className="px-2 py-1">News</a>
-          <a href="#connect" className="px-2 py-1">Connect</a>
+          <a href="/login" className="px-2 py-1">Sign in</a>
+          <a href="#universe" className="px-2 py-1">Markets</a>
         </div>
       </nav>
     </div>
