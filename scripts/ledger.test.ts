@@ -13,10 +13,14 @@ import {
   createRedisStore,
   decisionsToCsv,
   evidenceSummary,
+  getLedgerStore,
   hasCronAuth,
   investability,
+  ledgerConfigBooleans,
   markOutcomes,
   plainReasonForGate,
+  resetLedgerStoreForTests,
+  resolveLedgerStoreConfig,
   type DailyBar,
   type DecisionRow,
   type GateRecord,
@@ -319,4 +323,105 @@ test("cron auth: exact bearer only, no secret => never authorized", () => {
   assert.equal(hasCronAuth(req(), "s3cret"), false);
   assert.equal(hasCronAuth(req("Bearer s3cret"), undefined), false);
   assert.equal(hasCronAuth(req("Bearer "), ""), false);
+});
+
+test("ledger env aliases: UPSTASH pair first, KV pair fallback, never mixed", () => {
+  const upstash = {
+    UPSTASH_REDIS_REST_URL: "https://upstash.example.test",
+    UPSTASH_REDIS_REST_TOKEN: "upstash-token-value",
+  };
+  const kv = {
+    KV_REST_API_URL: "https://kv.example.test",
+    KV_REST_API_TOKEN: "kv-token-value",
+  };
+  // Neither pair (empty/whitespace counts as unset): ephemeral, no error.
+  for (const env of [{}, { UPSTASH_REDIS_REST_URL: "", KV_REST_API_TOKEN: "  " }]) {
+    assert.deepEqual(resolveLedgerStoreConfig(env), { kind: "ephemeral", config_error: null });
+  }
+  // Each complete pair alone activates durable storage.
+  assert.deepEqual(resolveLedgerStoreConfig(upstash), {
+    kind: "durable", source: "upstash",
+    url: "https://upstash.example.test", token: "upstash-token-value",
+  });
+  assert.deepEqual(resolveLedgerStoreConfig(kv), {
+    kind: "durable", source: "kv",
+    url: "https://kv.example.test", token: "kv-token-value",
+  });
+  // Both complete: UPSTASH wins (explicit config beats injected alias).
+  const both = resolveLedgerStoreConfig({ ...kv, ...upstash });
+  assert.equal(both.kind, "durable");
+  assert.equal(both.kind === "durable" && both.source, "upstash");
+  assert.equal(both.kind === "durable" && both.url, "https://upstash.example.test");
+  // Exactly one var of a pair, cross-pair mixes, and a complete pair
+  // beside a dangling half of the other: config_error + ephemeral.
+  // The error names variables only — never a URL or token value.
+  const partials: Record<string, string>[] = [
+    { UPSTASH_REDIS_REST_URL: upstash.UPSTASH_REDIS_REST_URL },
+    { UPSTASH_REDIS_REST_TOKEN: upstash.UPSTASH_REDIS_REST_TOKEN },
+    { KV_REST_API_URL: kv.KV_REST_API_URL },
+    { KV_REST_API_TOKEN: kv.KV_REST_API_TOKEN },
+    { UPSTASH_REDIS_REST_URL: upstash.UPSTASH_REDIS_REST_URL, KV_REST_API_TOKEN: kv.KV_REST_API_TOKEN },
+    { KV_REST_API_URL: kv.KV_REST_API_URL, UPSTASH_REDIS_REST_TOKEN: upstash.UPSTASH_REDIS_REST_TOKEN },
+    { ...kv, UPSTASH_REDIS_REST_URL: upstash.UPSTASH_REDIS_REST_URL },
+    { ...upstash, KV_REST_API_TOKEN: kv.KV_REST_API_TOKEN },
+  ];
+  for (const env of partials) {
+    const config = resolveLedgerStoreConfig(env);
+    assert.equal(config.kind, "ephemeral", JSON.stringify(Object.keys(env)));
+    assert.match(config.kind === "ephemeral" ? (config.config_error ?? "") : "", /only one of/);
+    assert.doesNotMatch(
+      config.kind === "ephemeral" ? (config.config_error ?? "") : "",
+      /example\.test|token-value/,
+    );
+  }
+});
+
+test("getLedgerStore: KV alias activates durable; health exposes source, not values", () => {
+  try {
+    resetLedgerStoreForTests();
+    const kvStore = getLedgerStore({
+      KV_REST_API_URL: "https://kv.example.test",
+      KV_REST_API_TOKEN: "kv-token-value",
+    });
+    assert.equal(kvStore.health().mode, "durable");
+    assert.equal(kvStore.health().configured, true);
+    assert.equal(kvStore.health().env_source, "kv");
+    assert.doesNotMatch(JSON.stringify(kvStore.health()), /example\.test|token-value/);
+
+    resetLedgerStoreForTests();
+    const neither = getLedgerStore({});
+    assert.equal(neither.health().mode, "ephemeral");
+    assert.equal(neither.health().configured, false);
+    assert.equal(neither.health().env_source, null);
+    assert.equal(neither.health().config_error, null);
+
+    resetLedgerStoreForTests();
+    const mismatched = getLedgerStore({
+      UPSTASH_REDIS_REST_URL: "https://upstash.example.test",
+      KV_REST_API_TOKEN: "kv-token-value",
+    });
+    assert.equal(mismatched.health().mode, "ephemeral");
+    assert.equal(mismatched.health().configured, false);
+    assert.match(mismatched.health().config_error ?? "", /only one of/);
+  } finally {
+    resetLedgerStoreForTests();
+  }
+});
+
+test("ledgerConfigBooleans: booleans + source only, no values", () => {
+  assert.deepEqual(ledgerConfigBooleans({}), {
+    durable_configured: false, cron_secret_configured: false, env_source: null,
+  });
+  assert.deepEqual(
+    ledgerConfigBooleans({
+      KV_REST_API_URL: "https://kv.example.test",
+      KV_REST_API_TOKEN: "kv-token-value",
+      CRON_SECRET: "cron-secret-value",
+    }),
+    { durable_configured: true, cron_secret_configured: true, env_source: "kv" },
+  );
+  assert.doesNotMatch(
+    JSON.stringify(ledgerConfigBooleans({ CRON_SECRET: "cron-secret-value" })),
+    /cron-secret-value/,
+  );
 });

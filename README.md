@@ -119,9 +119,16 @@ Env vars are server-side only (never `NEXT_PUBLIC_` for a secret); see
 `.env.example`: `ETORO_CLIENT_ID`, `ETORO_CLIENT_SECRET`, `ETORO_REDIRECT_URI`,
 `APP_SECRET` (32+ random chars), `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`,
 optional `ETORO_API_KEY` / `ETORO_USER_KEY`, `CRON_SECRET` for the
-scheduled scan and ledger export/marking, and optional
-`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` for a durable
-measurement ledger (unset = ephemeral, honestly labelled). Set them in Vercel → Settings → Environment Variables.
+scheduled scan and ledger export/marking, and optional durable-ledger
+storage: provision **Upstash Redis** via Vercel project
+`youcisla-trade-bot` → Storage/Marketplace → connect to the project,
+then redeploy. Vercel injects `KV_REST_API_URL` / `KV_REST_API_TOKEN`
+(or `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`); the app
+accepts either complete pair with no manual renaming, and
+`GET /api/ledger` then reports `store.mode: "durable"`. Unset =
+ephemeral, honestly labelled. Full steps, including `CRON_SECRET`:
+[docs/measurement-ledger.md](docs/measurement-ledger.md). Set env vars
+in Vercel → Settings → Environment Variables; never commit values.
 
 ## Contributing / PR workflow
 

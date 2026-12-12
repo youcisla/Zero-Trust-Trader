@@ -5,12 +5,17 @@
 // row never places an order. No secrets, no eToro account identifiers,
 // no session data, no raw AI text / headlines (hashes only) in rows.
 //
-// Storage: Upstash Redis REST via fetch when UPSTASH_REDIS_REST_URL +
-// UPSTASH_REDIS_REST_TOKEN are set (owner-provisioned via Vercel
-// Marketplace); otherwise an honest ephemeral in-memory store whose
-// instance_id / since / dropped counts are surfaced on every response
-// — it resets on cold start/redeploy and says so. Partial env config
-// (only one var) = ephemeral + config_error surfaced, never silent.
+// Storage: Upstash Redis REST via fetch when a complete env pair is
+// set — UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN first, else
+// the KV_REST_API_URL + KV_REST_API_TOKEN pair Vercel Marketplace
+// Upstash/KV provisioning commonly injects — so provisioning via
+// Vercel activates the durable ledger with no manual renaming.
+// Otherwise an honest ephemeral in-memory store whose instance_id /
+// since / dropped counts are surfaced on every response — it resets
+// on cold start/redeploy and says so. Partial env config (exactly
+// one var of a pair, including a cross-pair mix) = ephemeral +
+// config_error surfaced, never silent. Env values are never logged
+// or returned; only booleans / which pair matched are exposed.
 //
 // Write-failure policy (fail closed): if durable storage is configured
 // but the append fails, a would-be BUY is downgraded to NO_TRADE by
@@ -108,9 +113,14 @@ export type OutcomeRow = {
   unavailable_reason: string | null;
 };
 
+export type LedgerEnvSource = "upstash" | "kv";
+
 export type StoreHealth = {
   mode: "durable" | "ephemeral";
   configured: boolean;
+  /** Which env pair activated durable storage; null when ephemeral.
+   *  A name only — never a URL or token value. */
+  env_source: LedgerEnvSource | null;
   config_error: string | null;
   instance_id: string;
   since: string;
@@ -278,6 +288,7 @@ export function createEphemeralStore(
     health: () => ({
       mode: "ephemeral",
       configured: false,
+      env_source: null,
       config_error: configError,
       instance_id,
       since,
@@ -323,6 +334,7 @@ export function createRedisStore(
   url: string,
   token: string,
   fetchFn: FetchFn = fetch,
+  envSource: LedgerEnvSource = "upstash",
 ): LedgerStore {
   const instance_id = randomUUID().slice(0, 8);
   const since = new Date().toISOString();
@@ -376,6 +388,7 @@ export function createRedisStore(
     health: () => ({
       mode: "durable",
       configured: true,
+      env_source: envSource,
       config_error: null,
       instance_id,
       since,
@@ -392,22 +405,84 @@ export function createRedisStore(
 
 const g = globalThis as unknown as { __zttLedger?: LedgerStore };
 
-/** Store selection, once per instance. Both env vars => durable;
- *  neither => ephemeral; exactly one => ephemeral + config_error. */
+export type LedgerStoreConfig =
+  | { kind: "durable"; source: LedgerEnvSource; url: string; token: string }
+  | { kind: "ephemeral"; config_error: string | null };
+
+/** Pure env-pair selection (exported for tests). A complete
+ *  UPSTASH_REDIS_REST_* pair wins; otherwise a complete KV_REST_API_*
+ *  pair (the names Vercel Marketplace Upstash/KV provisioning injects)
+ *  is used, so provisioning in Vercel needs no manual renaming.
+ *  Pairs are never mixed: exactly one var of either pair — including
+ *  a cross-pair mix like UPSTASH url + KV token, or a complete pair
+ *  beside a dangling half of the other — is a config_error and the
+ *  store stays ephemeral (fail closed, fix or remove the half pair).
+ *  Neither pair set (empty/whitespace counts as unset) => ephemeral,
+ *  no error. Values are trimmed and never logged or returned by any
+ *  API; callers may expose only `source` / booleans. */
+export function resolveLedgerStoreConfig(
+  env: NodeJS.ProcessEnv = process.env,
+): LedgerStoreConfig {
+  const clean = (v: string | undefined) => {
+    const t = v?.trim();
+    return t ? t : undefined;
+  };
+  const pairs: { source: LedgerEnvSource; urlName: string; tokenName: string; url?: string; token?: string }[] = [
+    {
+      source: "upstash",
+      urlName: "UPSTASH_REDIS_REST_URL",
+      tokenName: "UPSTASH_REDIS_REST_TOKEN",
+      url: clean(env.UPSTASH_REDIS_REST_URL),
+      token: clean(env.UPSTASH_REDIS_REST_TOKEN),
+    },
+    {
+      source: "kv",
+      urlName: "KV_REST_API_URL",
+      tokenName: "KV_REST_API_TOKEN",
+      url: clean(env.KV_REST_API_URL),
+      token: clean(env.KV_REST_API_TOKEN),
+    },
+  ];
+  const partial = pairs.filter((p) => Boolean(p.url) !== Boolean(p.token));
+  if (partial.length) {
+    const names = partial
+      .map((p) => `only one of ${p.urlName} / ${p.tokenName} is set`)
+      .join("; ");
+    return {
+      kind: "ephemeral",
+      config_error: `Ledger storage misconfigured: ${names} — durable ledger NOT active, using ephemeral store. Set both vars of one pair (UPSTASH_REDIS_REST_* or KV_REST_API_*) or remove the lone var.`,
+    };
+  }
+  const complete = pairs.find((p) => p.url && p.token);
+  if (complete)
+    return { kind: "durable", source: complete.source, url: complete.url!, token: complete.token! };
+  return { kind: "ephemeral", config_error: null };
+}
+
+/** Booleans-only config summary for health/status responses.
+ *  Never includes a URL, token, or secret value. */
+export function ledgerConfigBooleans(env: NodeJS.ProcessEnv = process.env): {
+  durable_configured: boolean;
+  cron_secret_configured: boolean;
+  env_source: LedgerEnvSource | null;
+} {
+  const config = resolveLedgerStoreConfig(env);
+  return {
+    durable_configured: config.kind === "durable",
+    cron_secret_configured: Boolean(env.CRON_SECRET?.trim()),
+    env_source: config.kind === "durable" ? config.source : null,
+  };
+}
+
+/** Store selection, once per instance. Complete pair => durable;
+ *  neither => ephemeral; half a pair => ephemeral + config_error. */
 export function getLedgerStore(env: NodeJS.ProcessEnv = process.env): LedgerStore {
   if (g.__zttLedger) return g.__zttLedger;
-  const url = env.UPSTASH_REDIS_REST_URL;
-  const token = env.UPSTASH_REDIS_REST_TOKEN;
-  if (url && token) {
-    g.__zttLedger = createRedisStore(url, token);
-  } else if (url || token) {
-    g.__zttLedger = createEphemeralStore(
-      undefined,
-      "Only one of UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN is set — durable ledger NOT active, using ephemeral store.",
-    );
-  } else {
-    g.__zttLedger = createEphemeralStore();
-  }
+  const config = resolveLedgerStoreConfig(env);
+  g.__zttLedger =
+    config.kind === "durable"
+      ? createRedisStore(config.url, config.token, fetch, config.source)
+      : createEphemeralStore(undefined, config.config_error);
   return g.__zttLedger;
 }
 

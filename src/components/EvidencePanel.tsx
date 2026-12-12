@@ -18,6 +18,7 @@ type EvidenceResponse = {
   store: {
     mode: "durable" | "ephemeral";
     configured: boolean;
+    env_source?: "upstash" | "kv" | null;
     config_error: string | null;
     instance_id: string;
     since: string;
