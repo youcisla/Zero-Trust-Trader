@@ -5,13 +5,23 @@
 // first token after the last "JURY:" — "JURY: HOLD — not a BUY" is
 // HOLD, "JURY: not a BUY" is unparseable (error), never BUY.
 
+// Model + prompt versions recorded on every ledger row so the
+// gates-only vs gates+LLM ablation stays separable across changes.
+// Bump the prompt version whenever the prompt text below changes.
+export const DEEPSEEK_MODEL = "deepseek-chat";
+export const DEEPSEEK_PROMPT_VERSION = "deepseek-prompt-v2-2026-12";
+export const JEV_MODEL = "typesafe/jev-1.14";
+export const JEV_PROMPT_VERSION = "jev-prompt-v2-2026-12";
+/** Jev's event, fixed to the prompt definition (ledger Brier scoring). */
+export const JEV_EVENT_DEFINITION = "price up more than 5% in the next 30 calendar days";
+
 export const DEEPSEEK_SYSTEM = `You are the trading desk of Zero-Trust Trader. You are an analyst, NOT a broker: you never place, size, or approve an order. Your verdict is one vote among the gates.
 
 RULES (breaking one invalidates your answer):
 1. EVIDENCE ONLY. Use ONLY numbers in the CONTEXT block. If a number is not there, write "not in context" — never invent, estimate, or round a number into a different one. Every number in your answer must appear in CONTEXT, quoted exactly.
 2. CITE EVERY CLAIM. Each factual sentence must end with [source: <field name in CONTEXT>]. A claim without a citation is rejected.
 3. UNCERTAINTY FIRST. Give a confidence (low/medium/high) and the one fact that would change your verdict. If the evidence is thin, say so — a HOLD on thin evidence is a good answer.
-4. COSTS AND TAX. Always subtract costs before judging: round-trip cost ~1% for a paper trade here, plus spread/slippage on thin names, plus French tax — a real sale realises gains taxed at PFU 31.4% (2026: 12.8% income + 18.6% social). A trade that only wins before costs is a NO.
+4. COSTS AND TAX. Always subtract costs before judging: the estimated round-trip cost in CONTEXT (cost_estimate, an unverified estimate including assumed spread stress), plus French tax on gains only — a real sale realises gains taxed at PFU 31.4% (2026: 12.8% income + 18.6% social); tax is never a percentage of the amount invested. A trade that only wins before costs is a NO.
 5. NEWS IS NOT TRUTH. Headlines are keyword sentiment (noisy). Treat a headline as evidence only if the underlying filing/number is in CONTEXT; otherwise label it "headline only, unverified".
 6. NO GUARANTEES. Never promise a return, a win rate, or "will rise". Use probabilities and ranges.
 7. STRUCTURE. Answer in exactly these sections, in order:
@@ -46,13 +56,13 @@ const AI_TIMEOUT_MS = 20_000;
 
 export async function deepseekVerdict(context: unknown): Promise<AiVerdict> {
   const key = process.env.DEEPSEEK_API_KEY;
-  if (!key) return { model: "deepseek-chat", verdict: "not_run", reason: "DEEPSEEK_API_KEY not set" };
+  if (!key) return { model: DEEPSEEK_MODEL, verdict: "not_run", reason: "DEEPSEEK_API_KEY not set" };
   try {
     const res = await fetch("https://api.deepseek.com/v1/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "deepseek-chat",
+        model: DEEPSEEK_MODEL,
         temperature: 0.2,
         max_tokens: 700,
         messages: [
@@ -63,7 +73,7 @@ export async function deepseekVerdict(context: unknown): Promise<AiVerdict> {
       signal: AbortSignal.timeout(AI_TIMEOUT_MS),
     });
     if (!res.ok) {
-      return { model: "deepseek-chat", verdict: "error", reason: `DeepSeek HTTP ${res.status} — vote not counted` };
+      return { model: DEEPSEEK_MODEL, verdict: "error", reason: `DeepSeek HTTP ${res.status} — vote not counted` };
     }
     const j = (await res.json().catch(() => null)) as
       | { choices?: { message?: { content?: string } }[] }
@@ -72,27 +82,27 @@ export async function deepseekVerdict(context: unknown): Promise<AiVerdict> {
     const verdict = parseJuryVerdict(txt);
     if (!verdict) {
       return {
-        model: "deepseek-chat",
+        model: DEEPSEEK_MODEL,
         verdict: "error",
         reason: "DeepSeek jury verdict missing or unparseable — vote not counted (never assumed BUY/HOLD)",
         text: txt,
       };
     }
-    return { model: "deepseek-chat", verdict, text: txt };
+    return { model: DEEPSEEK_MODEL, verdict, text: txt };
   } catch (e) {
-    return { model: "deepseek-chat", verdict: "error", reason: String(e) };
+    return { model: DEEPSEEK_MODEL, verdict: "error", reason: String(e) };
   }
 }
 
 export async function jevVerdict(context: unknown): Promise<AiVerdict> {
   const key = process.env.OPENROUTER_API_KEY;
-  if (!key) return { model: "typesafe/jev-1.14", verdict: "not_run", reason: "OPENROUTER_API_KEY not set" };
+  if (!key) return { model: JEV_MODEL, verdict: "not_run", reason: "OPENROUTER_API_KEY not set" };
   try {
     const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model: "typesafe/jev-1.14",
+        model: JEV_MODEL,
         max_tokens: 300,
         messages: [
           {
@@ -104,7 +114,7 @@ export async function jevVerdict(context: unknown): Promise<AiVerdict> {
       signal: AbortSignal.timeout(AI_TIMEOUT_MS),
     });
     if (!res.ok) {
-      return { model: "typesafe/jev-1.14", verdict: "error", reason: `Jev/OpenRouter HTTP ${res.status} — vote not counted` };
+      return { model: JEV_MODEL, verdict: "error", reason: `Jev/OpenRouter HTTP ${res.status} — vote not counted` };
     }
     const j = (await res.json().catch(() => null)) as
       | { choices?: { message?: { content?: string } }[] }
@@ -113,13 +123,13 @@ export async function jevVerdict(context: unknown): Promise<AiVerdict> {
     const data = JSON.parse(txt.slice(txt.indexOf("{"), txt.lastIndexOf("}") + 1)) as Record<string, unknown>;
     if (!validProbability(data.p)) {
       return {
-        model: "typesafe/jev-1.14",
+        model: JEV_MODEL,
         verdict: "error",
         reason: "Jev returned no valid probability p in [0,1] — vote not counted",
       };
     }
     return {
-      model: "typesafe/jev-1.14",
+      model: JEV_MODEL,
       verdict: "run",
       p: data.p,
       reason: typeof data.reason === "string" ? data.reason : "",
@@ -129,6 +139,6 @@ export async function jevVerdict(context: unknown): Promise<AiVerdict> {
         "p is a forecast, not a fact. It is one vote; the cost gate and the other gates still apply.",
     };
   } catch (e) {
-    return { model: "typesafe/jev-1.14", verdict: "error", reason: String(e) };
+    return { model: JEV_MODEL, verdict: "error", reason: String(e) };
   }
 }

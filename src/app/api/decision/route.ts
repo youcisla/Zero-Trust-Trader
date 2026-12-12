@@ -3,24 +3,59 @@ import { fetchCloses, momentum, TICKERS } from "@/lib/yahoo";
 import { findInstrument } from "@/lib/universe";
 import { getFundamentals } from "@/lib/fundamentals";
 import { newsFor } from "@/lib/news";
-import { deepseekVerdict, jevVerdict, validProbability, type AiVerdict } from "@/lib/ai";
+import {
+  deepseekVerdict,
+  jevVerdict,
+  validProbability,
+  DEEPSEEK_MODEL,
+  DEEPSEEK_PROMPT_VERSION,
+  JEV_EVENT_DEFINITION,
+  JEV_MODEL,
+  JEV_PROMPT_VERSION,
+  type AiVerdict,
+} from "@/lib/ai";
 import { evaluateRisk, orchestrate } from "@/lib/agents";
-import { state, logActivity } from "@/lib/state";
+import { state, logActivity, selectedStrategyId } from "@/lib/state";
 import { rateLimit, NO_STORE } from "@/lib/ratelimit";
 import { validTicker } from "@/lib/utils";
 import { RESEARCH_NOTE } from "@/lib/research";
+import {
+  COST_GATE_MAX_BPS,
+  MEASUREMENT_NOTIONAL_EUR,
+  costGatePasses,
+  costPlainReason,
+  estimateCosts,
+  jevPMin,
+} from "@/lib/costs";
+import {
+  buildDecisionRow,
+  buildPlainReasons,
+  getLedgerStore,
+  investability,
+  plainReasonForGate,
+  sha256,
+  type GateRecord,
+} from "@/lib/ledger";
 import type { Gate } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-// Six gates, ALL must pass for a BUY suggestion — otherwise NO_TRADE:
-// scan (on-demand, any universe symbol), fundamentals (companies only,
-// explicit N/A otherwise), news (0 headlines = fail), Risk veto
-// (kill-switch / max position — a real gate, not just a trace line),
-// DeepSeek jury, Jev probability. AI votes are only spent when the
-// deterministic gates pass; otherwise they report not_run + reason.
+// Eight gates, ALL applicable gates must pass for a BUY suggestion —
+// otherwise NO_TRADE: scan (on-demand, any universe symbol),
+// fundamentals (companies only, explicit N/A otherwise), news
+// (0 headlines = fail), Risk veto (kill-switch / max position — a real
+// gate, not just a trace line), investability (indices/FX/commodities/
+// bonds measured-only), cost (labelled estimate at the €1,000
+// measurement notional; incomplete estimate = fail closed), DeepSeek
+// jury, Jev probability (cost-aware floor). AI votes are only spent
+// when the deterministic gates pass; otherwise not_run + reason.
+// Every verdict (BUY and NO_TRADE) is recorded in the measurement
+// ledger; if durable storage is configured but the write fails, a
+// would-be BUY is downgraded to NO_TRADE (unmeasured BUY not allowed).
 // Fail closed everywhere. Demo/paper only; no order is placed here.
+// Response is backward compatible: original fields unchanged, ledger /
+// cost / counterfactual fields are additive.
 export async function GET(req: Request) {
   const rl = rateLimit(req, "decision", 20);
   if (!rl.ok) {
@@ -54,6 +89,7 @@ export async function GET(req: Request) {
   // Unknown symbol not in the catalogue: treat as a company (fundamentals
   // required — fail closed), unless it's a known cross-asset ticker.
   const category = instrument?.category ?? (ticker in TICKERS ? "etfs" : "companies");
+  const kind = instrument?.kind ?? null;
 
   // Independent legs in parallel; news/fundamentals fetched ONCE here
   // and passed into orchestrate (no duplicate fetch).
@@ -64,14 +100,24 @@ export async function GET(req: Request) {
           pass: false,
           row: undefined as { momentumPct?: number; above200d?: boolean } | undefined,
           detail: `${ticker} is a ${instrument.kind ?? "macro indicator"} — excluded from momentum ranking; the scan gate cannot pass for a non-investable indicator`,
+          price: null as number | null,
+          currency: null as string | null,
+          priceAsOf: null as string | null,
+          bars: null as number | null,
+          momentumPct: null as number | null,
         };
       }
-      const { closes, error } = await fetchCloses(ticker);
+      const { closes, error, currency, priceAsOf } = await fetchCloses(ticker);
       if (error || !closes.length) {
         return {
           pass: false,
           row: undefined as { momentumPct?: number; above200d?: boolean } | undefined,
           detail: `scan error for ${ticker}: ${error ?? "no data"} — unknown = fail`,
+          price: closes.length ? closes[closes.length - 1] : null,
+          currency,
+          priceAsOf,
+          bars: closes.length || null,
+          momentumPct: null as number | null,
         };
       }
       const m = momentum(closes);
@@ -79,29 +125,63 @@ export async function GET(req: Request) {
         pass: m.mom > 0 && m.above200d,
         row: { momentumPct: Math.round(m.mom * 1000) / 10, above200d: m.above200d },
         detail: `12m ${(m.ret12m * 100).toFixed(1)}%, 1m ${(m.ret1m * 100).toFixed(1)}%, momentum ${(m.mom * 100).toFixed(1)}%, ${m.above200d ? "above" : "below"} 200-day average (${closes.length} bars, on-demand for any universe symbol)`,
+        price: closes[closes.length - 1],
+        currency,
+        priceAsOf,
+        bars: closes.length,
+        momentumPct: Math.round(m.mom * 1000) / 10,
       };
     })(),
     getFundamentals(ticker, category),
     newsFor(ticker, 5),
   ]);
 
-  const gates: Gate[] = [
-    { name: "Market scan (momentum + trend)", passed: scanLeg.pass, detail: scanLeg.detail },
-  ];
+  // Costs at both notionals (adjudication Q1c): gate on €1,000
+  // measurement, display/record the actual paper amount too.
+  const costInput = { category, kind, symbol: ticker, currency: scanLeg.currency };
+  const costMeasurement = estimateCosts({ ...costInput, amountEur: MEASUREMENT_NOTIONAL_EUR });
+  const costPaper = estimateCosts({ ...costInput, amountEur });
+  const pMin = jevPMin(
+    costMeasurement.round_trip_bps == null ? null : costMeasurement.round_trip_bps / 10_000,
+  );
+  const inv = investability(category, kind);
+
+  const records: GateRecord[] = [];
+  const addGate = (g: Omit<GateRecord, "plain"> & { plain?: string }) => {
+    records.push({ ...g, plain: g.plain ?? plainReasonForGate(g) });
+  };
+
+  addGate({
+    id: "scan",
+    name: "Market scan (momentum + trend)",
+    applicable: true,
+    status: scanLeg.pass ? "pass" : "fail",
+    value: scanLeg.momentumPct,
+    threshold: 0,
+    detail: scanLeg.detail,
+  });
 
   const fundApplicable = fund.applicable !== false;
-  gates.push({
+  addGate({
+    id: "fundamentals",
     name: "Fundamentals (ROE > 10%, margin > 10%, debt/equity < 1.5)",
-    passed: fundApplicable ? fund.pass : true,
+    applicable: fundApplicable,
+    status: !fundApplicable ? "not_applicable" : fund.pass ? "pass" : fund.status === "unknown" ? "unknown" : "fail",
+    value: fundApplicable ? (fund.roePct ?? null) : null,
+    threshold: fundApplicable ? 10 : null,
     detail: fundApplicable
       ? `${fund.status}: ROE ${fund.roePct ?? "?"}, margin ${fund.profitMarginPct ?? "?"}, debt/equity ${fund.debtEquity ?? "?"}${fund.period ? `, period ${fund.period}` : ""}${fund.reason ? ` — ${fund.reason}` : ""}`
       : `Not applicable — ${fund.reason ?? `${category} is not a company share.`}`,
   });
 
   const newsOk = news.total > 0 && news.sentimentScore >= 0;
-  gates.push({
+  addGate({
+    id: "news",
     name: "News sentiment (>= 0, at least 1 headline)",
-    passed: newsOk,
+    applicable: true,
+    status: newsOk ? "pass" : "fail",
+    value: news.sentimentScore,
+    threshold: 0,
     detail:
       news.total === 0
         ? "0 headlines found — no news evidence, gate fails (absence is not neutral)"
@@ -115,10 +195,39 @@ export async function GET(req: Request) {
     dailyLossLimitPct: state.risk.dailyLossLimitPct,
   };
   const risk = evaluateRisk(amountEur, riskOpts);
-  gates.push({
+  addGate({
+    id: "risk",
     name: "Risk veto (kill-switch + max position)",
-    passed: !risk.vetoed,
+    applicable: true,
+    status: risk.vetoed ? "fail" : "pass",
+    value: amountEur,
+    threshold: state.risk.maxPositionEur,
     detail: risk.detail,
+  });
+
+  addGate({
+    id: "investability",
+    name: "Investability (measured-only kinds cannot be BUY)",
+    applicable: true,
+    status: inv.pass ? "pass" : "fail",
+    value: null,
+    threshold: null,
+    detail: inv.detail,
+    plain: inv.plain,
+  });
+
+  const costPass = costGatePasses(costMeasurement);
+  addGate({
+    id: "cost",
+    name: `Cost estimate (complete and <= ${(COST_GATE_MAX_BPS / 100).toFixed(1)}% round trip at €${MEASUREMENT_NOTIONAL_EUR} measurement size)`,
+    applicable: true,
+    status: costPass ? "pass" : "fail",
+    value: costMeasurement.round_trip_bps,
+    threshold: COST_GATE_MAX_BPS,
+    detail: costMeasurement.complete
+      ? `estimated ${costMeasurement.round_trip_bps} bps round trip at €${MEASUREMENT_NOTIONAL_EUR} (paper €${amountEur}: ${costPaper.round_trip_bps ?? "?"} bps, ~€${costPaper.round_trip_eur ?? "?"}); schedule ${costMeasurement.schedule_version}, unverified estimate + assumed spread stress; tax on gains excluded`
+      : `cost estimate incomplete (${costMeasurement.assumptions.filter((a) => a.includes("unknown")).join(", ") || "unknown parts"}) — fail closed; schedule ${costMeasurement.schedule_version}, unverified estimate`,
+    plain: costPlainReason(costMeasurement, costPaper),
   });
 
   const { trace } = await orchestrate(
@@ -128,50 +237,156 @@ export async function GET(req: Request) {
   );
 
   // AI votes: short-circuit the spend when deterministic gates fail.
-  const deterministicPass = gates.every((g) => g.passed);
-  const failedNames = gates.filter((g) => !g.passed).map((g) => g.name);
+  // N/A gates do not block; fail/unknown do.
+  const deterministicPass = records.every(
+    (g) => g.status === "pass" || g.status === "not_applicable",
+  );
+  const failedNames = records
+    .filter((g) => g.status === "fail" || g.status === "unknown")
+    .map((g) => g.name);
   let deepseek: AiVerdict;
   let jev: AiVerdict;
+  const context = {
+    ticker,
+    category,
+    amount_eur: amountEur,
+    measurement_notional_eur: MEASUREMENT_NOTIONAL_EUR,
+    cost_estimate: {
+      round_trip_bps_at_measurement: costMeasurement.round_trip_bps,
+      round_trip_eur_at_paper_amount: costPaper.round_trip_eur,
+      complete: costMeasurement.complete,
+      schedule_version: costMeasurement.schedule_version,
+      label: costMeasurement.label,
+    },
+    scan: scanLeg.row,
+    scan_detail: scanLeg.detail,
+    fundamentals: fund,
+    news_sentiment: news.sentimentScore,
+    news_total: news.total,
+    news_headlines: news.items.map((i) => i.title),
+    risk: { kill_switch: state.risk.killSwitch, max_position_eur: state.risk.maxPositionEur },
+    base_rate: "not in context",
+  };
   if (!deterministicPass) {
     const reason = `deterministic gate(s) failed (${failedNames.join("; ")}) — AI vote not spent`;
-    deepseek = { model: "deepseek-chat", verdict: "not_run", reason };
-    jev = { model: "typesafe/jev-1.14", verdict: "not_run", reason };
+    deepseek = { model: DEEPSEEK_MODEL, verdict: "not_run", reason };
+    jev = { model: JEV_MODEL, verdict: "not_run", reason };
   } else {
-    const context = {
-      ticker,
-      category,
-      amount_eur: amountEur,
-      scan: scanLeg.row,
-      scan_detail: scanLeg.detail,
-      fundamentals: fund,
-      news_sentiment: news.sentimentScore,
-      news_total: news.total,
-      news_headlines: news.items.map((i) => i.title),
-      risk: { kill_switch: state.risk.killSwitch, max_position_eur: state.risk.maxPositionEur },
-    };
     [deepseek, jev] = await Promise.all([deepseekVerdict(context), jevVerdict(context)]);
   }
   const dsBuy = deepseek.verdict === "BUY";
-  const jvBuy = jev.verdict === "run" && validProbability(jev.p) && jev.p > 0.55;
-  gates.push({
+  const jevP = validProbability(jev.p) ? jev.p : null;
+  const jvBuy = jev.verdict === "run" && jevP != null && jevP > pMin;
+  addGate({
+    id: "deepseek",
     name: "DeepSeek jury = BUY",
-    passed: dsBuy,
+    applicable: true,
+    status: !deterministicPass ? "not_run" : dsBuy ? "pass" : "fail",
+    value: null,
+    threshold: null,
     detail: String(deepseek.verdict ?? "not_run") + (deepseek.reason ? ` — ${deepseek.reason}` : ""),
   });
-  gates.push({
-    name: "Jev probability > 55%",
-    passed: jvBuy,
-    detail: validProbability(jev.p)
-      ? `p=${jev.p}`
-      : String(jev.verdict ?? "not_run") + (jev.reason ? ` — ${jev.reason}` : ""),
+  addGate({
+    id: "jev",
+    name: `Jev probability > ${(pMin * 100).toFixed(0)}% (cost-aware floor)`,
+    applicable: true,
+    status: !deterministicPass ? "not_run" : jvBuy ? "pass" : "fail",
+    value: jevP,
+    threshold: Math.round(pMin * 1000) / 1000,
+    detail:
+      jevP != null
+        ? `p=${jevP} vs floor ${pMin.toFixed(3)} (max of 55% and cost-aware hurdle; symmetric ±5% simplification, labelled)`
+        : String(jev.verdict ?? "not_run") + (jev.reason ? ` — ${jev.reason}` : ""),
   });
 
-  const reasons = gates.filter((g) => !g.passed).map((g) => `${g.name}: ${g.detail}`);
-  const verdict = gates.every((g) => g.passed) ? "BUY" : "NO_TRADE";
+  let verdict: "BUY" | "NO_TRADE" =
+    deterministicPass && dsBuy && jvBuy ? "BUY" : "NO_TRADE";
+
+  // Record every decision in the measurement ledger.
+  const store = getLedgerStore();
+  const health = store.health();
+  const row = buildDecisionRow({
+    symbol: ticker,
+    category,
+    kind,
+    selected_strategy_id: selectedStrategyId(),
+    amount_eur: amountEur,
+    measurement_notional_eur: MEASUREMENT_NOTIONAL_EUR,
+    price_at_decision: scanLeg.price,
+    price_as_of: scanLeg.priceAsOf,
+    currency: scanLeg.currency,
+    bars: scanLeg.bars,
+    gates: records,
+    deterministic_pass: deterministicPass,
+    deepseek: {
+      verdict: String(deepseek.verdict ?? "not_run"),
+      model: DEEPSEEK_MODEL,
+      prompt_version: DEEPSEEK_PROMPT_VERSION,
+      text_sha256: typeof deepseek.text === "string" ? sha256(deepseek.text) : null,
+    },
+    jev: {
+      verdict: String(jev.verdict ?? "not_run"),
+      model: JEV_MODEL,
+      prompt_version: JEV_PROMPT_VERSION,
+      p: jevP,
+      p_min: Math.round(pMin * 1000) / 1000,
+      base_rate_in_context: typeof jev.base_rate === "string" ? jev.base_rate : null,
+      event_definition: JEV_EVENT_DEFINITION,
+    },
+    verdict,
+    cost_paper: costPaper,
+    cost_measurement: costMeasurement,
+    context_sha256: sha256(JSON.stringify(context)),
+    news: {
+      total: news.total,
+      sentiment: news.sentimentScore,
+      headlines_sha256: sha256(news.items.map((i) => i.title).join("\n")),
+    },
+    fundamentals_status: fundApplicable ? fund.status : "not_applicable",
+    durability: health.mode,
+  });
+  const appended = await store.appendDecision(row);
+  let ledgerNote: string;
+  if (!appended.ok && health.mode === "durable" && verdict === "BUY") {
+    // Fail closed: an unmeasured BUY is not allowed.
+    verdict = "NO_TRADE";
+    ledgerNote = `ledger_write_failed (${appended.error ?? "unknown"}) — BUY downgraded to NO_TRADE: an unmeasured BUY is not allowed`;
+    row.verdict = "NO_TRADE";
+    row.plain_reasons = [
+      "All checks passed, but the decision could not be recorded in the durable ledger, so the bot downgraded it to do-not-trade. An unrecorded buy suggestion is not allowed.",
+    ];
+    row.reasons = [...row.reasons, "ledger_write_failed"];
+  } else if (!appended.ok) {
+    ledgerNote = `ledger write failed (${appended.error ?? "unknown"}) — verdict returned but NOT recorded`;
+  } else if (health.mode === "ephemeral") {
+    ledgerNote =
+      "Recorded on this server instance only (ephemeral ledger — resets on redeploy/cold start). Export from Evidence before it resets.";
+  } else {
+    ledgerNote = "Recorded in the durable measurement ledger.";
+  }
+
+  const gates: Gate[] = records.map((g) => ({
+    name: g.name,
+    // Backward compat: N/A and pass render as passed; not_run/fail/unknown do not.
+    passed: g.status === "pass" || g.status === "not_applicable",
+    detail: g.detail,
+    id: g.id,
+    applicable: g.applicable,
+    status: g.status,
+    value: g.value,
+    threshold: g.threshold,
+    plain: g.plain,
+  }));
+  const reasons = records
+    .filter((g) => g.status === "fail" || g.status === "unknown")
+    .map((g) => `${g.name}: ${g.detail}`);
+  if (verdict === "NO_TRADE" && row.reasons.includes("ledger_write_failed"))
+    reasons.push("Ledger: durable write failed — BUY downgraded to NO_TRADE");
+  const plainReasons = verdict === row.verdict ? row.plain_reasons : buildPlainReasons(records, verdict);
   const plain =
     verdict === "BUY"
-      ? "All six gates passed — consider a paper trade, still your call."
-      : `Do not trade this on the current evidence. Failed: ${gates.filter((g) => !g.passed).map((g) => g.name).join("; ")}.`;
+      ? `All ${records.length} gates passed — consider a paper trade, still your call.`
+      : `Do not trade this on the current evidence. ${plainReasons[0] ?? ""}`.trim();
   const out = {
     ticker,
     category,
@@ -181,15 +396,37 @@ export async function GET(req: Request) {
     // Both casings, deliberately: snake_case API + camelCase UI contract.
     decision_plain: plain,
     decisionPlain: plain,
+    plain_reasons: plainReasons,
     sentiment_score: news.sentimentScore,
     sentimentScore: news.sentimentScore,
     news_total: news.total,
     gates,
+    gate_count: records.length,
     reasons,
-    deepseek,
-    jev,
+    counterfactuals: {
+      gates_only: row.verdict_gates_only,
+      gates_deepseek: row.verdict_gates_deepseek,
+      gates_jev: row.verdict_gates_jev,
+    },
+    cost: {
+      paper: costPaper,
+      measurement: costMeasurement,
+      measurement_notional_eur: MEASUREMENT_NOTIONAL_EUR,
+      gate_max_bps: COST_GATE_MAX_BPS,
+      jev_p_min: Math.round(pMin * 1000) / 1000,
+      label: costMeasurement.label,
+    },
+    deepseek: { ...deepseek, prompt_version: DEEPSEEK_PROMPT_VERSION },
+    jev: { ...jev, prompt_version: JEV_PROMPT_VERSION, p_min: Math.round(pMin * 1000) / 1000 },
     trace,
-    ts: new Date().toISOString(),
+    ledger: {
+      id: appended.ok ? row.id : null,
+      status: appended.ok ? (appended.duplicate ? "duplicate" : "recorded") : "failed",
+      durability: health.mode,
+      instance_id: health.instance_id,
+      note: ledgerNote,
+    },
+    ts: row.created_at,
     researchNote: RESEARCH_NOTE,
     note: "A BUY here is a suggestion for a paper trade, not a guarantee. No order is placed by this endpoint. Demo/paper only.",
   };
@@ -198,6 +435,8 @@ export async function GET(req: Request) {
     total_gates: gates.length,
     amount_eur: amountEur,
     vetoed: risk.vetoed,
+    ledger_id: appended.ok ? row.id : null,
+    ledger_durability: health.mode,
   });
   return NextResponse.json(out, { headers: NO_STORE });
 }

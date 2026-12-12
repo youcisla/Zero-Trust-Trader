@@ -120,7 +120,7 @@ export async function orchestrate(
         : step("skeptic", "no_bearish_fact", "No single bearish fact dominates; that is not a buy signal on its own.");
   trace.push(skeptic);
 
-  const costNote = "Round-trip cost is about 1% for a paper trade here; in France, a real sale realises gains taxed at PFU 31.4% (2026).";
+  const costNote = "Round-trip cost is estimated per symbol by the cost gate (unverified fee schedule + assumed spread stress, see src/lib/costs.ts); in France, tax (PFU 31.4%, 2026) applies to realised gains only, never to the amount invested.";
   const chief = scout.verdict === "bullish" && skeptic.verdict === "no_bearish_fact"
     ? step("chief", "lean_buy", `Scout's case stands and the skeptic found no killer. ${costNote}`)
     : step("chief", "lean_no_trade", `Skeptic's objection stands: ${skeptic.detail} ${costNote}`);

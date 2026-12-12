@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { LoginPortal } from "@/components/LoginPortal";
+import { ConnectErrorBanner } from "./ConnectErrorBanner";
 
 export const metadata: Metadata = {
   title: "Sign in — Zero-Trust Trader",
@@ -9,7 +10,8 @@ export const metadata: Metadata = {
 
 export default function LoginPage() {
   return (
-    <main className="flex min-h-screen items-center justify-center px-4 py-10">
+    <main className="flex min-h-screen flex-col items-center justify-center px-4 py-10">
+      <ConnectErrorBanner />
       <LoginPortal />
     </main>
   );

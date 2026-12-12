@@ -36,21 +36,21 @@ const rawCookie = `${encodeURIComponent("state1.verifier1")}.sig`;
 
 test("callback success redirects to the dashboard with a session cookie", async () => {
   const ok = await processCallback({ code: "auth-code", state: "state1", rawCookie }, deps);
-  assert.ok(ok.location.startsWith("/?connected=1"), ok.location);
+  assert.ok(ok.location.startsWith("/portfolio?connected=1"), ok.location);
   assert.ok(ok.sessionCookie?.includes("tok123"), "session cookie must carry the token");
   assert.ok(!ok.location.includes("tok123"), "token must never appear in the redirect URL");
 });
 
 test("callback rejects a mismatched state (CSRF guard)", async () => {
   const bad = await processCallback({ code: "auth-code", state: "wrong", rawCookie }, deps);
-  assert.ok(bad.location.startsWith("/?error=invalid_state"), bad.location);
+  assert.ok(bad.location.startsWith("/login?error=invalid_state"), bad.location);
   assert.equal(bad.sessionCookie, null);
 });
 
 test("callback rejects a forged state cookie signature", async () => {
   const forged = `${encodeURIComponent("state1.verifier1")}.forged`;
   const bad = await processCallback({ code: "auth-code", state: "state1", rawCookie: forged }, deps);
-  assert.ok(bad.location.startsWith("/?error="), bad.location);
+  assert.ok(bad.location.startsWith("/login?error="), bad.location);
   assert.equal(bad.sessionCookie, null);
 });
 
@@ -59,16 +59,16 @@ test("callback maps provider denial and missing code to error redirects", async 
     { code: "", state: "", rawCookie: "", providerError: "access_denied" },
     deps,
   );
-  assert.ok(denied.location.startsWith("/?error=etoro_denied"), denied.location);
+  assert.ok(denied.location.startsWith("/login?error=etoro_denied"), denied.location);
   const noCode = await processCallback({ code: "", state: "state1", rawCookie }, deps);
-  assert.ok(noCode.location.startsWith("/?error="), noCode.location);
+  assert.ok(noCode.location.startsWith("/login?error="), noCode.location);
   assert.equal(noCode.sessionCookie, null);
 });
 
 test("callback fails closed when token exchange returns no access token", async () => {
   const noToken: CallbackDeps = { ...deps, exchangeCode: async () => ({}) };
   const res = await processCallback({ code: "auth-code", state: "state1", rawCookie }, noToken);
-  assert.ok(res.location.startsWith("/?error="), res.location);
+  assert.ok(res.location.startsWith("/login?error="), res.location);
   assert.equal(res.sessionCookie, null);
 });
 
@@ -80,7 +80,7 @@ test("callback fails closed when the ID token does not validate", async () => {
     },
   };
   const res = await processCallback({ code: "auth-code", state: "state1", rawCookie }, badId);
-  assert.ok(res.location.startsWith("/?error="), res.location);
+  assert.ok(res.location.startsWith("/login?error="), res.location);
   assert.equal(res.sessionCookie, null);
 });
 

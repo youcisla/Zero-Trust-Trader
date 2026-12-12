@@ -4,19 +4,24 @@ import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, Newspaper } from "lucide-react";
 import { api, type NewsResponse } from "@/lib/client";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
+import { Skeleton } from "./ui/skeleton";
+import { EmptyState, ErrorBanner } from "./ui/states";
 import { friendlyError } from "./format";
 
-export function NewsFeed() {
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["news", "stock market"],
-    queryFn: () => api<NewsResponse>("/api/news?q=stock%20market"),
+/** Headlines with sources. Pass `symbol` on /decide/[symbol] so news is
+ *  scoped to the symbol being decided; without it, general market news. */
+export function NewsFeed({ symbol }: { symbol?: string } = {}) {
+  const q = symbol ?? "stock market";
+  const { data, isLoading, error, refetch } = useQuery({
+    queryKey: ["news", q],
+    queryFn: () => api<NewsResponse>(`/api/news?q=${encodeURIComponent(q)}`),
     refetchInterval: 60_000,
   });
   return (
     <Card id="news">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Newspaper className="size-5" /> News — with sources
+          <Newspaper className="size-5" /> News{symbol ? ` for ${symbol}` : ""} — with sources
         </CardTitle>
         <CardDescription>
           Real-time RSS (Google News + Yahoo Finance). Sentiment is a crude keyword count — noisy, not a fact.
@@ -24,8 +29,27 @@ export function NewsFeed() {
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
-        {isLoading && <p className="text-sm text-muted-foreground">Loading news…</p>}
-        {error && <p className="text-sm text-destructive" role="alert">News unavailable: {friendlyError(error, "headlines could not be loaded. They retry automatically.")}</p>}
+        {isLoading && (
+          <div aria-busy="true" className="space-y-2">
+            <span className="sr-only">Loading news…</span>
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-5/6" />
+            <Skeleton className="h-4 w-2/3" />
+          </div>
+        )}
+        {error && (
+          <ErrorBanner
+            message={`News unavailable: ${friendlyError(error, "headlines could not be loaded. They retry automatically.")}`}
+            onRetry={() => refetch()}
+          />
+        )}
+        {data && data.items.length === 0 && (
+          <EmptyState title={`No headlines returned${symbol ? ` for ${symbol}` : ""}`}>
+            Zero headlines is treated as missing evidence, not as good news: the news safety check
+            will fail closed, so the AI decision will say NO_TRADE (no trade suggested) until
+            headlines are available.
+          </EmptyState>
+        )}
         {data?.items.map((it) => (
           <div key={it.title} className="space-y-0.5">
             <a

@@ -76,7 +76,7 @@ export function PortfolioPanel() {
         {connected && error && (
           <div className="text-sm">
             <p className="text-destructive" role="alert">Could not load your portfolio: {friendlyError(error, "eToro did not return your portfolio. Please try again, or sign in again if it keeps failing.")} <a href="/login" className="underline">Sign in again</a></p>
-            <Button variant="outline" size="sm" className="mt-2" onClick={() => refetch()}>Try again</Button>
+            <Button variant="outline" size="sm" className="mt-2 min-h-11" onClick={() => refetch()}>Try again</Button>
           </div>
         )}
         {connected && s && (

@@ -18,17 +18,17 @@ const deps = {
 
 const rawCookie = `${encodeURIComponent("state1.verifier1")}.sig`;
 const ok = await processCallback({ code: "auth-code", state: "state1", rawCookie }, deps);
-assert.equal(ok.location, "/?connected=1#portfolio", "success must 302 to dashboard");
+assert.equal(ok.location, "/portfolio?connected=1", "success must 302 to portfolio");
 assert.ok(ok.sessionCookie?.includes("tok123"), "session cookie must be set");
 
 const bad = await processCallback({ code: "auth-code", state: "wrong", rawCookie }, deps);
-assert.equal(bad.location, "/?error=invalid_state#connect");
+assert.equal(bad.location, "/login?error=invalid_state");
 assert.equal(bad.sessionCookie, null);
 
 const denied = await processCallback(
   { code: "", state: "", rawCookie: "", providerError: "access_denied" },
   deps,
 );
-assert.equal(denied.location, "/?error=etoro_denied#connect");
+assert.equal(denied.location, "/login?error=etoro_denied");
 
-console.log("test-callback: PASS (success -> /?connected=1#portfolio + cookie; failures -> /?error=…)");
+console.log("test-callback: PASS (success -> /portfolio?connected=1 + cookie; failures -> /login?error=…)");

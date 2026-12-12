@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownRight, ArrowUpRight, Search, TriangleAlert } from "lucide-react";
 import { api } from "@/lib/client";
@@ -25,6 +26,7 @@ type UniverseResponse = {
 };
 
 export function UniverseBrowser() {
+  const router = useRouter();
   const setTicker = useUi((s) => s.setTicker);
   const ticker = useUi((s) => s.ticker);
   const [q, setQ] = useState("");
@@ -42,7 +44,7 @@ export function UniverseBrowser() {
 
   const pick = (symbol: string) => {
     setTicker(symbol);
-    document.getElementById("chart")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    router.push(`/decide/${encodeURIComponent(symbol)}`);
   };
 
   return (
@@ -51,7 +53,7 @@ export function UniverseBrowser() {
         <CardTitle className="flex items-center gap-2"><Search className="size-5" /> Every market — search the full universe</CardTitle>
         <CardDescription>
           {data
-            ? `${data.universe_total.toLocaleString()} symbols catalogued (${Object.entries(data.counts).filter(([k]) => k !== "all").map(([k, v]) => `${k} ${v}`).join(" · ")}). Prices from Yahoo Finance, fetched in batches — this page scanned ${data.scanned} of ${data.scanned_of} shown, as of ${new Date(data.as_of).toLocaleTimeString()}. Click a row to load it in the chart and AI panel.`
+            ? `${data.universe_total.toLocaleString()} symbols catalogued (${Object.entries(data.counts).filter(([k]) => k !== "all").map(([k, v]) => `${k} ${v}`).join(" · ")}). Prices from Yahoo Finance, fetched in batches — this page scanned ${data.scanned} of ${data.scanned_of} shown, as of ${new Date(data.as_of).toLocaleTimeString()}. Click a row to open its decision page (chart, safety checks, AI votes, paper ticket).`
             : "Forex, crypto, companies, ETFs, indices, commodities and bonds — search by name or ticker."}
         </CardDescription>
       </CardHeader>
@@ -74,7 +76,7 @@ export function UniverseBrowser() {
 
         <div className="flex flex-wrap gap-1" role="group" aria-label="Market category">
           {TABS.map(([id, label]) => (
-            <Button key={id} size="sm" aria-pressed={category === id}
+            <Button key={id} size="sm" className="min-h-11" aria-pressed={category === id}
               variant={category === id ? "default" : "outline"}
               onClick={() => { setCategory(id); setPage(1); }}>
               {label}{data?.counts[id] ? ` (${data.counts[id]})` : ""}
@@ -107,12 +109,11 @@ export function UniverseBrowser() {
                 {data.items.map((r) => {
                   const up = (r.momentumPct ?? 0) >= 0;
                   return (
-                    <tr key={r.ticker} onClick={() => pick(r.ticker)} aria-selected={ticker === r.ticker}
-                      className={`cursor-pointer border-b last:border-0 hover:bg-secondary/60 ${ticker === r.ticker ? "bg-secondary" : ""}`}
-                      title="Load in chart + AI panel">
+                    <tr key={r.ticker} onClick={() => pick(r.ticker)} className={`cursor-pointer border-b last:border-0 hover:bg-secondary/60 ${ticker === r.ticker ? "bg-secondary" : ""}`}
+                      title="Open decision page">
                       <td className="tnum py-2 pr-2 font-medium">
                         <button type="button" onClick={(e) => { e.stopPropagation(); pick(r.ticker); }}
-                          aria-label={`Load ${r.ticker} in chart and AI panel${ticker === r.ticker ? " (selected)" : ""}`}
+                          aria-label={`Open ${r.ticker} decision page${ticker === r.ticker ? " (selected)" : ""}`}
                           className="rounded px-1 py-0.5 text-left font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                           {r.ticker}
                         </button>
@@ -141,9 +142,9 @@ export function UniverseBrowser() {
 
         {data && (
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
+            <Button size="sm" className="min-h-11" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
             <span>Page {data.page} of {data.pages} · {data.total.toLocaleString()} matching symbols</span>
-            <Button size="sm" variant="outline" disabled={page >= data.pages} onClick={() => setPage(page + 1)}>Next</Button>
+            <Button size="sm" className="min-h-11" variant="outline" disabled={page >= data.pages} onClick={() => setPage(page + 1)}>Next</Button>
             <span className="text-xs text-muted-foreground">{data.source} {data.note}</span>
           </div>
         )}

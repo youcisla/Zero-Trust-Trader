@@ -17,7 +17,7 @@ export function AccountToggle() {
           aria-pressed={account === a}
           variant={account === a ? "default" : "ghost"}
           onClick={() => setAccount(a)}
-          className="rounded-none first:rounded-l-md last:rounded-r-md"
+          className="min-h-11 min-w-11 rounded-none first:rounded-l-md last:rounded-r-md"
         >
           {a === "demo" ? "Demo" : "Real"}
         </Button>

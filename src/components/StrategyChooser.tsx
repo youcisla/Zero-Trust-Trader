@@ -59,11 +59,11 @@ export function StrategyChooser() {
                 <div className="flex items-center gap-2">
                   <span className="tnum text-lg font-bold">{s.total}<span className="text-xs text-muted-foreground">/100</span></span>
                   {isSel ? <Badge variant="up"><Check className="mr-1 size-3" />Selected</Badge> : (
-                    <Button size="sm" variant="outline" disabled={select.isPending} onClick={() => select.mutate(s.id)}>
+                    <Button size="sm" className="min-h-11" variant="outline" disabled={select.isPending} onClick={() => select.mutate(s.id)}>
                       Choose
                     </Button>
                   )}
-                  <Button size="sm" variant="ghost" aria-expanded={open} aria-label={open ? `Hide ${s.name} score breakdown` : `Show ${s.name} score breakdown`} onClick={() => setOpenId(open ? null : s.id)}>
+                  <Button size="sm" className="min-h-11 min-w-11" variant="ghost" aria-expanded={open} aria-label={open ? `Hide ${s.name} score breakdown` : `Show ${s.name} score breakdown`} onClick={() => setOpenId(open ? null : s.id)}>
                     <ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} />
                   </Button>
                 </div>

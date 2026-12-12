@@ -26,8 +26,9 @@ with the evidence shown for every claim.
   (see Third-party notices). OHLCV comes from `/api/history`.
 - **`/login` portal** — a dedicated sign-in page (not a dashboard section).
   eToro OAuth SSO + PKCE, JWKS-validated ID token, access token only in an
-  encrypted httpOnly cookie. After connecting you land back on the dashboard
-  with your balance, positions and trades — never on raw JSON. Demo is the
+  encrypted httpOnly cookie. After connecting you land on `/portfolio?connected=1`
+  with your balance, positions and trades — never on raw JSON; errors
+  land on `/login?error=<code>`. Demo is the
   default; Real is **read-only** too. This app cannot place orders or create
   eToro accounts.
 - **AI decisions** — DeepSeek and Jev (via OpenRouter) are **votes only**.
@@ -69,7 +70,13 @@ not the live app. Do not add new features to it.
 
 | Route | What it does |
 |---|---|
-| `GET /login` | Dedicated eToro sign-in portal (Demo / Real read-only choice) |
+| `GET /` | Overview: decision strip, universe orb (catalogue coverage), portfolio summary + chart |
+| `GET /markets` | Universe browser (877 symbols) + momentum + strategy library |
+| `GET /decide/[symbol]` | Decide: chart + AI verdict + paper ticket + symbol news (explicit Ask-AI only) |
+| `GET /portfolio` | eToro balance/positions/trades (OAuth success lands here: `/portfolio?connected=1`) |
+| `GET /evidence` | Measurement-ledger evidence (honest n / empty state until outcomes resolve) |
+| `GET /risk` | Risk limits, kill-switch, activity, setup checklist |
+| `GET /login` | Dedicated eToro sign-in portal (Demo / Real read-only choice; OAuth errors land here: `/login?error=<code>`) |
 | `GET /api/universe?q=&category=&page=` | Searchable 877-symbol catalogue + counts; `withPrices=1` adds Yahoo prices for the page |
 | `GET /api/scan` | Cross-asset momentum scan (batched sample, honestly reported as scanned N of M), paper-only |
 | `GET /api/status` | Mode, configured flags, risk limits (never secret values) |
@@ -83,6 +90,9 @@ not the live app. Do not add new features to it.
 | `GET/POST /api/paper-trades` | Paper trades only, size-capped, kill-switch aware |
 | `GET/POST /api/risk` | Risk limits + kill-switch |
 | `GET /api/activity` | Activity log |
+| `GET /api/ledger` · `GET /api/ledger/evidence` | Ledger store health + evidence summary (public, no raw rows) |
+| `GET /api/ledger/export?format=json\|csv` | Raw ledger export (session or `CRON_SECRET` required) |
+| `POST /api/ledger/mark-outcomes` | Bounded outcome-marking run (session or `CRON_SECRET` required) |
 
 ## Develop, test, smoke
 
@@ -108,8 +118,10 @@ imports the app code uses. `scripts/smoke.mjs` checks `/`, `/login`,
 Env vars are server-side only (never `NEXT_PUBLIC_` for a secret); see
 `.env.example`: `ETORO_CLIENT_ID`, `ETORO_CLIENT_SECRET`, `ETORO_REDIRECT_URI`,
 `APP_SECRET` (32+ random chars), `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`,
-optional `ETORO_API_KEY` / `ETORO_USER_KEY`, and `CRON_SECRET` for the
-scheduled scan. Set them in Vercel → Settings → Environment Variables.
+optional `ETORO_API_KEY` / `ETORO_USER_KEY`, `CRON_SECRET` for the
+scheduled scan and ledger export/marking, and optional
+`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` for a durable
+measurement ledger (unset = ephemeral, honestly labelled). Set them in Vercel → Settings → Environment Variables.
 
 ## Contributing / PR workflow
 

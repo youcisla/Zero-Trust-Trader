@@ -9,6 +9,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/
 import { Button } from "./ui/button";
 import { useUi } from "@/lib/store";
 import { friendlyError } from "./format";
+import { Skeleton } from "./ui/skeleton";
+import { EmptyState, ErrorBanner } from "./ui/states";
 
 export function PaperTicket() {
   const qc = useQueryClient();
@@ -18,7 +20,7 @@ export function PaperTicket() {
   const [confirm, setConfirm] = useState(false);
   const [result, setResult] = useState<string | null>(null);
 
-  const { data } = useQuery({
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["paper-trades"],
     queryFn: () => api<{ trades: PaperTrade[] }>("/api/paper-trades"),
     refetchInterval: 30_000,
@@ -56,8 +58,8 @@ export function PaperTicket() {
       <CardContent className="space-y-3">
         <div className="flex flex-wrap gap-2">
           <div className="flex gap-2" role="group" aria-label="Paper trade side">
-            <Button aria-pressed={side === "buy"} variant={side === "buy" ? "default" : "outline"} size="sm" onClick={() => setSide("buy")}>Buy</Button>
-            <Button aria-pressed={side === "sell"} variant={side === "sell" ? "default" : "outline"} size="sm" onClick={() => setSide("sell")}>Sell</Button>
+            <Button aria-pressed={side === "buy"} variant={side === "buy" ? "default" : "outline"} size="sm" className="min-h-11 min-w-11" onClick={() => setSide("buy")}>Buy</Button>
+            <Button aria-pressed={side === "sell"} variant={side === "sell" ? "default" : "outline"} size="sm" className="min-h-11 min-w-11" onClick={() => setSide("sell")}>Sell</Button>
           </div>
           <label className="sr-only" htmlFor="paper-amount">Amount in euros</label>
           <input
@@ -67,13 +69,13 @@ export function PaperTicket() {
             max={50}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            className="h-9 w-28 rounded-md border border-input bg-transparent px-3 text-base tnum sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 w-28 rounded-md border border-input bg-transparent px-3 text-base tnum sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <span className="self-center text-sm text-muted-foreground">EUR — {ticker}</span>
         </div>
         <p className="rounded-lg border p-3 text-sm">
           Plainly: you would {side} <strong>{ticker}</strong> for <strong className="tnum">€{amt.toFixed(2)}</strong>.
-          Estimated round-trip cost <strong className="tnum">€{estCost.toFixed(2)}</strong> (about 1%).
+          Rough paper-sizing placeholder for costs: <strong className="tnum">€{estCost.toFixed(2)}</strong> (a flat 1% guess, not a fee quote). The AI decision cost check uses a labelled fee estimate and can block a trade suggestion when costs are too high or unknown.
           If it fell 10%, you would lose about <strong className="tnum">€{(amt * 0.1).toFixed(2)}</strong> on paper.
         </p>
         <label className="flex items-start gap-2 text-sm">
@@ -85,11 +87,35 @@ export function PaperTicket() {
           />
           I understand I can lose money.
         </label>
-        <Button disabled={!confirm || record.isPending || amt <= 0} onClick={() => record.mutate()}>
-          {record.isPending ? <Loader2 className="animate-spin" /> : null}
+        <Button className="min-h-11" disabled={!confirm || record.isPending || amt <= 0} onClick={() => record.mutate()}>
+          {record.isPending ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : null}
           Record paper trade
         </Button>
-        {result && <p className="text-sm text-muted-foreground">{result}</p>}
+        {result && (
+          <p className="text-sm text-muted-foreground" role="status">
+            {result}
+          </p>
+        )}
+        {isLoading && (
+          <div aria-busy="true" className="space-y-2">
+            <span className="sr-only">Loading recorded paper trades…</span>
+            <Skeleton className="h-4 w-56" />
+            <Skeleton className="h-4 w-40" />
+          </div>
+        )}
+        {error && (
+          <ErrorBanner
+            message={`Recorded paper trades unavailable: ${friendlyError(error, "the paper trade list could not be loaded. It retries automatically.")}`}
+            onRetry={() => refetch()}
+          />
+        )}
+        {data && data.trades.length === 0 && (
+          <EmptyState title="No paper trades yet">
+            Record one above and it will appear here and in the activity log on the Risk page.
+            Paper trades are practice records in this app only — not eToro trades, and not proof
+            that a strategy works.
+          </EmptyState>
+        )}
         {data && data.trades.length > 0 && (
           <div className="space-y-1 text-sm">
             <div className="font-medium">Recorded paper trades ({data.trades.length})</div>

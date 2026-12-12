@@ -84,7 +84,9 @@ the app, Node ≥22 for `npm test` (type stripping).
 Reality check (2026-12-12, PRs #15/#17/#18 merged): searchable universe of
 **877 symbols** at last count (count may change slightly as dead tickers are
 removed; `/api/universe` `counts` is authoritative), dedicated **`/login`**
-sign-in portal, eToro OAuth with redirect to the dashboard, OHLCV charts via
+sign-in portal, pages `/` `/markets` `/decide/[symbol]` `/portfolio`
+`/evidence` `/risk`, eToro OAuth redirecting to `/portfolio?connected=1`
+(errors `/login?error=<code>`), OHLCV charts via
 `/api/history`, `/api/universe` and `/api/etoro/health` routes. Demo/paper
 only, `live_trading_enabled: false`.
 
@@ -151,7 +153,11 @@ test-only and must never be imported by app code.
 
 ## Where things live
 
-- `src/app/` — App Router pages (`/`, `/login`) + Route Handlers (`src/app/api/*`)
+- `src/app/` — App Router pages (`/` Overview, `/markets`,
+  `/decide/[symbol]`, `/portfolio` (OAuth success landing
+  `/portfolio?connected=1`), `/evidence`, `/risk`, and `/login` portal
+  outside the app shell (OAuth errors land `/login?error=<code>`)) +
+  Route Handlers (`src/app/api/*`, incl. `/api/ledger/*`)
 - `src/components/` — dashboard panels + shadcn-style `ui/` primitives
 - `src/lib/` — universe, yahoo, portfolio, etoro, ai, agents, strategies,
   fundamentals, news, crypto, callback, state (all TypeScript)

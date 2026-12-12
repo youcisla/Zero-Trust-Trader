@@ -186,7 +186,7 @@ export function HeroChart() {
             <input id="chart-symbol" list="chart-symbol-list" value={ticker}
               onChange={(e) => setTicker(e.target.value.toUpperCase())}
               placeholder="Any symbol…"
-              className="tnum h-9 w-36 rounded-md border border-input bg-background px-2 text-base sm:text-sm" />
+              className="tnum h-11 w-36 rounded-md border border-input bg-background px-2 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm" />
             <datalist id="chart-symbol-list">
               {CHART_SYMBOLS.map((s) => <option key={s} value={s} />)}
             </datalist>
@@ -195,7 +195,7 @@ export function HeroChart() {
                 <Button key={f} size="sm" aria-pressed={timeframe === f}
                   variant={timeframe === f ? "default" : "ghost"}
                   onClick={() => setTimeframe(f)}
-                  className="rounded-none first:rounded-l-md last:rounded-r-md">{f}</Button>
+                  className="min-h-11 min-w-11 rounded-none first:rounded-l-md last:rounded-r-md">{f}</Button>
               ))}
             </div>
           </div>

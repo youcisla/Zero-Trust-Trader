@@ -86,7 +86,7 @@ export function LoginPortal() {
 
       {connected ? (
         <div className="space-y-2">
-          <Button className="h-12 w-full text-base" asChild><Link href="/#portfolio">Go to my dashboard — balance &amp; trades</Link></Button>
+          <Button className="h-12 w-full text-base" asChild><Link href="/portfolio">Go to my dashboard — balance &amp; trades</Link></Button>
           <Button variant="outline" className="w-full" disabled={disconnect.isPending} onClick={() => disconnect.mutate()}>
             <LogOut /> Disconnect &amp; revoke token at eToro
           </Button>

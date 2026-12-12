@@ -53,6 +53,7 @@ export function RiskPanel() {
         <Button
           variant={risk?.killSwitch ? "default" : "destructive"}
           size="sm"
+          className="min-h-11"
           disabled={toggle.isPending || !risk}
           onClick={() => toggle.mutate(!risk?.killSwitch)}
         >

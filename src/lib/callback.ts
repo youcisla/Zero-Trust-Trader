@@ -1,7 +1,8 @@
 // eToro OAuth callback processing, isolated from Next.js so it can be
 // unit-tested with a mocked token exchange (scripts/test-callback.ts).
 // The browser must NEVER land on raw JSON after connecting: success and
-// failure both redirect to the dashboard, which shows a human message.
+// failure both redirect to a human page (/portfolio on success,
+// /login on failure), which shows a human message.
 
 export type CallbackDeps = {
   exchangeCode: (code: string, verifier: string) => Promise<{ access_token?: string; id_token?: string }>;
@@ -17,7 +18,7 @@ export type CallbackResult = {
 };
 
 const fail = (code: string): CallbackResult => ({
-  location: `/?error=${encodeURIComponent(code)}#connect`,
+  location: `/login?error=${encodeURIComponent(code)}`,
   sessionCookie: null,
 });
 
@@ -46,7 +47,7 @@ export async function processCallback(
     }
     const nowSec = Math.floor(Date.now() / 1000);
     return {
-      location: "/?connected=1#portfolio",
+      location: "/portfolio?connected=1",
       sessionCookie: encodeURIComponent(
         deps.encryptSession(
           JSON.stringify({ t: tok.access_token, u: subHash, iat: nowSec, exp: nowSec + 3600 }),
