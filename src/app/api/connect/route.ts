@@ -11,7 +11,16 @@ import {
 } from "@/lib/etoro";
 import { state } from "@/lib/state";
 import { processCallback } from "@/lib/callback";
-import { fernetDecrypt, fernetEncrypt, pkcePair, randomToken, signValue, verifySigned } from "@/lib/crypto";
+import {
+  appSecretConfigured,
+  fernetEncrypt,
+  pkcePair,
+  randomToken,
+  readSession,
+  signValue,
+  verifySigned,
+} from "@/lib/crypto";
+import { NO_STORE } from "@/lib/ratelimit";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -20,8 +29,21 @@ function redirectUri(): string {
   return process.env.ETORO_REDIRECT_URI ?? "";
 }
 
+function needsSetup(): boolean {
+  return (
+    !process.env.ETORO_CLIENT_ID ||
+    !process.env.ETORO_CLIENT_SECRET ||
+    !process.env.ETORO_REDIRECT_URI ||
+    !appSecretConfigured()
+  );
+}
+
 function cookieOpts(maxAge: number) {
   return { httpOnly: true, secure: true, sameSite: "lax" as const, path: "/", maxAge };
+}
+
+function json(body: unknown, status = 200) {
+  return NextResponse.json(body, { status, headers: NO_STORE });
 }
 
 export async function GET(req: Request) {
@@ -30,24 +52,26 @@ export async function GET(req: Request) {
   const jar = await cookies();
 
   if (action === "status") {
-    return NextResponse.json({
-      connected: Boolean(jar.get("ztt_etoro")),
+    return json({
+      // Connected means a decryptable, unexpired session — not mere
+      // cookie presence.
+      connected: readSession(jar.get("ztt_etoro")?.value) != null,
       mode: "demo-read-only",
       trading_enabled: false,
-      needs_setup: !process.env.ETORO_CLIENT_ID || !process.env.ETORO_CLIENT_SECRET || !process.env.APP_SECRET,
+      needs_setup: needsSetup(),
       login_url: "/login",
     });
   }
 
   if (action === "start") {
-    if (!process.env.ETORO_CLIENT_ID || !process.env.APP_SECRET) {
-      return NextResponse.json(
+    if (needsSetup()) {
+      return json(
         {
           error: "not_configured",
           message:
-            "Set ETORO_CLIENT_ID, ETORO_CLIENT_SECRET, ETORO_REDIRECT_URI and APP_SECRET in Vercel env vars first. Register the app at https://api-portal.etoro.com/",
+            "Set ETORO_CLIENT_ID, ETORO_CLIENT_SECRET, ETORO_REDIRECT_URI and a long random APP_SECRET (32+ characters) in Vercel env vars first. Register the app at https://api-portal.etoro.com/",
         },
-        { status: 501 },
+        501,
       );
     }
     const disc = await discovery();
@@ -57,7 +81,7 @@ export async function GET(req: Request) {
     const authUrl =
       `${disc.authorization_endpoint}?` +
       new URLSearchParams({
-        client_id: process.env.ETORO_CLIENT_ID,
+        client_id: process.env.ETORO_CLIENT_ID!,
         response_type: "code",
         scope: "openid",
         redirect_uri: redirectUri(),
@@ -65,7 +89,7 @@ export async function GET(req: Request) {
         code_challenge: challenge,
         code_challenge_method: "S256",
       }).toString();
-    const res = NextResponse.json({ redirect_to: authUrl });
+    const res = json({ redirect_to: authUrl });
     res.cookies.set("ztt_oauth", `${encodeURIComponent(payload)}.${signValue(payload)}`, {
       httpOnly: true, secure: true, sameSite: "lax", path: "/api/connect", maxAge: 600,
     });
@@ -90,41 +114,32 @@ export async function GET(req: Request) {
       },
     );
     const res = NextResponse.redirect(new URL(result.location, req.url), 302);
+    res.headers.set("Cache-Control", "private, no-store");
     if (result.sessionCookie) res.cookies.set("ztt_etoro", result.sessionCookie, cookieOpts(3600));
     res.cookies.set("ztt_oauth", "", { path: "/api/connect", maxAge: 0 });
     return res;
   }
 
   if (action === "portfolio") {
-    const blob = jar.get("ztt_etoro")?.value;
-    if (!blob) {
-      return NextResponse.json(
-        { error: "not_connected", message: "Sign in with eToro first: /login" },
-        { status: 401 },
-      );
-    }
-    const account = (url.searchParams.get("account") ?? "demo").toLowerCase();
-    if (account !== "demo" && account !== "real") {
-      return NextResponse.json({ error: "bad_account", message: "account must be demo or real" }, { status: 400 });
-    }
-    let token: string;
-    try {
-      token = JSON.parse(fernetDecrypt(decodeURIComponent(blob))).t as string;
-      if (!token) throw new Error("no token");
-    } catch {
-      const res = NextResponse.json(
-        { error: "bad_token", message: "Your sign-in cookie is invalid or the app secret changed. Please sign in again at /login." },
-        { status: 401 },
+    const session = readSession(jar.get("ztt_etoro")?.value);
+    if (!session) {
+      const res = json(
+        { error: "not_connected", message: "Sign in with eToro first: /login (session missing or expired)" },
+        401,
       );
       res.cookies.set("ztt_etoro", "", { path: "/", maxAge: 0 });
       return res;
     }
+    const account = (url.searchParams.get("account") ?? "demo").toLowerCase();
+    if (account !== "demo" && account !== "real") {
+      return json({ error: "bad_account", message: "account must be demo or real" }, 400);
+    }
     try {
       // Demo (default) or Real — read-only either way. No order endpoint
       // exists; a Real trade is a manual ticket in eToro itself.
-      const { raw, summary, fetchedAt, warnings } = await fetchPortfolioSummary(token, account);
+      const { raw, summary, fetchedAt, warnings } = await fetchPortfolioSummary(session.t, account);
       state.etoroLastFetch = { ts: fetchedAt, account, ok: true, detail: `${summary.positions.length} open position(s)` };
-      return NextResponse.json({
+      return json({
         mode: `${account}-read-only`, account, portfolio: raw, summary, fetched_at: fetchedAt,
         warnings, source: "eToro public API (portfolio + market-data enrichment)",
         note: "Read-only. This app cannot place orders or create eToro accounts — to open a new Demo/Real account, use eToro itself: https://www.etoro.com/",
@@ -132,26 +147,41 @@ export async function GET(req: Request) {
     } catch (e) {
       const err = e instanceof EtoroError ? e : new EtoroError(0, "etoro_failed", "Could not load your eToro portfolio. Please try again.");
       state.etoroLastFetch = { ts: new Date().toISOString(), account, ok: false, detail: err.code };
-      const res = NextResponse.json({ error: err.code, message: err.message }, { status: err.status === 401 || err.status === 403 ? 401 : 502 });
+      const status =
+        err.code === "etoro_token_expired" ? 401
+        : err.code === "etoro_forbidden" ? 403
+        : err.code === "etoro_rate_limited" ? 429
+        : 502;
+      const res = json({ error: err.code, message: err.message }, status);
       if (err.code === "etoro_token_expired") res.cookies.set("ztt_etoro", "", { path: "/", maxAge: 0 });
       return res;
     }
   }
 
   if (action === "disconnect") {
-    const blob = jar.get("ztt_etoro")?.value;
-    if (blob) {
-      try {
-        const token = JSON.parse(fernetDecrypt(decodeURIComponent(blob))).t as string;
-        await revokeToken(token);
-      } catch {
-        // best-effort revocation; the cookie is deleted regardless
-      }
-    }
-    const res = NextResponse.json({ connected: false });
-    res.cookies.set("ztt_etoro", "", { path: "/", maxAge: 0 });
-    return res;
+    // State-changing: POST only (CSRF via <img> GET must not log you out).
+    return json(
+      { error: "method_not_allowed", message: "Disconnect is POST /api/connect?action=disconnect" },
+      405,
+    );
   }
 
-  return NextResponse.json({ error: "unknown_action" }, { status: 400 });
+  return json({ error: "unknown_action" }, 400);
+}
+
+export async function POST(req: Request) {
+  const url = new URL(req.url);
+  const action = url.searchParams.get("action") ?? "";
+  if (action !== "disconnect") {
+    return json({ error: "unknown_action", message: "POST supports action=disconnect" }, 400);
+  }
+  const jar = await cookies();
+  const session = readSession(jar.get("ztt_etoro")?.value);
+  if (session) {
+    // Best-effort revocation; the cookie is deleted regardless.
+    await revokeToken(session.t);
+  }
+  const res = json({ connected: false });
+  res.cookies.set("ztt_etoro", "", { path: "/", maxAge: 0 });
+  return res;
 }

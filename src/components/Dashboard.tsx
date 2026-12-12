@@ -2,13 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  Moon,
-  Radio,
-  Sun,
-} from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Moon, Radio, Sun } from "lucide-react";
 import { api, type ScanResponse, type StatusResponse } from "@/lib/client";
 import { useUi } from "@/lib/store";
 import { Logo } from "./Logo";
@@ -21,36 +15,12 @@ import { AiPanel } from "./AiPanel";
 import { PaperTicket } from "./PaperTicket";
 import { NewsFeed } from "./NewsFeed";
 import { ActivityFeed, RiskPanel } from "./RiskActivity";
-import { SetupChecklist } from "./ConnectPanel";
+import { SetupChecklist } from "./SetupChecklist";
 import { UniverseBrowser } from "./UniverseBrowser";
-import { LoginPortal } from "./LoginPortal";
 import { PortfolioPanel, usePortfolio } from "./PortfolioPanel";
+import { friendlyError } from "./format";
+import { AccountToggle } from "./AccountToggle";
 import { fmtPct } from "@/lib/utils";
-
-function useLiveFeed() {
-  const setLiveFeed = useUi((s) => s.setLiveFeed);
-  useEffect(() => {
-    const es = new EventSource("/api/stream");
-    es.addEventListener("snapshot", (e) => {
-      try {
-        setLiveFeed(JSON.parse(e.data));
-      } catch {
-        /* ignore a malformed event */
-      }
-    });
-    es.addEventListener("heartbeat", (e) => {
-      try {
-        setLiveFeed(JSON.parse(e.data));
-      } catch {
-        /* ignore */
-      }
-    });
-    es.onerror = () => {
-      // EventSource reconnects automatically; polling below is the fallback.
-    };
-    return () => es.close();
-  }, [setLiveFeed]);
-}
 
 const CONNECT_ERRORS: Record<string, string> = {
   invalid_state: "The eToro sign-in link expired or did not match. Please connect again.",
@@ -61,30 +31,39 @@ const CONNECT_ERRORS: Record<string, string> = {
 };
 
 export default function Dashboard() {
-  useLiveFeed();
   const [connectMsg, setConnectMsg] = useState<string | null>(null);
-  const [loginOpen, setLoginOpen] = useState(false);
+  const [mounted, setMounted] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
   const { data: portfolioData, connected: portfolioConnected } = usePortfolio();
+  const hydrateAccount = useUi((s) => s.hydrateAccount);
   useEffect(() => {
+    setMounted(true);
+    hydrateAccount();
     const q = new URLSearchParams(window.location.search);
     if (q.get("connected") === "1") setConnectMsg("Connected to eToro — your balance and trades are below.");
     else if (q.get("error")) setConnectMsg(CONNECT_ERRORS[q.get("error") ?? ""] ?? "Connecting to eToro failed. Please try again.");
     if (q.has("connected") || q.has("error")) {
       window.history.replaceState(null, "", window.location.pathname + window.location.hash);
     }
+  }, [hydrateAccount]);
+  // Tick so the freshness badge can go stale honestly between polls.
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 10_000);
+    return () => clearInterval(id);
   }, []);
+
   const theme = useUi((s) => s.theme);
   const setTheme = useUi((s) => s.setTheme);
-  const liveFeed = useUi((s) => s.liveFeed);
+  const account = useUi((s) => s.account);
   const ticker = useUi((s) => s.ticker);
   const setTicker = useUi((s) => s.setTicker);
 
-  const { data: status } = useQuery({
+  const { data: status, error: statusError, dataUpdatedAt: statusAt } = useQuery({
     queryKey: ["status"],
     queryFn: () => api<StatusResponse>("/api/status"),
     refetchInterval: 30_000,
   });
-  const { data: scan, isLoading: scanLoading, error: scanError } = useQuery({
+  const { data: scan, isLoading: scanLoading, error: scanError, dataUpdatedAt: scanAt } = useQuery({
     queryKey: ["scan"],
     queryFn: () => api<ScanResponse>("/api/scan"),
     refetchInterval: 60_000,
@@ -92,8 +71,22 @@ export default function Dashboard() {
 
   const top = scan?.top?.[0];
   const bottom = scan?.bottom?.[scan.bottom.length - 1];
-  const updated = liveFeed?.ts ?? scan?.as_of;
   const universeTotal: number | undefined = scan?.universe_total;
+  // Polling freshness (SSE removed): fresh if a poll landed in the last 90s.
+  const lastPoll = Math.max(statusAt, scanAt);
+  const fresh = lastPoll > 0 && now - lastPoll < 90_000;
+  const heroAccount = portfolioData?.account === "real" || portfolioData?.account === "demo"
+    ? portfolioData.account
+    : account;
+
+  const aiReadiness = !status
+    ? "Checking…"
+    : status.configured.deepseek && status.configured.jev_openrouter
+      ? "Ready — both AIs"
+      : status.configured.deepseek || status.configured.jev_openrouter
+        ? "Partial — one AI ready"
+        : "Not configured";
+  const aiKpi = (ready: boolean | undefined) => (!status ? "Checking…" : ready ? "Ready" : "Not set");
 
   return (
     <div className="min-h-screen pb-20 md:pb-8">
@@ -109,47 +102,34 @@ export default function Dashboard() {
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <Badge variant="warn">DEMO · PAPER ONLY</Badge>
-            <Badge variant={status?.connected ? "up" : "secondary"}>
-              {status?.connected ? "Connected" : "Not connected"}
+            <Badge variant={!status ? "secondary" : status.connected ? "up" : "secondary"}>
+              {!status ? "Checking…" : status.connected ? "Connected" : "Not connected"}
             </Badge>
-            <Badge variant={status?.risk.killSwitch ? "down" : "secondary"}>
-              Kill-switch: {status?.risk.killSwitch ? "ON" : "OFF"}
+            <Badge variant={!status ? "secondary" : status.risk.killSwitch ? "down" : "secondary"}>
+              Kill-switch: {!status ? "Checking…" : status.risk.killSwitch ? "ON" : "OFF"}
             </Badge>
-            <Badge variant="outline" className="gap-1">
-              <Radio className="size-3 text-emerald-500" />
-              Live {updated ? `· ${new Date(updated).toLocaleTimeString()}` : ""}
+            <Badge variant="outline" className="gap-1" title="Data refreshes by polling every 30–60 seconds">
+              <Radio className={`size-3 ${fresh ? "text-up" : "text-warn"}`} />
+              {lastPoll === 0
+                ? "Checking…"
+                : `${fresh ? "Live" : "Stale"} · ${new Date(lastPoll).toLocaleTimeString()}`}
             </Badge>
             {status?.connected ? (
               <Button size="sm" asChild><a href="#portfolio">My balance &amp; trades</a></Button>
             ) : (
-              <>
-                <Button size="sm" onClick={() => setLoginOpen(true)}>Sign in with eToro</Button>
-                <Button size="sm" variant="outline" asChild><a href="/login">Login portal</a></Button>
-              </>
+              <Button size="sm" asChild><a href="/login">Sign in with eToro</a></Button>
             )}
             <Button
               size="icon"
               variant="outline"
-              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              aria-label={mounted && theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
               onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
             >
-              {theme === "dark" ? <Sun /> : <Moon />}
+              {mounted && theme === "light" ? <Moon /> : <Sun />}
             </Button>
           </div>
         </div>
       </header>
-
-      {loginOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Sign in with eToro"
-          onClick={() => setLoginOpen(false)}>
-          <div className="w-full max-w-md rounded-2xl border bg-card p-6 shadow-lg" onClick={(e) => e.stopPropagation()}>
-            <div className="mb-2 flex justify-end">
-              <Button size="sm" variant="ghost" onClick={() => setLoginOpen(false)} aria-label="Close sign-in">Close ✕</Button>
-            </div>
-            <LoginPortal compact />
-          </div>
-        </div>
-      )}
 
       <main id="main" className="mx-auto max-w-7xl space-y-4 px-4 py-4">
         {connectMsg && (
@@ -165,9 +145,9 @@ export default function Dashboard() {
               <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">What changed</div>
               <p className="text-sm">
                 {scanLoading
-                  ? `Scanning markets — ${universeTotal?.toLocaleString() ?? "883"} symbols catalogued…`
+                  ? `Scanning markets — ${universeTotal?.toLocaleString() ?? "877"} symbols catalogued…`
                   : scanError
-                    ? `Scan unavailable: ${String(scanError)}`
+                    ? `Scan unavailable: ${friendlyError(scanError, "the market scan could not be loaded. It retries automatically.")}`
                     : top
                       ? `${top.ticker} leads the scan at ${fmtPct(top.momentumPct ?? 0)} momentum; 12-month return ${fmtPct(top.ret12mPct ?? 0)}. Weakest: ${bottom?.ticker} ${fmtPct(bottom?.momentumPct ?? 0)}.`
                       : "No scan data yet."}
@@ -180,11 +160,15 @@ export default function Dashboard() {
             <div>
               <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Needs attention</div>
               <p className="text-sm">
-                {status?.connected
-                  ? "eToro is connected. Check the kill-switch and your paper trades below."
-                  : "eToro is not connected yet — use Sign in with eToro (top right) or the login portal."}
-                {!status?.configured.deepseek || !status?.configured.jev_openrouter
-                  ? " An AI key is missing, so AI decisions will say NO_TRADE until it is set."
+                {!status
+                  ? statusError
+                    ? "Status could not be loaded — connection and AI state are unknown right now, not assumed."
+                    : "Checking connection and AI status…"
+                  : status.connected
+                    ? "eToro is connected. Check the kill-switch and your paper trades below."
+                    : "eToro is not connected yet — use Sign in with eToro (top right)."}
+                {status && (!status.configured.deepseek || !status.configured.jev_openrouter)
+                  ? " An AI is not configured, so AI decisions will say NO_TRADE until it is set up."
                   : ""}
               </p>
             </div>
@@ -195,11 +179,14 @@ export default function Dashboard() {
           </CardContent>
         </Card>
 
-        {/* Hero: portfolio value placeholder + chart */}
+        {/* Hero: portfolio value + chart */}
         <div className="grid gap-4 lg:grid-cols-3">
           <Card className="lg:col-span-1">
             <CardHeader>
-              <CardTitle>Demo portfolio value</CardTitle>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <CardTitle>{heroAccount === "real" ? "Real" : "Demo"} portfolio value</CardTitle>
+                {portfolioConnected && <AccountToggle />}
+              </div>
             </CardHeader>
             <CardContent>
               {portfolioConnected && portfolioData?.summary ? (
@@ -214,9 +201,14 @@ export default function Dashboard() {
                     {" "}{portfolioData.summary.positions.length} open position(s) ·{" "}
                     <a href="#portfolio" className="underline">see balance &amp; trades</a>
                   </p>
+                  {heroAccount === "real" && (
+                    <p className="mt-1 text-sm text-warn">Real account, read-only. This app cannot place Real orders.</p>
+                  )}
                 </div>
               ) : portfolioConnected ? (
-                <p className="text-sm">Connected — loading your balance and trades…</p>
+                <p className="text-sm">Connected — loading your {heroAccount === "real" ? "Real" : "Demo"} balance and trades…</p>
+              ) : portfolioConnected === undefined ? (
+                <p className="text-sm text-muted-foreground">Checking whether eToro is connected…</p>
               ) : (
                 <p className="text-sm text-muted-foreground">
                   —<br />
@@ -225,21 +217,16 @@ export default function Dashboard() {
               )}
               <div className="mt-4 grid grid-cols-2 gap-3">
                 <div>
-                  <div className="text-xs uppercase tracking-wide text-muted-foreground">Strongest market · 12m</div>
+                  <div className="text-xs uppercase tracking-wide text-muted-foreground">Strongest momentum</div>
                   <div className="tnum text-lg font-bold">
-                    {top ? `${top.ticker} ${fmtPct(top.momentumPct ?? 0)}` : "—"}
-                    {top && ((top.momentumPct ?? 0) >= 0 ? <ArrowUpRight className="ml-1 inline size-4 text-emerald-500" /> : <ArrowDownRight className="ml-1 inline size-4 text-red-500" />)}
+                    {top ? `${top.ticker} ${fmtPct(top.momentumPct ?? 0)}` : scanLoading ? "Scanning…" : "—"}
+                    {top && ((top.momentumPct ?? 0) >= 0 ? <ArrowUpRight className="ml-1 inline size-4 text-up" /> : <ArrowDownRight className="ml-1 inline size-4 text-down" />)}
                   </div>
+                  {top && <div className="tnum text-xs text-muted-foreground">12m return {fmtPct(top.ret12mPct ?? 0)}</div>}
                 </div>
                 <div>
                   <div className="text-xs uppercase tracking-wide text-muted-foreground">AI readiness</div>
-                  <div className="text-lg font-bold">
-                    {status?.configured.deepseek && status?.configured.jev_openrouter
-                      ? "Ready — both AIs"
-                      : status?.configured.deepseek || status?.configured.jev_openrouter
-                        ? "Partial — one AI ready"
-                        : "Not configured"}
-                  </div>
+                  <div className="text-lg font-bold">{aiReadiness}</div>
                 </div>
               </div>
               <label className="mt-4 block text-xs font-medium uppercase tracking-wide text-muted-foreground" htmlFor="hero-ticker">
@@ -249,7 +236,7 @@ export default function Dashboard() {
                 id="hero-ticker"
                 value={ticker}
                 onChange={(e) => setTicker(e.target.value.toUpperCase())}
-                className="mt-1 h-9 w-32 rounded-md border border-input bg-transparent px-3 text-sm tnum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="mt-1 h-9 w-32 rounded-md border border-input bg-transparent px-3 text-base tnum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
               />
             </CardContent>
           </Card>
@@ -263,19 +250,19 @@ export default function Dashboard() {
         {/* KPI cards */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Card>
-            <CardHeader><CardTitle className="text-sm text-muted-foreground">Scanned markets</CardTitle></CardHeader>
-            <CardContent><div className="tnum text-2xl font-bold">{scan ? `${scan.n} / ${universeTotal?.toLocaleString() ?? "—"}` : "—"}</div><p className="text-xs text-muted-foreground">scanned in this batch (batched + cached) of the full catalogue · paper-only</p></CardContent>
+            <CardHeader><CardTitle as="h3" className="text-sm text-muted-foreground">Scanned markets</CardTitle></CardHeader>
+            <CardContent><div className="tnum text-2xl font-bold">{scan ? `${scan.n} / ${universeTotal?.toLocaleString() ?? "—"}` : "Checking…"}</div><p className="text-xs text-muted-foreground">scanned in this batch (batched + cached) of the full catalogue · paper-only</p></CardContent>
           </Card>
           <Card>
-            <CardHeader><CardTitle className="text-sm text-muted-foreground">DeepSeek (Free)</CardTitle></CardHeader>
-            <CardContent><div className="text-2xl font-bold">{status?.configured.deepseek ? "Ready" : "Not set"}</div><p className="text-xs text-muted-foreground">scout / skeptic / chief / jury</p></CardContent>
+            <CardHeader><CardTitle as="h3" className="text-sm text-muted-foreground">DeepSeek (Free)</CardTitle></CardHeader>
+            <CardContent><div className="text-2xl font-bold">{aiKpi(status?.configured.deepseek)}</div><p className="text-xs text-muted-foreground">scout / skeptic / chief / jury</p></CardContent>
           </Card>
           <Card>
-            <CardHeader><CardTitle className="text-sm text-muted-foreground">Jev (Premium)</CardTitle></CardHeader>
-            <CardContent><div className="text-2xl font-bold">{status?.configured.jev_openrouter ? "Ready" : "Not set"}</div><p className="text-xs text-muted-foreground">probability vote, via OpenRouter</p></CardContent>
+            <CardHeader><CardTitle as="h3" className="text-sm text-muted-foreground">Jev (Premium)</CardTitle></CardHeader>
+            <CardContent><div className="text-2xl font-bold">{aiKpi(status?.configured.jev_openrouter)}</div><p className="text-xs text-muted-foreground">probability vote, via OpenRouter</p></CardContent>
           </Card>
           <Card>
-            <CardHeader><CardTitle className="text-sm text-muted-foreground">Live trading</CardTitle></CardHeader>
+            <CardHeader><CardTitle as="h3" className="text-sm text-muted-foreground">Live trading</CardTitle></CardHeader>
             <CardContent><div className="text-2xl font-bold">OFF</div><p className="text-xs text-muted-foreground">Demo / paper only. Manual tickets only.</p></CardContent>
           </Card>
         </div>
@@ -283,7 +270,7 @@ export default function Dashboard() {
         <UniverseBrowser />
 
         <div className="grid gap-4 lg:grid-cols-2">
-          {scan?.rows ? <MomentumBars rows={scan.rows} /> : <Card><CardContent className="p-5 text-sm text-muted-foreground">Loading momentum…</CardContent></Card>}
+          {scan?.rows ? <MomentumBars rows={scan.rows} /> : <Card><CardContent className="p-5 text-sm text-muted-foreground">{scanError ? "Momentum unavailable right now." : "Loading momentum…"}</CardContent></Card>}
           <StrategyChooser />
         </div>
 
@@ -308,14 +295,16 @@ export default function Dashboard() {
         </p>
       </main>
 
-      <nav className="fixed bottom-0 left-0 right-0 z-40 border-t bg-background/95 backdrop-blur md:hidden" aria-label="Dashboard sections">
-        <div className="flex justify-around py-2 text-xs">
-          <a href="#strategies" className="px-2 py-1">Strategies</a>
-          <a href="#ai" className="px-2 py-1">AI</a>
-          <a href="#trade" className="px-2 py-1">Trade</a>
-          <a href="#news" className="px-2 py-1">News</a>
-          <a href="/login" className="px-2 py-1">Sign in</a>
-          <a href="#universe" className="px-2 py-1">Markets</a>
+      <nav
+        className="fixed bottom-0 left-0 right-0 z-40 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+        aria-label="Dashboard sections"
+      >
+        <div className="flex justify-around text-xs">
+          <a href="#universe" className="flex min-h-11 items-center px-2">Markets</a>
+          <a href="#ai" className="flex min-h-11 items-center px-2">AI</a>
+          <a href="#trade" className="flex min-h-11 items-center px-2">Trade</a>
+          <a href="#news" className="flex min-h-11 items-center px-2">News</a>
+          <a href="/login" className="flex min-h-11 items-center px-2">Sign in</a>
         </div>
       </nav>
     </div>

@@ -66,45 +66,95 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 
 ---
 
+
 # AGENTS.md — Zero-Trust Trader (shared contract for Claude Code, Codex, Copilot, Cursor)
 
-`CLAUDE.md` starts with `@AGENTS.md` — this file is the single shared contract. Claude-only rules live below the import in `CLAUDE.md`.
+If `CLAUDE.md` exists it starts with `@AGENTS.md` — this file is the single
+shared contract. Claude-only rules live below the import in `CLAUDE.md`.
 
-## Project (v6 — Next.js rewrite)
+## Project (Next.js app, live)
 
-Next.js 15.5.29 App Router, React 19, TypeScript (strict), Tailwind CSS v4, shadcn/ui (Radix), Recharts, TanStack Query, Zustand. Vercel project `youcisla-trade-bot`, root directory `./`, Node ≥20 (`.nvmrc` 26.12.1).
+Next.js 15.5.29 App Router, React 19, TypeScript (strict), Tailwind CSS v4,
+shadcn/ui (Radix), **TradingView Lightweight Charts** (not Recharts),
+TanStack Query, Zustand. Live: https://youcisla-trade-bot.vercel.app/
+Vercel project `youcisla-trade-bot`, Root Directory `./`, Framework Preset
+**Next.js (already set — do not change it back to Python)**, Node ≥20 for
+the app, Node ≥22 for `npm test` (type stripping).
 
-**The FastAPI app (`main.py`, `bot/`) is the old app.** It stays on `main` / in `research-pipeline/` until the Next.js rewrite is proven on a Vercel Preview. Do not add new features to it. Do not delete it until the rewrite is proven.
+Reality check (2026-12-12, PRs #15/#17/#18 merged): searchable universe of
+**877 symbols** at last count (count may change slightly as dead tickers are
+removed; `/api/universe` `counts` is authoritative), dedicated **`/login`**
+sign-in portal, eToro OAuth with redirect to the dashboard, OHLCV charts via
+`/api/history`, `/api/universe` and `/api/etoro/health` routes. Demo/paper
+only, `live_trading_enabled: false`.
+
+The original Python research pipeline is preserved for audit/replay; it is
+not the live app. Do not add new features to it, and do not treat legacy
+pipeline env vars (MT5, Trade Republic PIN, live-trading flags) as app
+configuration — they are not read by `src/` (see `.env.example`).
 
 ## Commands
 
 ```bash
 npm install
-npm run dev        # http://localhost:3000
-npm run build      # must pass before any PR
+npm run dev          # http://localhost:3000
+npm test             # node:test unit tests + OAuth callback test (Node >= 22)
+npm run typecheck    # tsc --noEmit
 npm run lint
-npx tsc --noEmit
-# API smoke test (dev server running): / /api/status /api/strategies /api/scan /api/news
+npm run build        # must pass before any PR
+npm run smoke        # read-only live checks, no AI spend (or: -- <base-url>)
 ```
 
-## Hard rules (enforced by hooks + CI + branch protection, not just this file)
+Tests live in `scripts/*.test.ts` (`node:test` + `node:assert`, zero new
+dependencies) and import pure functions from `src/lib/` only.
+`scripts/test-hooks.mjs` resolves bundler-style imports for Node; it is
+test-only and must never be imported by app code.
 
-- Demo / paper only. Never remove "Demo / Paper only" labels. Never claim profit or guaranteed wins. Keep "Not financial advice. You can lose money." visible.
-- No live trading: no live broker order endpoint, no auto live orders, no unattended Real trading. Live = manual ticket only.
-- No secrets in the repo. Env vars only, server-side only (never `NEXT_PUBLIC_` for a secret). Never commit `.env`, keys, tokens, or CSV exports.
-- Fail closed: missing AI keys = `not_run` = NO_TRADE. Unknown fundamentals = fail. Never invent data.
-- No re-tuning on the same data. Self-evolution = champion-challenger, new pre-registered out-of-sample trial (≥50 signals). See `docs/architecture.md`.
-- Push to `dev` only. Never merge to `main` yourself; open a PR for human review.
+## Hard rules
+
+- Demo / paper only. Never remove "Demo / Paper only" labels. Never claim
+  profit or guaranteed wins. Keep "Not financial advice. You can lose
+  money." visible.
+- No live trading: no live broker order endpoint, no auto live orders, no
+  unattended Real trading. Real eToro access is read-only; live orders are
+  manual tickets only.
+- No secrets in the repo. Env vars only, server-side only (never
+  `NEXT_PUBLIC_` for a secret). Never commit `.env`, keys, tokens, or CSV
+  exports. Never ask the owner to paste a secret in chat.
+- Fail closed: missing AI keys = `not_run` = NO_TRADE. Unknown fundamentals
+  for a company = fail. Zero headlines = fail. Never invent data — fields a
+  provider does not return stay null and render as "—".
+- LLMs are votes only (Wang et al.: 0/91 LLM trading runs had significant
+  alpha). The edge must come from deterministic rules + the Risk veto; the
+  Risk veto must actually block a BUY verdict, kill-switch included.
+- No re-tuning on the same data. Self-evolution = champion-challenger, new
+  pre-registered out-of-sample trial (≥50 signals).
 - Binary files: the GitHub push tool rejects binaries — inline SVG/CSS only.
+- Third-party attribution stays: Lightweight Charts is Apache-2.0
+  (attribution logo on); Yahoo/SEC/eToro/DeepSeek/OpenRouter are not
+  endorsements. See README "Third-party notices".
 
+## Branch / PR workflow
 
-## Root-move note (v5)
+- Branch from **`main`** only, as `fix/<topic>` or `feat/<topic>`, and open
+  a PR. The `dev` branch is **stale** (pre-PR #17/#18): do not branch from
+  it, do not push to it, and reset it to `main` before any reuse.
+- Before requesting merge: `npm test`, `npm run typecheck`, `npm run lint`,
+  `npm run build` pass locally and the Vercel Preview is Ready.
+- Never merge to `main` anything touching live trading, real money, or
+  broker keys without a separate explicit owner yes each time. Never merge
+  with red CI or a conflict that cannot be resolved cleanly.
+- Note: legacy Python CI jobs have been red on Next.js-only PRs and there is
+  no Next.js CI job yet (GitHub `workflows` permission). A Next CI workflow
+  is a proposal until that permission exists — Vercel Preview + the local
+  commands above are the gate meanwhile. See `docs/swarm-2026-12-12.md`.
 
-- The v4 app lives at repo root now. The original research pipeline is preserved at its root locations; see `research-pipeline/README.md` for the manifest and the planned `git mv`.
-- `v2-cloud/` is a pointer README only — do not add new code there.
-- Research findings are wired into code, not just docs: Wang et al. 0/91 alpha in `bot/strategies.py` (`RESEARCH_FINDINGS`) and `/api/strategies`; momentum crashes, factor decay, PEAD trap and news-IR decay in the strategy failure modes.
+## Where things live
 
-## Next.js rewrite note (v6)
-
-- Vercel: Framework Preset must be **Next.js** (not Python) before the rewrite merges to `main`, or production will fail to build.
-- Research findings are wired into code, not just docs: Wang et al. 0/91 alpha in `src/lib/research.ts` and `src/lib/strategies.ts` (`RESEARCH_FINDINGS`) and `/api/strategies`; momentum crashes, factor decay, PEAD trap and news-IR decay in the strategy failure modes. Numerical computation is done by TypeScript tools in `src/lib/`, never by the LLM.
+- `src/app/` — App Router pages (`/`, `/login`) + Route Handlers (`src/app/api/*`)
+- `src/components/` — dashboard panels + shadcn-style `ui/` primitives
+- `src/lib/` — universe, yahoo, portfolio, etoro, ai, agents, strategies,
+  fundamentals, news, crypto, callback, state (all TypeScript)
+- `scripts/` — unit tests, OAuth callback test, smoke checks
+- `docs/etoro-integration.md` — eToro OAuth, scopes, endpoints, errors
+- `docs/swarm-2026-12-12.md` — 12-role audit consensus + Round-2 decisions

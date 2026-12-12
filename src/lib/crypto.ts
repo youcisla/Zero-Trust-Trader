@@ -3,11 +3,32 @@
 // Fernet: key = SHA-256(APP_SECRET) (32 bytes); signing key = first 16,
 // encryption key = last 16. Token = 0x80 || timestamp(8 BE) || IV(16) ||
 // AES-128-CBC ciphertext (PKCS7) || HMAC-SHA256(32), base64url encoded.
+//
+// FAIL CLOSED: a missing or short APP_SECRET (< 32 chars) refuses to
+// encrypt/sign — never fall back to an empty/known key. Session payloads
+// carry an `exp` (unix seconds) checked on every decrypt; a payload
+// without exp (pre-Round-2 cookie) is rejected — sign in again.
 
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
+export const MIN_APP_SECRET_LENGTH = 32;
+
+export function appSecretConfigured(): boolean {
+  return (process.env.APP_SECRET ?? "").length >= MIN_APP_SECRET_LENGTH;
+}
+
+function appSecret(): string {
+  const secret = process.env.APP_SECRET ?? "";
+  if (secret.length < MIN_APP_SECRET_LENGTH) {
+    throw new Error(
+      `APP_SECRET is missing or shorter than ${MIN_APP_SECRET_LENGTH} characters — refusing to encrypt/sign (fail closed). Set a long random APP_SECRET in the environment.`,
+    );
+  }
+  return secret;
+}
+
 function fernetKey(): Buffer {
-  return createHash("sha256").update(process.env.APP_SECRET ?? "").digest();
+  return createHash("sha256").update(appSecret()).digest();
 }
 
 export function fernetEncrypt(plain: string): string {
@@ -40,14 +61,35 @@ export function fernetDecrypt(token: string): string {
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
 }
 
+export type SessionPayload = { t: string; u: string | null; exp: number; iat?: number };
+
+/** Decrypt + validate a session cookie value. Null on ANY problem
+ *  (bad secret, bad HMAC, missing/expired exp, no token) — fail closed. */
+export function readSession(cookieValue: string | undefined | null): SessionPayload | null {
+  if (!cookieValue) return null;
+  try {
+    const payload = JSON.parse(fernetDecrypt(decodeURIComponent(cookieValue))) as Partial<SessionPayload>;
+    if (typeof payload.t !== "string" || !payload.t) return null;
+    if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp)) return null;
+    if (payload.exp <= Math.floor(Date.now() / 1000)) return null;
+    return { t: payload.t, u: typeof payload.u === "string" ? payload.u : null, exp: payload.exp, iat: payload.iat };
+  } catch {
+    return null;
+  }
+}
+
 export function signValue(value: string): string {
-  return createHmac("sha256", process.env.APP_SECRET ?? "").update(value).digest("hex").slice(0, 32);
+  return createHmac("sha256", appSecret()).update(value).digest("hex").slice(0, 32);
 }
 
 export function verifySigned(value: string, sig: string): boolean {
-  const expected = signValue(value);
-  if (expected.length !== sig.length) return false;
-  return timingSafeEqual(Buffer.from(expected), Buffer.from(sig));
+  try {
+    const expected = signValue(value);
+    if (expected.length !== sig.length) return false;
+    return timingSafeEqual(Buffer.from(expected), Buffer.from(sig));
+  } catch {
+    return false; // no/short APP_SECRET: nothing verifies (fail closed)
+  }
 }
 
 export function pkcePair(): { verifier: string; challenge: string } {

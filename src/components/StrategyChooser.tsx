@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { fmtPct } from "@/lib/utils";
+import { friendlyError } from "./format";
 
 export function StrategyChooser() {
   const qc = useQueryClient();
@@ -30,7 +31,7 @@ export function StrategyChooser() {
   });
 
   if (isLoading) return <Card><CardContent className="p-5 text-sm text-muted-foreground">Loading strategies…</CardContent></Card>;
-  if (error || !data) return <Card><CardContent className="p-5 text-sm text-destructive">Strategies unavailable: {String(error ?? "unknown error")}</CardContent></Card>;
+  if (error || !data) return <Card><CardContent className="p-5 text-sm text-destructive">Strategies unavailable: {friendlyError(error, "the strategy list could not be loaded. It retries automatically.")}</CardContent></Card>;
 
   const selectedId = strategyId ?? data.default_id;
   const selected = data.strategies.find((s) => s.id === selectedId) ?? data.strategies[0];
@@ -62,7 +63,7 @@ export function StrategyChooser() {
                       Choose
                     </Button>
                   )}
-                  <Button size="sm" variant="ghost" aria-label={open ? "Hide score breakdown" : "Show score breakdown"} onClick={() => setOpenId(open ? null : s.id)}>
+                  <Button size="sm" variant="ghost" aria-expanded={open} aria-label={open ? `Hide ${s.name} score breakdown` : `Show ${s.name} score breakdown`} onClick={() => setOpenId(open ? null : s.id)}>
                     <ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} />
                   </Button>
                 </div>
@@ -79,7 +80,7 @@ export function StrategyChooser() {
                     ))}
                   </div>
                   <p><strong>Evidence:</strong> {s.evidence}</p>
-                  <p className="flex gap-1.5"><ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-500" /><span><strong>Why this can fail:</strong> {s.failureModes}</span></p>
+                  <p className="flex gap-1.5"><ShieldAlert className="mt-0.5 size-4 shrink-0 text-warn" /><span><strong>Why this can fail:</strong> {s.failureModes}</span></p>
                   <p className="text-muted-foreground"><strong>Costs:</strong> {s.costNote}</p>
                 </div>
               )}
@@ -95,6 +96,9 @@ export function StrategyChooser() {
 export function MomentumBars({ rows }: { rows: import("@/lib/types").ScanRow[] }) {
   const top = rows.slice(0, 5);
   const bottom = rows.slice(-5).reverse();
+  // Normalise to the largest shown magnitude so bar lengths compare honestly
+  // instead of saturating at 100% for every strong mover.
+  const maxAbs = Math.max(1, ...[...top, ...bottom].map((r) => Math.abs(r.momentumPct ?? 0)));
   const bar = (r: import("@/lib/types").ScanRow) => {
     const up = (r.momentumPct ?? 0) >= 0;
     return (
@@ -102,11 +106,11 @@ export function MomentumBars({ rows }: { rows: import("@/lib/types").ScanRow[] }
         <span className="w-20 font-medium">{r.ticker}</span>
         <div className="h-2.5 flex-1 rounded bg-secondary">
           <div
-            className={`h-2.5 rounded ${up ? "bg-emerald-500" : "bg-red-500"}`}
-            style={{ width: `${Math.min(100, Math.abs(r.momentumPct ?? 0))}%` }}
+            className={`h-2.5 rounded ${up ? "bg-up" : "bg-down"}`}
+            style={{ width: `${(Math.abs(r.momentumPct ?? 0) / maxAbs) * 100}%` }}
           />
         </div>
-        <span className={`tnum w-20 text-right font-medium ${up ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}>
+        <span className={`tnum w-20 text-right font-medium ${up ? "text-up" : "text-down"}`}>
           {up ? <ArrowUpRight className="mr-0.5 inline size-3" /> : <ArrowDownRight className="mr-0.5 inline size-3" />}
           {fmtPct(r.momentumPct ?? 0)}
         </span>

@@ -1,102 +1,147 @@
-# Zero-Trust Trader — v6 (Next.js rewrite)
-
-![Zero-Trust Trader](https://youcisla-trade-bot.vercel.app/)
+# Zero-Trust Trader
 
 **Live:** https://youcisla-trade-bot.vercel.app/
 **Repo:** https://github.com/youcisla/Zero-Trust-Trader
+**Sign in:** https://youcisla-trade-bot.vercel.app/login
 
-> **Not financial advice. Demo / paper only. You can lose money. No profit is promised — anywhere in this app, this README, or its docs. "Prod-ready" here means code quality, tests, and honest labels — not a money-making guarantee.**
+> **Not financial advice. Demo / paper only. You can lose money. No profit
+> is promised — anywhere in this app, this README, or its docs. Nothing here
+> places a Real order; live trading is disabled (`live_trading_enabled: false`
+> in `/api/status`).**
 
 ## What it is
 
-A decision-first, interactive dashboard that helps a non-technical person understand markets, AI decisions, and their own eToro Demo portfolio — in plain language, with the evidence shown for every claim.
+A decision-first dashboard that helps a non-technical person understand
+markets, AI decisions, and their own eToro portfolio — in plain language,
+with the evidence shown for every claim.
 
-- **Decision strip** — what changed, why, what needs attention, what you can safely do next. Proactive: the dashboard surfaces this on load and refreshes it (scan/news every 60s, status every 30s, live SSE feed).
-- **Hero portfolio + chart** — performance chart with 1D/1W/1M/1Y/ALL, tabular numerals, green/red only with ↑/↓ + text.
-- **Strategy library** — 9 strategies, each scored 0–100 on 12 dimensions (evidence, costs, drawdown, overfitting risk, liquidity, and more). You choose; the default is the highest-ranked (200-day trend filter). Past scores are not a promise of future profit.
-- **AI decisions** — DeepSeek (main, Free) as scout / skeptic / chief / jury, and Jev (Premium, via OpenRouter) as a calibrated probability vote. Five gates, all must pass for a BUY suggestion. Both fail closed if their keys are missing.
-- **Real-time news** — Google News + Yahoo Finance RSS, every item with source, link and time. Sentiment is a crude keyword count — noisy, not a fact.
-- **Paper trades** — practice only, size-capped (€50), kill-switch aware. No real money moves, no order is sent to any broker.
-- **Risk + kill-switch** — daily loss limit, max position, and a kill-switch that disables paper trading too. Risk has the final veto.
-- **eToro connect** — OAuth SSO + PKCE, JWKS-validated ID token, access token only in an encrypted httpOnly cookie. Demo (default) or Real, read-only either way. Real is manual-ticket-only. This app cannot place orders or create eToro accounts.
-
-## Stack (verified 2026-12-11)
-
-- **Next.js 15.5.29** (App Router), **React 19.1.0**, **TypeScript** (strict)
-- **Tailwind CSS v4** (CSS-native tokens, no tailwind.config), **shadcn/ui** (Radix primitives, CSS-variable tokens, components owned in `src/components/ui/`)
-- **Recharts** (charts), **TanStack Query** (polling + caching), **Zustand** (client state), **Lucide** (icons), **jose** (JWKS / JWT)
-- Route Handlers in `src/app/api/` — the Python logic was re-implemented in TypeScript from the v4 docs as spec (`docs/`). The old Python app is preserved in `research-pipeline/` and on `main` until this rewrite is proven on a Vercel Preview.
-
-Note on versions: Next.js 16.4 also exists (latest 16.5.1 at check time), but this rewrite pins **Next.js 15.5.29** — the instructed stable target, with the App Router stable for two years and no 16-only breaking changes (middleware rename, cache-component defaults) to absorb during a rewrite.
+- **Universe browser** — a searchable catalogue of **877 symbols** at last
+  count (2026-12-12: Forex 97, Crypto 170, Companies 447, ETFs 109,
+  Indices 28, Commodities 24, Bonds/rates 8). The count can change slightly
+  as dead tickers are removed; `/api/universe` `counts` is authoritative.
+  Listing is not a promise of a live price, and the catalogue is broad, not
+  literally every instrument in the world.
+- **TradingView-style charts** — candlesticks with volume, EMA 50/200 and a
+  crosshair OHLC readout, rendered with TradingView Lightweight Charts
+  (see Third-party notices). OHLCV comes from `/api/history`.
+- **`/login` portal** — a dedicated sign-in page (not a dashboard section).
+  eToro OAuth SSO + PKCE, JWKS-validated ID token, access token only in an
+  encrypted httpOnly cookie. After connecting you land back on the dashboard
+  with your balance, positions and trades — never on raw JSON. Demo is the
+  default; Real is **read-only** too. This app cannot place orders or create
+  eToro accounts.
+- **AI decisions** — DeepSeek and Jev (via OpenRouter) are **votes only**.
+  Deterministic gates plus a Risk veto decide; both AIs fail closed
+  (`not_run` = NO_TRADE) when their keys are missing.
+- **News** — Google News + Yahoo Finance RSS, every item with source, link
+  and time. Sentiment is a crude keyword count — noisy, not a fact. Zero
+  headlines is a failed gate, not a pass.
+- **Paper trades + risk** — practice only, size-capped, kill-switch aware.
+  No real money moves and no order is sent to any broker.
+- **Strategy library** — strategies scored 0–100 across evidence, costs,
+  drawdown, overfitting risk, liquidity and more. Scores are not a promise
+  of future profit.
 
 ## Why the edge is not the LLM
 
-Wang et al. arXiv 2611.19530 (14 Nov 2026): 0 of 91 LLM trading-agent runs had significant 4-factor alpha; median 78% of return was market/style exposure. LLMs earn beta, not alpha. That is why the edge here must come from deterministic rules + the Risk veto, with DeepSeek/Jev as votes only — never from the LLM. See `docs/research.md`.
+Wang et al. (arXiv 2611.19530): 0 of 91 LLM trading-agent runs had
+significant 4-factor alpha; a median 78% of return was market/style
+exposure. LLMs earn beta, not alpha. That is why the edge here must come
+from deterministic rules + the Risk veto, with DeepSeek/Jev as votes only.
 
-## Architecture
+## Stack
 
-```
-src/app/            App Router pages + Route Handlers (src/app/api/*)
-src/components/     shadcn-style UI + one component per dashboard concern
-src/lib/            strategies, agents, risk, etoro, deepseek/jev, news, scan — all TypeScript
-  strategies.ts     9 strategies, 0–100 scores, failure modes, Wang et al. findings
-  agents.ts         agent-per-action: news, fundamentals, scout, skeptic, chief, risk, jury…
-  ai.ts             DeepSeek + Jev prompts (evidence-only, citation guard, costs + French tax)
-  yahoo.ts          Yahoo chart API: closes, momentum (12m−1m), 200-day trend, history
-  news.ts           Google News + Yahoo RSS, dedupe, crude keyword sentiment
-  fundamentals.ts   SEC EDGAR companyfacts + manual EU rows (AI.PA, TTE.PA)
-  etoro.ts          OIDC discovery, JWKS validation (jose), token exchange, portfolio
-  crypto.ts         Fernet-compatible encrypt/decrypt (cookies from the Python app still work)
-  state.ts          In-memory risk / paper trades / activity (serverless: not durable)
-```
+- **Next.js 15.5.29** (App Router), **React 19.1.0**, **TypeScript** (strict)
+- **Tailwind CSS v4**, **shadcn/ui** primitives owned in `src/components/ui/`
+- **TradingView Lightweight Charts 5.4.0** (candlestick charts — not Recharts)
+- **TanStack Query** (polling + caching), **Zustand** (client state),
+  **Lucide** (icons), **jose** (JWKS / JWT)
+- Route Handlers in `src/app/api/`; domain logic in `src/lib/`
+  (`universe`, `yahoo`, `portfolio`, `etoro`, `ai`, `agents`, `strategies`,
+  `fundamentals`, `news`, `crypto`, `callback`, `state`)
+- Hosted on **Vercel** (project `youcisla-trade-bot`, Root Directory `./`,
+  Framework Preset **Next.js** — already set; do not change it back to Python)
 
-Self-evolution = champion-challenger with a NEW pre-registered out-of-sample paper trial (≥50 signals, frozen rules, costs included). Re-tuning on the same data is forbidden. See `docs/architecture.md`.
+The original Python research pipeline is preserved for audit/replay; it is
+not the live app. Do not add new features to it.
 
-## API routes (same public shapes as the FastAPI v4 app)
+## API routes
 
 | Route | What it does |
 |---|---|
-| `GET /api/scan` | Cross-asset momentum scan (22 markets), paper-only |
+| `GET /login` | Dedicated eToro sign-in portal (Demo / Real read-only choice) |
+| `GET /api/universe?q=&category=&page=` | Searchable 877-symbol catalogue + counts; `withPrices=1` adds Yahoo prices for the page |
+| `GET /api/scan` | Cross-asset momentum scan (batched sample, honestly reported as scanned N of M), paper-only |
 | `GET /api/status` | Mode, configured flags, risk limits (never secret values) |
+| `GET /api/etoro/health` | eToro setup health: configured flags, scopes/endpoints used, no secrets |
+| `GET /api/connect?action=…` | eToro OAuth: status / start / callback / portfolio / disconnect |
+| `GET /api/decision?ticker=…` | Gated AI decision, fail-closed, with agent trace |
+| `GET /api/history?ticker=&timeframe=` | OHLCV candles + closes for the chart; invalid ticker → 400 |
+| `GET /api/news?q=…` | News with source + link + time, crude sentiment |
 | `GET /api/strategies` · `GET/POST /api/strategy` | Strategy library + ranking, choose a strategy |
 | `GET /api/agents` | Agent-per-action list + orchestrator rules |
-| `GET /api/news?q=…` | News with source + link + time, crude sentiment |
-| `GET /api/decision?ticker=…` | Five-gate AI decision, fail-closed, with agent trace |
-| `GET /api/history?ticker=…` | 1y daily closes for the chart |
 | `GET/POST /api/paper-trades` | Paper trades only, size-capped, kill-switch aware |
 | `GET/POST /api/risk` | Risk limits + kill-switch |
-| `GET /api/activity` | Audit log |
-| `GET /api/connect?action=…` | eToro OAuth: status / start / callback / portfolio / disconnect |
-| `GET /api/stream` | SSE live feed (snapshot + heartbeat; ~50s per connection on Vercel Hobby, client reconnects; polling is the fallback) |
+| `GET /api/activity` | Activity log |
 
-Real-time note: Vercel serverless cannot host a persistent WebSocket. The app uses TanStack Query polling (60s scan/news, 30s status) + SSE with reconnect. A persistent WebSocket would need a separate host — documented, not pretended.
-
-## Setup
+## Develop, test, smoke
 
 ```bash
 npm install
-npm run dev        # http://localhost:3000
-npm run build      # must pass before any PR
+npm run dev          # http://localhost:3000
+npm test             # node:test unit tests + OAuth callback test (Node >= 22)
+npm run typecheck    # tsc --noEmit
 npm run lint
+npm run build        # must pass before any PR
+npm run smoke        # read-only checks vs live (no AI spend)
+npm run smoke -- http://localhost:3000   # …or vs a local/preview URL
 ```
 
-Env vars (server-side only — never `NEXT_PUBLIC_` for a secret; see `.env.example`):
-`ETORO_CLIENT_ID`, `ETORO_CLIENT_SECRET`, `ETORO_REDIRECT_URI=https://youcisla-trade-bot.vercel.app/api/connect?action=callback`, `APP_SECRET` (32+ random chars), `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`. Optional: `ETORO_API_KEY`, `ETORO_USER_KEY`.
+Unit tests live in `scripts/*.test.ts` and use only `node:test` +
+`node:assert` (zero new dependencies). They import the real pure functions
+from `src/lib/` (universe search/counts, portfolio summary, momentum,
+AI verdict parser, callback, crypto); `scripts/test-hooks.mjs` teaches Node the bundler-style
+imports the app code uses. `scripts/smoke.mjs` checks `/`, `/login`,
+`/api/status` (paper-only), `/api/universe`, a bad-ticker `/api/history`
+(400) and `/api/etoro/health` — it never calls the AI, scan or news routes.
 
-## Vercel — required before this goes to production
+Env vars are server-side only (never `NEXT_PUBLIC_` for a secret); see
+`.env.example`: `ETORO_CLIENT_ID`, `ETORO_CLIENT_SECRET`, `ETORO_REDIRECT_URI`,
+`APP_SECRET` (32+ random chars), `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`,
+optional `ETORO_API_KEY` / `ETORO_USER_KEY`, and `CRON_SECRET` for the
+scheduled scan. Set them in Vercel → Settings → Environment Variables.
 
-The Vercel project is still set to **Framework Python** (Root Directory `./`). A Next.js app will **not** build under the Python preset. Before merging to `main`:
+## Contributing / PR workflow
 
-1. Vercel → `youcisla-trade-bot` → Settings → Build and Deployment → **Framework Preset: Next.js**
-2. Root Directory stays `./`, Node 20+ (the project pins Node ≥20; Vercel's default Node 22/24 works)
-3. Env vars above are already present for Production — verify, then redeploy
+- Branch from **`main`** with a `fix/<topic>` (or `feat/<topic>`) branch.
+  The old `dev` branch is **stale** (pre-PR #17/#18) — do not branch from it
+  or push to it; it should be reset to `main` before any reuse.
+- Open a PR; Vercel Preview must build and be Ready. Run `npm test`,
+  `npm run typecheck`, `npm run lint` and `npm run build` first.
+- Never merge to `main` anything touching live trading, real money or
+  broker keys without a separate explicit owner yes each time, and never
+  merge with red CI or an unresolvable conflict.
+- Hard rules: Demo/paper labels stay; no profit claims; no secrets in the
+  repo; fail closed; no live broker order endpoint. See `AGENTS.md`.
 
-Do not merge the rewrite PR until that framework change is planned/confirmed, or production will fail. The FastAPI app stays on `main` until the Next.js Preview is proven.
+## Third-party notices
 
-## Original research pipeline (preserved)
+- **TradingView Lightweight Charts** — Copyright TradingView, Inc., licensed
+  under the **Apache License 2.0**. The chart attribution logo stays enabled.
+  TradingView is a trademark of TradingView, Inc.; this project is not
+  affiliated with or endorsed by TradingView.
+- Market data comes from **Yahoo Finance** chart/RSS endpoints and company
+  filings from **SEC EDGAR**; portfolio data comes from the **eToro** public
+  API for the signed-in user's own account; AI votes come from **DeepSeek**
+  and **Jev via OpenRouter**. None of Yahoo, the SEC, eToro, DeepSeek or
+  OpenRouter endorses this project. Data may be delayed, incomplete or
+  wrong — verify before acting, and respect each provider's terms.
+- eToro is a trademark of its owner. This app is an independent client; it
+  cannot place orders, create accounts or move money.
 
-The original zero-trust research system lives in `research-pipeline/` (manifest + planned `git mv` procedure) and at its root locations on `main`. It is kept for audit/replay; it is not the live app.
+## Swarm audit (2026-12-12)
 
-## Do's and don'ts
-
-See `docs/dos-and-donts.md` — trading, UI/UX, GitHub Actions, agents/Claude, eToro scopes, and live money.
+A 12-role review swarm audited this app (research, code review, tests,
+security, design, UI, UX, orchestration, audit, data/universe, eToro,
+performance/Vercel) and agreed a Round-2 fix list. Summary:
+`docs/swarm-2026-12-12.md`. eToro specifics: `docs/etoro-integration.md`.

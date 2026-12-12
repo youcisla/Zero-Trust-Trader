@@ -5,7 +5,7 @@ import { logActivity } from "@/lib/state";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
-  const q = new URL(req.url).searchParams.get("q") ?? "stock market";
+  const q = (new URL(req.url).searchParams.get("q") ?? "stock market").slice(0, 100);
   try {
     const row = await newsFor(q, 10);
     logActivity("news", `News for ${q}: ${row.total} headlines, sentiment ${row.sentimentScore}`);
@@ -14,6 +14,7 @@ export async function GET(req: Request) {
       items: row.items,
       total: row.total,
       sentiment_score: row.sentimentScore,
+      sentimentScore: row.sentimentScore,
       pos: row.pos,
       neg: row.neg,
       sources: row.sources,
