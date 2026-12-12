@@ -19,16 +19,37 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-up: var(--up);
+  --color-down: var(--down);
+  --color-warn: var(--warn);
+  --color-info: var(--info);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-chart-6: var(--chart-6);
   --radius-lg: var(--radius);
   --radius-md: calc(var(--radius) - 2px);
   --radius-sm: calc(var(--radius) - 4px);
-  --font-sans: var(--font-sans);
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
 
 /* Dark is the primary theme for a trading dashboard: zones separate by
    subtle background shifts, not heavy borders. Light is the toggle. */
 :root {
+  color-scheme: light;
   --radius: 0.75rem;
+  --up: oklch(0.45 0.14 160);
+  --down: oklch(0.5 0.2 25);
+  --warn: oklch(0.5 0.13 70);
+  --info: oklch(0.5 0.13 240);
+  --chart-1: oklch(0.55 0.14 175);
+  --chart-2: oklch(0.55 0.14 240);
+  --chart-3: oklch(0.6 0.14 70);
+  --chart-4: oklch(0.55 0.16 300);
+  --chart-5: oklch(0.55 0.18 10);
+  --chart-6: oklch(0.55 0.03 260);
   --background: oklch(0.98 0.005 240);
   --foreground: oklch(0.18 0.02 260);
   --card: oklch(1 0 0);
@@ -48,6 +69,17 @@
 }
 
 .dark {
+  color-scheme: dark;
+  --up: oklch(0.75 0.15 160);
+  --down: oklch(0.72 0.18 25);
+  --warn: oklch(0.8 0.14 80);
+  --info: oklch(0.75 0.13 240);
+  --chart-1: oklch(0.72 0.15 175);
+  --chart-2: oklch(0.72 0.13 240);
+  --chart-3: oklch(0.8 0.14 80);
+  --chart-4: oklch(0.72 0.15 300);
+  --chart-5: oklch(0.72 0.17 10);
+  --chart-6: oklch(0.7 0.03 260);
   --background: oklch(0.14 0.015 260);
   --foreground: oklch(0.93 0.01 240);
   --card: oklch(0.18 0.015 260);
@@ -78,5 +110,9 @@
   /* Tabular numerals: prices never jitter when they tick. */
   .tnum {
     font-variant-numeric: tabular-nums;
+  }
+  /* Anchored sections must clear the sticky header. */
+  [id] {
+    scroll-margin-top: 7rem;
   }
 }

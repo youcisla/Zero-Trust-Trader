@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Lock, LogOut, ShieldCheck, TriangleAlert } from "lucide-react";
 import { api, type StatusResponse } from "@/lib/client";
@@ -8,40 +9,50 @@ import { useUi, type Account } from "@/lib/store";
 import { Logo } from "./Logo";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { friendlyError } from "./format";
 
 export function useEtoroConnect() {
   const qc = useQueryClient();
+  const account = useUi((s) => s.account);
   const { data: status } = useQuery({
     queryKey: ["status"], queryFn: () => api<StatusResponse>("/api/status"), refetchInterval: 30_000,
   });
   const connect = useMutation({
     mutationFn: async () => {
-      const r = await api<{ redirect_to?: string }>("/api/connect?action=start");
+      // Pass the chosen account so the server knows which portfolio to read
+      // after the OAuth redirect; the choice also persists in localStorage.
+      const r = await api<{ redirect_to?: string }>(`/api/connect?action=start&account=${account}`);
       if (r.redirect_to) window.location.href = r.redirect_to;
-      else throw new Error("Could not start eToro sign-in");
+      else throw new Error("Could not start eToro sign-in. Please try again.");
     },
   });
   const disconnect = useMutation({
-    mutationFn: () => api("/api/connect?action=disconnect"),
+    // State-changing: POST, never a GET.
+    mutationFn: () => api("/api/connect?action=disconnect", { method: "POST" }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["status"] });
       qc.invalidateQueries({ queryKey: ["portfolio"] });
       qc.invalidateQueries({ queryKey: ["etoro-health"] });
     },
   });
-  return { status, connect, disconnect, connected: status?.connected ?? false };
+  // Tri-state: undefined while checking — never claim "not connected" early.
+  return { status, connect, disconnect, connected: status ? status.connected : undefined };
 }
 
-/** Professional sign-in portal. Used on /login and in the header modal.
- *  Login is a portal, not a dashboard section. */
-export function LoginPortal({ compact = false }: { compact?: boolean }) {
+/** Professional sign-in portal — the single sign-in door, at /login.
+ *  Login is a portal, not a dashboard section or modal. */
+export function LoginPortal() {
   const account = useUi((s) => s.account);
   const setAccount = useUi((s) => s.setAccount);
+  const hydrateAccount = useUi((s) => s.hydrateAccount);
+  useEffect(() => { hydrateAccount(); }, [hydrateAccount]);
   const { status, connect, disconnect, connected } = useEtoroConnect();
-  const needsSetup = status ? !status.configured.etoro_client || !status.configured.app_secret : false;
+  const needsSetup: boolean | undefined = status
+    ? !status.configured.etoro_client || !status.configured.app_secret
+    : undefined;
 
   return (
-    <div className={compact ? "space-y-4" : "mx-auto w-full max-w-md space-y-5 rounded-2xl border bg-card p-6 shadow-lg sm:p-8"}>
+    <div className="mx-auto w-full max-w-md space-y-5 rounded-2xl border bg-card p-6 shadow-lg sm:p-8">
       <div className="space-y-2 text-center">
         <div className="flex justify-center"><Logo /></div>
         <h1 className="text-2xl font-bold">Sign in to Zero-Trust Trader</h1>
@@ -50,20 +61,20 @@ export function LoginPortal({ compact = false }: { compact?: boolean }) {
           Demo / paper only in this app — no real orders are ever placed.
         </p>
         <Badge variant="warn">DEMO · PAPER ONLY</Badge>{" "}
-        <Badge variant={connected ? "up" : "secondary"}>{connected ? "Connected to eToro" : "Not connected"}</Badge>
+        <Badge variant={connected ? "up" : "secondary"}>{connected === undefined ? "Checking…" : connected ? "Connected to eToro" : "Not connected"}</Badge>
       </div>
 
       <div>
         <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Which eToro account do you want to view?</div>
         <div className="grid grid-cols-2 gap-2" role="group" aria-label="eToro account type">
           {(["demo", "real"] as Account[]).map((a) => (
-            <Button key={a} variant={account === a ? "default" : "outline"} onClick={() => setAccount(a)} className="h-12">
+            <Button key={a} aria-pressed={account === a} variant={account === a ? "default" : "outline"} onClick={() => setAccount(a)} className="h-12">
               {a === "demo" ? "Demo account" : "Real account"}
             </Button>
           ))}
         </div>
         {account === "real" ? (
-          <p className="mt-2 flex items-start gap-2 text-sm text-amber-600 dark:text-amber-400">
+          <p className="mt-2 flex items-start gap-2 text-sm text-warn">
             <TriangleAlert className="mt-0.5 size-4 shrink-0" />
             Real is <strong>read-only</strong> here too. This app cannot place, modify or close a Real
             order — a Real trade is always a manual ticket you place in eToro itself.
@@ -81,16 +92,17 @@ export function LoginPortal({ compact = false }: { compact?: boolean }) {
           </Button>
         </div>
       ) : (
-        <Button className="h-12 w-full text-base" disabled={connect.isPending || needsSetup} onClick={() => connect.mutate()}>
-          <Lock /> {connect.isPending ? "Redirecting to eToro…" : `Sign in with eToro (${account === "demo" ? "Demo" : "Real"}, read-only)`}
+        <Button className="h-12 w-full text-base" disabled={connect.isPending || needsSetup !== false} onClick={() => connect.mutate()}>
+          <Lock /> {connect.isPending ? "Redirecting to eToro…" : needsSetup === undefined ? "Checking…" : `Sign in with eToro (${account === "demo" ? "Demo" : "Real"}, read-only)`}
         </Button>
       )}
-      {connect.isError && <p className="text-sm text-destructive">Sign-in failed: {String(connect.error)}</p>}
+      {connect.isError && <p className="text-sm text-destructive" role="alert">Sign-in failed: {friendlyError(connect.error, "eToro sign-in could not be started. Please try again.")}</p>}
+      {disconnect.isError && <p className="text-sm text-destructive" role="alert">Disconnect failed: {friendlyError(disconnect.error, "disconnecting did not complete. Please try again.")}</p>}
       {needsSetup && (
-        <p className="rounded-lg border border-amber-500/40 p-3 text-sm">
-          Setup incomplete: the eToro app keys / app secret are not configured in Vercel yet, so
-          sign-in cannot start. Add ETORO_CLIENT_ID, ETORO_CLIENT_SECRET, ETORO_REDIRECT_URI and
-          APP_SECRET in Vercel → Settings → Environment Variables, then redeploy.
+        <p className="rounded-lg border border-warn/40 p-3 text-sm">
+          Setup incomplete: eToro sign-in is not configured on this deployment yet, so it cannot
+          start. The site owner needs to finish the eToro app setup first. You can still explore
+          the dashboard in paper mode.
         </p>
       )}
 
@@ -102,9 +114,9 @@ export function LoginPortal({ compact = false }: { compact?: boolean }) {
             "Permission requested: openid sign-in; portfolio reads are Demo first, Real read-only. No trading, withdrawal or account-creation permission is used by this app.",
             "The access token lives only in an encrypted, httpOnly cookie in your browser (1 hour). No token in a database, log or repo.",
             "Disconnect revokes the token at eToro and deletes the cookie. You can also revoke the app in eToro at any time.",
-            "You granted this eToro app almost all scopes when creating it — we recommend narrowing them in the eToro Builders Portal to Demo read only. This app never uses write/trading scopes.",
+            "If you created the eToro app behind this deployment, narrow its scopes in the eToro Builders Portal to read-only. This app never uses write or trading scopes.",
           ].map((t) => (
-            <li key={t} className="flex items-start gap-2"><Check className="mt-0.5 size-4 shrink-0 text-emerald-500" /><span>{t}</span></li>
+            <li key={t} className="flex items-start gap-2"><Check className="mt-0.5 size-4 shrink-0 text-up" /><span>{t}</span></li>
           ))}
         </ul>
       </div>

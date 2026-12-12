@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, Newspaper } from "lucide-react";
 import { api, type NewsResponse } from "@/lib/client";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
+import { friendlyError } from "./format";
 
 export function NewsFeed() {
   const { data, isLoading, error } = useQuery({
@@ -19,12 +20,12 @@ export function NewsFeed() {
         </CardTitle>
         <CardDescription>
           Real-time RSS (Google News + Yahoo Finance). Sentiment is a crude keyword count — noisy, not a fact.
-          {data ? ` ${data.total} headlines · sentiment ${data.sentimentScore} (+${data.pos}/−${data.neg}).` : ""}
+          {data ? ` ${data.total} headlines · sentiment ${data.sentimentScore ?? data.sentiment_score ?? "unknown"} (+${data.pos}/−${data.neg}).` : ""}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {isLoading && <p className="text-sm text-muted-foreground">Loading news…</p>}
-        {error && <p className="text-sm text-destructive">News unavailable: {String(error)}</p>}
+        {error && <p className="text-sm text-destructive" role="alert">News unavailable: {friendlyError(error, "headlines could not be loaded. They retry automatically.")}</p>}
         {data?.items.map((it) => (
           <div key={it.title} className="space-y-0.5">
             <a

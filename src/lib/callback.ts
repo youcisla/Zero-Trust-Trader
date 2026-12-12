@@ -36,18 +36,21 @@ export async function processCallback(
     }
     const tok = await deps.exchangeCode(input.code, verifier);
     if (!tok.access_token) return fail("token_exchange_failed");
-    let subHash: string | null = null;
-    if (tok.id_token) {
-      try {
-        subHash = deps.hashSubject(await deps.validateIdToken(tok.id_token));
-      } catch {
-        return fail("id_token_invalid");
-      }
+    // ID token is REQUIRED (scope=openid): no validated identity, no session.
+    if (!tok.id_token) return fail("id_token_missing");
+    let subHash: string;
+    try {
+      subHash = deps.hashSubject(await deps.validateIdToken(tok.id_token));
+    } catch {
+      return fail("id_token_invalid");
     }
+    const nowSec = Math.floor(Date.now() / 1000);
     return {
       location: "/?connected=1#portfolio",
       sessionCookie: encodeURIComponent(
-        deps.encryptSession(JSON.stringify({ t: tok.access_token, u: subHash })),
+        deps.encryptSession(
+          JSON.stringify({ t: tok.access_token, u: subHash, iat: nowSec, exp: nowSec + 3600 }),
+        ),
       ),
     };
   } catch {

@@ -7,10 +7,11 @@ import type { ActivityEntry } from "@/lib/types";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { friendlyError } from "./format";
 
 export function RiskPanel() {
   const qc = useQueryClient();
-  const { data } = useQuery({
+  const { data, error: riskError } = useQuery({
     queryKey: ["risk"],
     queryFn: () => api<{ risk: { killSwitch: boolean; killSwitchReason: string; dailyLossLimitPct: number; maxPositionEur: number } }>("/api/risk"),
     refetchInterval: 30_000,
@@ -36,13 +37,17 @@ export function RiskPanel() {
           <ShieldCheck className="size-5" /> Risk — kill-switch
         </CardTitle>
         <CardDescription>
-          Daily loss limit −{risk?.dailyLossLimitPct ?? 3}% · max paper position €{risk?.maxPositionEur ?? 50}.
+          {risk
+            ? `Daily loss limit −${risk.dailyLossLimitPct}% · max paper position €${risk.maxPositionEur}. `
+            : riskError
+              ? "Risk limits could not be loaded — their state is unknown, not assumed. "
+              : "Checking risk limits… "}
           The kill-switch disables paper trading too. Risk has the final veto — no agent can override it.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-wrap items-center gap-3">
-        <Badge variant={risk?.killSwitch ? "down" : "up"}>
-          Kill-switch: {risk?.killSwitch ? "ON — trading disabled" : "OFF"}
+        <Badge variant={!risk ? "secondary" : risk.killSwitch ? "down" : "up"}>
+          Kill-switch: {!risk ? "Checking…" : risk.killSwitch ? "ON — trading disabled" : "OFF"}
         </Badge>
         {risk?.killSwitch && <span className="text-sm text-muted-foreground">{risk.killSwitchReason}</span>}
         <Button
@@ -51,8 +56,13 @@ export function RiskPanel() {
           disabled={toggle.isPending || !risk}
           onClick={() => toggle.mutate(!risk?.killSwitch)}
         >
-          <OctagonX /> {risk?.killSwitch ? "Turn kill-switch OFF" : "Turn kill-switch ON"}
+          <OctagonX /> {!risk ? "Checking…" : risk.killSwitch ? "Turn kill-switch OFF" : "Turn kill-switch ON"}
         </Button>
+        {toggle.isError && (
+          <p className="w-full text-sm text-destructive" role="alert">
+            {friendlyError(toggle.error, "The kill-switch could not be changed. You may need to sign in with eToro first.")}
+          </p>
+        )}
       </CardContent>
     </Card>
   );
@@ -76,7 +86,7 @@ export function ActivityFeed() {
       </CardHeader>
       <CardContent className="space-y-2 text-sm">
         {isLoading && <p className="text-muted-foreground">Loading…</p>}
-        {error && <p className="text-destructive">Activity unavailable: {String(error)}</p>}
+        {error && <p className="text-destructive" role="alert">Activity unavailable: {friendlyError(error, "the activity log could not be loaded. It retries automatically.")}</p>}
         {data?.activity.length === 0 && (
           <p className="text-muted-foreground">Nothing yet. Ask the AI about a ticker or record a paper trade and it will appear here.</p>
         )}

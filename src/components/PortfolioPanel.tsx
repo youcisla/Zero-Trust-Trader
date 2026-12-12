@@ -6,23 +6,29 @@ import { api, type PortfolioResponse, type StatusResponse } from "@/lib/client";
 import { useUi } from "@/lib/store";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
+import { AccountToggle } from "./AccountToggle";
+import { friendlyError } from "./format";
 
 export function usePortfolio() {
   const account = useUi((s) => s.account);
-  const { data: status } = useQuery({
+  const { data: status, error: statusError } = useQuery({
     queryKey: ["status"],
     queryFn: () => api<StatusResponse>("/api/status"),
     refetchInterval: 30_000,
   });
-  const connected = status?.connected ?? false;
+  // Tri-state: undefined = still checking (or status failed) — never render
+  // a false "not connected" before the first status response lands.
+  const connected: boolean | undefined = status ? status.connected : undefined;
   const portfolio = useQuery({
     queryKey: ["portfolio", account],
     queryFn: () => api<PortfolioResponse>(`/api/connect?action=portfolio&account=${account}`),
-    enabled: connected,
+    enabled: connected === true,
     refetchInterval: 30_000,
   });
-  return { ...portfolio, status, connected, account };
+  return { ...portfolio, status, statusError, connected, account };
 }
+
+const ALLOC_COLORS = ["bg-chart-1", "bg-chart-2", "bg-chart-3", "bg-chart-4", "bg-chart-5", "bg-chart-6"];
 
 const money = (v: number | null | undefined) =>
   v === null || v === undefined ? "—" : v.toLocaleString(undefined, { style: "currency", currency: "USD" });
@@ -31,7 +37,7 @@ function Pnl({ v, pct }: { v: number | null; pct?: number | null }) {
   if (v === null) return <span>—</span>;
   const up = v >= 0;
   return (
-    <span className={`tnum ${up ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}>
+    <span className={`tnum ${up ? "text-up" : "text-down"}`}>
       {up ? <ArrowUpRight className="inline size-4" aria-label="gain" /> : <ArrowDownRight className="inline size-4" aria-label="loss" />}{" "}
       {up ? "↑" : "↓"} {money(v)}
       {pct !== null && pct !== undefined ? ` (${up ? "+" : ""}${pct.toFixed(1)}%)` : ""}
@@ -46,14 +52,20 @@ export function PortfolioPanel() {
   return (
     <Card id="portfolio">
       <CardHeader>
-        <CardTitle>Your eToro {account === "demo" ? "Demo" : "Real"} balance &amp; trades</CardTitle>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle>Your eToro {account === "demo" ? "Demo" : "Real"} balance &amp; trades</CardTitle>
+          {connected && <AccountToggle />}
+        </div>
         <CardDescription>
           Read-only, straight from eToro. {s?.currencyNote ?? ""} Equity is an estimate:
           available cash + invested + unrealized P&amp;L.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {!connected && (
+        {connected === undefined && (
+          <p className="text-sm text-muted-foreground">Checking whether eToro is connected…</p>
+        )}
+        {connected === false && (
           <p className="text-sm text-muted-foreground">
             Not connected — <a href="/login" className="underline">sign in with eToro</a> and you
             will land back here with your balance and open trades. Nothing is invented while you
@@ -63,7 +75,7 @@ export function PortfolioPanel() {
         {connected && isLoading && <p className="text-sm text-muted-foreground">Loading your eToro portfolio…</p>}
         {connected && error && (
           <div className="text-sm">
-            <p className="text-destructive">Could not load your portfolio: {String(error)}</p>
+            <p className="text-destructive" role="alert">Could not load your portfolio: {friendlyError(error, "eToro did not return your portfolio. Please try again, or sign in again if it keeps failing.")} <a href="/login" className="underline">Sign in again</a></p>
             <Button variant="outline" size="sm" className="mt-2" onClick={() => refetch()}>Try again</Button>
           </div>
         )}
@@ -95,12 +107,15 @@ export function PortfolioPanel() {
                   aria-label={s.allocation.map((a) => `${a.label} ${a.pct.toFixed(1)}%`).join(", ")}>
                   {s.allocation.map((a, i) => (
                     <div key={a.label} style={{ width: `${a.pct}%` }}
-                      className={["bg-emerald-500", "bg-sky-500", "bg-amber-500", "bg-violet-500", "bg-slate-500"][i % 5]} />
+                      className={ALLOC_COLORS[i % ALLOC_COLORS.length]} />
                   ))}
                 </div>
                 <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                  {s.allocation.map((a) => (
-                    <li key={a.label} className="tnum">{a.label}: {money(a.value)} ({a.pct.toFixed(1)}%)</li>
+                  {s.allocation.map((a, i) => (
+                    <li key={a.label} className="tnum flex items-center gap-1.5">
+                      <span aria-hidden="true" className={`inline-block size-2.5 shrink-0 rounded-sm ${ALLOC_COLORS[i % ALLOC_COLORS.length]}`} />
+                      {a.label}: {money(a.value)} ({a.pct.toFixed(1)}%)
+                    </li>
                   ))}
                 </ul>
               </div>
@@ -112,13 +127,13 @@ export function PortfolioPanel() {
                 what eToro returned.
               </p>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Open positions table">
                 <table className="w-full text-left text-sm">
                   <thead>
                     <tr className="border-b text-xs uppercase tracking-wide text-muted-foreground">
-                      <th className="py-2 pr-2">Instrument</th><th className="pr-2">Direction</th>
-                      <th className="pr-2">Units</th><th className="pr-2">Open</th>
-                      <th className="pr-2">Current</th><th className="pr-2">Invested</th><th>P&amp;L</th>
+                      <th scope="col" className="py-2 pr-2">Instrument</th><th scope="col" className="pr-2">Direction</th>
+                      <th scope="col" className="pr-2 text-right">Units</th><th scope="col" className="pr-2 text-right">Open</th>
+                      <th scope="col" className="pr-2 text-right">Current</th><th scope="col" className="pr-2 text-right">Invested</th><th scope="col" className="text-right">P&amp;L</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -130,11 +145,11 @@ export function PortfolioPanel() {
                           {p.mirror && <span className="block text-xs text-muted-foreground">copy / mirror</span>}
                         </td>
                         <td className="pr-2">{p.direction ?? "—"}</td>
-                        <td className="tnum pr-2">{p.units ?? "—"}</td>
-                        <td className="tnum pr-2">{p.openPrice ?? "—"}</td>
-                        <td className="tnum pr-2">{p.currentPrice ?? "—"}</td>
-                        <td className="tnum pr-2">{money(p.invested)}</td>
-                        <td><Pnl v={p.pnl} pct={p.pnlPct} /></td>
+                        <td className="tnum pr-2 text-right">{p.units ?? "—"}</td>
+                        <td className="tnum pr-2 text-right">{p.openPrice ?? "—"}</td>
+                        <td className="tnum pr-2 text-right">{p.currentPrice ?? "—"}</td>
+                        <td className="tnum pr-2 text-right">{money(p.invested)}</td>
+                        <td className="text-right"><Pnl v={p.pnl} pct={p.pnlPct} /></td>
                       </tr>
                     ))}
                   </tbody>
@@ -142,7 +157,7 @@ export function PortfolioPanel() {
               </div>
             )}
             {(data.warnings?.length ?? 0) > 0 && (
-              <p className="text-xs text-amber-600 dark:text-amber-400">{data.warnings!.join(" ")}</p>
+              <p className="text-xs text-warn">{data.warnings!.join(" ")}</p>
             )}
             {data.fetched_at && <p className="text-xs text-muted-foreground">Fetched from eToro at {new Date(data.fetched_at).toLocaleTimeString()} · {data.source ?? ""}</p>}
             {s.closedTrades.length > 0 && (

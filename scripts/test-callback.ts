@@ -8,7 +8,7 @@ const deps = {
   exchangeCode: async (code: string, verifier: string) => {
     assert.equal(code, "auth-code");
     assert.equal(verifier, "verifier1");
-    return { access_token: "tok123", id_token: "idtok" };
+    return { access_token: "tok123", id_token: "id-token", id_token: "idtok" };
   },
   validateIdToken: async () => "subject-1",
   encryptSession: (plain: string) => `enc(${plain})`,

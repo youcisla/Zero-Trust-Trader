@@ -2,6 +2,9 @@
 
 // TradingView-style chart via the open-source lightweight-charts library:
 // candlesticks, volume histogram, EMA 50/200, crosshair OHLC readout.
+// The chart instance is created once and its series updated on refetch, so
+// the user's zoom/pan survives the 60s poll (fitContent only on symbol or
+// timeframe change).
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type HistoryResponse } from "@/lib/client";
@@ -9,9 +12,17 @@ import { useUi, type Timeframe } from "@/lib/store";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
 import { fmtPct } from "@/lib/utils";
+import { formatPrice, friendlyError } from "./format";
 
 const FRAMES: Timeframe[] = ["1D", "1W", "1M", "1Y", "ALL"];
 export const CHART_SYMBOLS = ["USO", "SPY", "QQQ", "GLD", "SLV", "XLE", "XLK", "BTC-USD", "ETH-USD", "SOL-USD", "EURUSD=X", "^FCHI"]; // quick picks only — full catalogue is in the Universe browser below
+
+// Canvas colours mirroring the --up/--down/--info/--warn design tokens
+// (lightweight-charts needs concrete colours, not CSS variables).
+const PALETTE = {
+  dark: { up: "#34d399", down: "#f87171", info: "#38bdf8", warn: "#fbbf24", text: "#cbd5e1", grid: "rgba(148,163,184,.12)" },
+  light: { up: "#047857", down: "#b91c1c", info: "#0369a1", warn: "#b45309", text: "#334155", grid: "rgba(100,116,139,.15)" },
+} as const;
 
 function ema(values: number[], period: number): (number | null)[] {
   const k = 2 / (period + 1);
@@ -23,6 +34,14 @@ function ema(values: number[], period: number): (number | null)[] {
   });
 }
 
+type ChartRefs = {
+  chart: import("lightweight-charts").IChartApi;
+  candles: import("lightweight-charts").ISeriesApi<"Candlestick">;
+  volume: import("lightweight-charts").ISeriesApi<"Histogram">;
+  ema50: import("lightweight-charts").ISeriesApi<"Line">;
+  ema200: import("lightweight-charts").ISeriesApi<"Line">;
+};
+
 export function HeroChart() {
   const ticker = useUi((s) => s.ticker);
   const setTicker = useUi((s) => s.setTicker);
@@ -30,6 +49,9 @@ export function HeroChart() {
   const setTimeframe = useUi((s) => s.setTimeframe);
   const theme = useUi((s) => s.theme);
   const hostRef = useRef<HTMLDivElement>(null);
+  const refsRef = useRef<ChartRefs | null>(null);
+  const fitKeyRef = useRef<string>("");
+  const [chartReady, setChartReady] = useState(0);
   const [ohlc, setOhlc] = useState<string>("");
 
   const { data, isLoading, error } = useQuery({
@@ -40,55 +62,39 @@ export function HeroChart() {
   const candles = useMemo(() => data?.candles ?? [], [data]);
   const change = candles.length >= 2 ? ((candles.at(-1)!.close - candles[0].close) / candles[0].close) * 100 : 0;
   const last = candles.at(-1);
+  const digits = last && last.close < 1 ? 4 : 2;
 
+  // Create once.
   useEffect(() => {
     const host = hostRef.current;
-    if (!host || candles.length < 2) return;
-    let chart: import("lightweight-charts").IChartApi | null = null;
+    if (!host) return;
     let disposed = false;
     (async () => {
       const { createChart, CandlestickSeries, HistogramSeries, LineSeries, ColorType, CrosshairMode } =
         await import("lightweight-charts");
       if (disposed || !hostRef.current) return;
-      const dark = theme === "dark";
-      chart = createChart(host, {
+      const chart = createChart(host, {
         autoSize: true,
         height: 380,
         layout: {
           background: { type: ColorType.Solid, color: "transparent" },
-          textColor: dark ? "#cbd5e1" : "#334155",
+          textColor: PALETTE.dark.text,
           fontFamily: "inherit",
+          attributionLogo: true,
         },
         grid: {
-          vertLines: { color: dark ? "rgba(148,163,184,.12)" : "rgba(100,116,139,.15)" },
-          horzLines: { color: dark ? "rgba(148,163,184,.12)" : "rgba(100,116,139,.15)" },
+          vertLines: { color: PALETTE.dark.grid },
+          horzLines: { color: PALETTE.dark.grid },
         },
         crosshair: { mode: CrosshairMode.Normal },
         rightPriceScale: { borderVisible: false },
-        timeScale: { borderVisible: false, timeVisible: timeframe === "1D" || timeframe === "1W" },
+        timeScale: { borderVisible: false },
       });
-      const candleSeries = chart.addSeries(CandlestickSeries, {
-        upColor: "#10b981", downColor: "#ef4444",
-        borderUpColor: "#10b981", borderDownColor: "#ef4444",
-        wickUpColor: "#10b981", wickDownColor: "#ef4444",
-      });
-      candleSeries.setData(candles.map((c) => ({
-        time: c.time as import("lightweight-charts").UTCTimestamp,
-        open: c.open, high: c.high, low: c.low, close: c.close,
-      })));
+      const candleSeries = chart.addSeries(CandlestickSeries, {});
       const volume = chart.addSeries(HistogramSeries, { priceScaleId: "vol", priceFormat: { type: "volume" } });
       chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
-      volume.setData(candles.filter((c) => c.volume !== null).map((c) => ({
-        time: c.time as import("lightweight-charts").UTCTimestamp,
-        value: c.volume as number,
-        color: c.close >= c.open ? "rgba(16,185,129,.45)" : "rgba(239,68,68,.45)",
-      })));
-      const closes = candles.map((c) => c.close);
-      for (const [period, color] of [[50, "#38bdf8"], [200, "#f59e0b"]] as const) {
-        const line = chart.addSeries(LineSeries, { color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
-        line.setData(ema(closes, period).flatMap((v, i) =>
-          v === null ? [] : [{ time: candles[i].time as import("lightweight-charts").UTCTimestamp, value: v }]));
-      }
+      const ema50 = chart.addSeries(LineSeries, { lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+      const ema200 = chart.addSeries(LineSeries, { lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
       chart.subscribeCrosshairMove((param) => {
         const d = param.seriesData.get(candleSeries) as
           | { open: number; high: number; low: number; close: number } | undefined;
@@ -96,10 +102,61 @@ export function HeroChart() {
           ? `O ${d.open.toFixed(2)}  H ${d.high.toFixed(2)}  L ${d.low.toFixed(2)}  C ${d.close.toFixed(2)}  ${d.close >= d.open ? "↑ up" : "↓ down"}`
           : "");
       });
-      chart.timeScale().fitContent();
+      refsRef.current = { chart, candles: candleSeries, volume, ema50, ema200 };
+      setChartReady((n) => n + 1);
     })();
-    return () => { disposed = true; chart?.remove(); };
-  }, [candles, theme, timeframe]);
+    return () => {
+      disposed = true;
+      refsRef.current?.chart.remove();
+      refsRef.current = null;
+    };
+  }, []);
+
+  // Theme / timeframe options without recreating the chart.
+  useEffect(() => {
+    const r = refsRef.current;
+    if (!r) return;
+    const p = PALETTE[theme];
+    r.chart.applyOptions({
+      layout: { textColor: p.text },
+      grid: { vertLines: { color: p.grid }, horzLines: { color: p.grid } },
+      timeScale: { timeVisible: timeframe === "1D" || timeframe === "1W" },
+    });
+    r.candles.applyOptions({
+      upColor: p.up, downColor: p.down,
+      borderUpColor: p.up, borderDownColor: p.down,
+      wickUpColor: p.up, wickDownColor: p.down,
+    });
+    r.ema50.applyOptions({ color: p.info });
+    r.ema200.applyOptions({ color: p.warn });
+  }, [theme, timeframe, chartReady]);
+
+  // Data updates in place; refit only when symbol/timeframe changes.
+  useEffect(() => {
+    const r = refsRef.current;
+    if (!r || candles.length < 2) return;
+    const p = PALETTE[theme];
+    type Ts = import("lightweight-charts").UTCTimestamp;
+    r.candles.setData(candles.map((c) => ({
+      time: c.time as Ts, open: c.open, high: c.high, low: c.low, close: c.close,
+    })));
+    r.volume.setData(candles.filter((c) => c.volume !== null).map((c) => ({
+      time: c.time as Ts,
+      value: c.volume as number,
+      color: c.close >= c.open ? `${p.up}73` : `${p.down}73`,
+    })));
+    const closes = candles.map((c) => c.close);
+    const line = (period: number) =>
+      ema(closes, period).flatMap((v, i) =>
+        v === null ? [] : [{ time: candles[i].time as Ts, value: v }]);
+    r.ema50.setData(line(50));
+    r.ema200.setData(line(200));
+    const fitKey = `${ticker}|${timeframe}`;
+    if (fitKeyRef.current !== fitKey) {
+      fitKeyRef.current = fitKey;
+      r.chart.timeScale().fitContent();
+    }
+  }, [candles, ticker, timeframe, theme, chartReady]);
 
   return (
     <Card id="chart">
@@ -108,20 +165,20 @@ export function HeroChart() {
           <div>
             <CardTitle>
               {ticker}
-              {last && <span className="tnum ml-2">${last.close.toFixed(2)}</span>}
+              {last && <span className="tnum ml-2">{formatPrice(ticker, last.close, digits)}</span>}
               {candles.length >= 2 && (
-                <span className={`tnum ml-2 text-base ${change >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-red-600 dark:text-red-400"}`}>
+                <span className={`tnum ml-2 text-base ${change >= 0 ? "text-up" : "text-down"}`}>
                   {change >= 0 ? "↑" : "↓"} {fmtPct(change)} ({timeframe})
                 </span>
               )}
             </CardTitle>
             <CardDescription>
-              Candles ↑ green / ↓ red · volume below · <span className="text-sky-500">EMA 50</span> ·{" "}
-              <span className="text-amber-500">EMA 200</span>
+              Candles ↑ green / ↓ red · volume below · <span className="text-info">EMA 50</span> ·{" "}
+              <span className="text-warn">EMA 200</span>
               {data ? ` · ${candles.length} bars · Yahoo Finance, no key` : ""}
             </CardDescription>
-            <p className="tnum mt-1 min-h-5 text-sm text-muted-foreground" aria-live="polite">
-              {ohlc || (last ? `O ${last.open.toFixed(2)}  H ${last.high.toFixed(2)}  L ${last.low.toFixed(2)}  C ${last.close.toFixed(2)}` : "")}
+            <p className="tnum mt-1 min-h-5 text-sm text-muted-foreground">
+              {ohlc || (last ? `O ${last.open.toFixed(digits)}  H ${last.high.toFixed(digits)}  L ${last.low.toFixed(digits)}  C ${last.close.toFixed(digits)}` : "")}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -129,13 +186,14 @@ export function HeroChart() {
             <input id="chart-symbol" list="chart-symbol-list" value={ticker}
               onChange={(e) => setTicker(e.target.value.toUpperCase())}
               placeholder="Any symbol…"
-              className="tnum h-9 w-36 rounded-md border border-input bg-background px-2 text-sm" />
+              className="tnum h-9 w-36 rounded-md border border-input bg-background px-2 text-base sm:text-sm" />
             <datalist id="chart-symbol-list">
               {CHART_SYMBOLS.map((s) => <option key={s} value={s} />)}
             </datalist>
             <div className="flex rounded-md border" role="group" aria-label="Timeframe">
               {FRAMES.map((f) => (
-                <Button key={f} size="sm" variant={timeframe === f ? "default" : "ghost"}
+                <Button key={f} size="sm" aria-pressed={timeframe === f}
+                  variant={timeframe === f ? "default" : "ghost"}
                   onClick={() => setTimeframe(f)}
                   className="rounded-none first:rounded-l-md last:rounded-r-md">{f}</Button>
               ))}
@@ -145,14 +203,14 @@ export function HeroChart() {
       </CardHeader>
       <CardContent>
         {isLoading && <p className="text-sm text-muted-foreground">Loading chart…</p>}
-        {error && <p className="text-sm text-destructive">Chart unavailable: {String(error)}</p>}
+        {error && <p className="text-sm text-destructive" role="alert">Chart unavailable: {friendlyError(error, "price history could not be loaded for this symbol. Please try again.")}</p>}
         {!isLoading && !error && candles.length < 2 && (
           <p className="text-sm text-muted-foreground">
-            No OHLC data returned for {ticker} on {timeframe}{data?.candles_error ? ` (${data.candles_error})` : ""}. Nothing is drawn instead of guessing.
+            No OHLC data returned for {ticker} on {timeframe}. Nothing is drawn instead of guessing.
           </p>
         )}
         <div ref={hostRef} className="h-[380px] w-full" role="img"
-          aria-label={`${ticker} candlestick chart, ${timeframe}, ${change >= 0 ? "up" : "down"} ${fmtPct(change)}`} />
+          aria-label={`${ticker} candlestick chart, ${timeframe}${last ? `, last ${formatPrice(ticker, last.close, digits)}` : ""}, ${change >= 0 ? "up" : "down"} ${fmtPct(change)}`} />
         <p className="mt-2 text-xs text-muted-foreground">
           TradingView Lightweight Charts. Past performance is not a prediction — this shows what already happened.
         </p>

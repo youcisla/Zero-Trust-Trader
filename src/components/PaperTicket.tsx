@@ -8,6 +8,7 @@ import type { PaperTrade } from "@/lib/types";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
 import { useUi } from "@/lib/store";
+import { friendlyError } from "./format";
 
 export function PaperTicket() {
   const qc = useQueryClient();
@@ -35,7 +36,7 @@ export function PaperTicket() {
       qc.invalidateQueries({ queryKey: ["paper-trades"] });
       qc.invalidateQueries({ queryKey: ["activity"] });
     },
-    onError: (e) => setResult(`Could not record: ${String(e)}`),
+    onError: (e) => setResult(`Could not record: ${friendlyError(e, "the paper trade could not be recorded. The kill-switch may be on, or you may need to sign in first.")}`),
   });
 
   const amt = Number(amount) || 0;
@@ -54,8 +55,10 @@ export function PaperTicket() {
       </CardHeader>
       <CardContent className="space-y-3">
         <div className="flex flex-wrap gap-2">
-          <Button variant={side === "buy" ? "default" : "outline"} size="sm" onClick={() => setSide("buy")}>Buy</Button>
-          <Button variant={side === "sell" ? "default" : "outline"} size="sm" onClick={() => setSide("sell")}>Sell</Button>
+          <div className="flex gap-2" role="group" aria-label="Paper trade side">
+            <Button aria-pressed={side === "buy"} variant={side === "buy" ? "default" : "outline"} size="sm" onClick={() => setSide("buy")}>Buy</Button>
+            <Button aria-pressed={side === "sell"} variant={side === "sell" ? "default" : "outline"} size="sm" onClick={() => setSide("sell")}>Sell</Button>
+          </div>
           <label className="sr-only" htmlFor="paper-amount">Amount in euros</label>
           <input
             id="paper-amount"
@@ -64,7 +67,7 @@ export function PaperTicket() {
             max={50}
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
-            className="h-9 w-28 rounded-md border border-input bg-transparent px-3 text-sm tnum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-9 w-28 rounded-md border border-input bg-transparent px-3 text-base tnum sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <span className="self-center text-sm text-muted-foreground">EUR — {ticker}</span>
         </div>
@@ -78,7 +81,7 @@ export function PaperTicket() {
             type="checkbox"
             checked={confirm}
             onChange={(e) => setConfirm(e.target.checked)}
-            className="mt-0.5 size-4 accent-emerald-600"
+            className="mt-0.5 size-4 accent-[var(--up)]"
           />
           I understand I can lose money.
         </label>

@@ -21,19 +21,28 @@ export async function GET(req: Request) {
   const total = all.length;
   const slice = all.slice((page - 1) * pageSize, page * pageSize);
   let items: unknown[] = slice;
-  let scanned = 0;
+  // Same convention as /api/scan: scanned/requested = attempted,
+  // available = priced, unavailable[] = failures with errors.
+  let available = 0;
+  let unavailable: { ticker: string; error: string | null }[] = [];
   if (withPrices) {
     const rows = await scanInstruments(slice);
-    scanned = rows.filter((r) => r.available).length;
+    available = rows.filter((r) => r.available).length;
+    unavailable = rows.filter((r) => !r.available).map((r) => ({ ticker: r.ticker, error: r.error ?? null }));
     items = rows;
-    if (sort === "momentum") items = [...rows].sort((a, b) => (b.momentumPct ?? -999) - (a.momentumPct ?? -999));
+    if (sort === "momentum") items = [...rows].sort((a, b) =>
+      Number(a.momentum_excluded) - Number(b.momentum_excluded) ||
+      (b.momentumPct ?? -999) - (a.momentumPct ?? -999));
     if (sort === "price") items = [...rows].sort((a, b) => (b.price ?? -1) - (a.price ?? -1));
   }
+  const scanned = withPrices ? slice.length : 0;
   return NextResponse.json({
     status: "ok", source: "Catalogue: Yahoo Finance symbols. Prices: Yahoo Finance chart API (no key). eToro market-data enriches portfolio instruments when connected.",
     q, category, page, pageSize, total, pages: Math.max(1, Math.ceil(total / pageSize)),
-    counts: UNIVERSE_COUNTS, scanned, scanned_of: withPrices ? slice.length : 0,
-    universe_total: UNIVERSE_COUNTS.all, items, as_of: new Date().toISOString(),
-    note: "Listing is not a promise of a live price. Meme coins are extremely high risk. Not financial advice.",
+    counts: UNIVERSE_COUNTS, scanned, requested: scanned, available, unavailable,
+    scanned_of: scanned,
+    universe_total: UNIVERSE_COUNTS.all, catalogue_total: UNIVERSE_COUNTS.all,
+    items, as_of: new Date().toISOString(),
+    note: "Listing is not a promise of a live price. Yields/^VIX are indicators (momentum_excluded), not momentum candidates. Meme coins are extremely high risk. Not financial advice.",
   });
 }

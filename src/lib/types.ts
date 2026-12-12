@@ -34,6 +34,7 @@ export type NewsResult = {
   items: NewsItem[];
   total: number;
   sentimentScore: number;
+  sentiment_score?: number; // API snake_case alias — accept both
   pos: number;
   neg: number;
   sources: { source: string; n: number; error: string | null }[];
@@ -76,7 +77,8 @@ export type AgentTraceStep = {
 export type Decision = {
   ticker: string;
   decision: "BUY" | "NO_TRADE";
-  decisionPlain: string;
+  decisionPlain?: string;
+  decision_plain?: string; // API snake_case — accept both
   gates: Gate[];
   reasons: string[];
   deepseek: Record<string, unknown>;

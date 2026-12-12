@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { useUi } from "@/lib/store";
+import { friendlyError } from "./format";
 
 export function AiPanel() {
   const ticker = useUi((s) => s.ticker);
@@ -16,6 +17,11 @@ export function AiPanel() {
   const [input, setInput] = useState(ticker);
   const [decision, setDecision] = useState<Decision | null>(null);
   useEffect(() => { setInput(ticker); }, [ticker]);
+  // A verdict is only valid for its ticker: clear it when the ticker changes
+  // so a stale BUY/NO_TRADE is never read as belonging to the new symbol.
+  useEffect(() => {
+    setDecision((d) => (d && d.ticker !== ticker ? null : d));
+  }, [ticker]);
   const ask = useMutation({
     mutationFn: (t: string) => api<Decision>(`/api/decision?ticker=${encodeURIComponent(t)}`),
     onSuccess: (d) => setDecision(d),
@@ -59,23 +65,28 @@ export function AiPanel() {
         </form>
 
         {ask.isError && (
-          <p className="text-sm text-destructive">Decision unavailable: {String(ask.error)}</p>
+          <p className="text-sm text-destructive" role="alert">Decision unavailable: {friendlyError(ask.error, "the AI decision could not be loaded. Please try again in a moment.")}</p>
         )}
 
+        {decision && input.trim().toUpperCase() !== decision.ticker && (
+          <p className="rounded-lg border border-warn/40 p-3 text-sm text-warn" role="status">
+            The verdict below is for {decision.ticker}, not {input.trim().toUpperCase() || "the ticker you typed"} — press Ask the AI for a fresh decision.
+          </p>
+        )}
         {decision && (
-          <div className="space-y-3">
+          <div className="space-y-3" aria-live="polite">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-lg font-bold">{decision.ticker}</span>
               <Badge variant={decision.decision === "BUY" ? "up" : "secondary"}>{decision.decision}</Badge>
-              <span className="text-sm text-muted-foreground">{decision.decisionPlain}</span>
+              <span className="text-sm text-muted-foreground">{decision.decisionPlain ?? decision.decision_plain ?? ""}</span>
             </div>
             <div className="space-y-1.5">
               {decision.gates.map((g) => (
                 <div key={g.name} className="flex items-start gap-2 text-sm">
                   {g.passed ? (
-                    <Check className="mt-0.5 size-4 shrink-0 text-emerald-500" />
+                    <Check className="mt-0.5 size-4 shrink-0 text-up" />
                   ) : (
-                    <ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-500" />
+                    <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warn" />
                   )}
                   <span>
                     <strong>{g.name}</strong> — {g.detail}
@@ -94,7 +105,7 @@ export function AiPanel() {
               <div className="rounded-lg border p-3">
                 <div className="font-medium">Jev (Premium)</div>
                 <div className="text-muted-foreground">
-                  {typeof decision.jev.p === "number"
+                  {typeof decision.jev.p === "number" && Number.isFinite(decision.jev.p) && decision.jev.p >= 0 && decision.jev.p <= 1
                     ? `p = ${(decision.jev.p as number).toFixed(2)} — a forecast, not a fact.`
                     : `Verdict: ${String(decision.jev.verdict ?? "not_run")}${typeof decision.jev.reason === "string" ? ` — ${decision.jev.reason}` : ""}`}
                 </div>

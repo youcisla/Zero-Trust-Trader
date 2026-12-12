@@ -4,6 +4,7 @@
 // Reddit RSS was 403 from the VM on 2026-12-11; kept as best-effort only.
 
 import type { NewsItem, NewsResult } from "./types";
+import { findInstrument } from "./universe";
 
 const UA = { "User-Agent": "Mozilla/5.0" };
 const POS = [
@@ -15,14 +16,39 @@ const NEG = [
   "lawsuit", "bankrupt", "warning", "guidance cut", "plunge", "crash", "recall", "fine",
 ];
 
+// Preferred news-search names where the catalogue name is ambiguous or
+// abbreviated. Everything else falls back to the universe instrument's
+// real name / plain-language alias (see newsQueryFor) instead of the
+// raw symbol, which searched poorly for most of the catalogue.
 const NAMES: Record<string, string> = {
-  PSX: "Phillips 66",
-  "TTE.PA": "TotalEnergies",
-  "AI.PA": "Air Liquide",
-  AMGN: "Amgen",
-  KO: "Coca-Cola",
-  AAPL: "Apple",
+  PSX: "Phillips 66", "TTE.PA": "TotalEnergies", "AI.PA": "Air Liquide",
+  AMGN: "Amgen", KO: "Coca-Cola", AAPL: "Apple", MSFT: "Microsoft",
+  NVDA: "NVIDIA", AMZN: "Amazon", GOOGL: "Alphabet Google", GOOG: "Alphabet Google",
+  META: "Meta Facebook", TSLA: "Tesla", JPM: "JPMorgan Chase",
+  "BRK.B": "Berkshire Hathaway", AVGO: "Broadcom", LLY: "Eli Lilly",
+  "BTC-USD": "Bitcoin", "ETH-USD": "Ethereum", "SOL-USD": "Solana",
+  "^FCHI": "CAC 40 France", "^GDAXI": "DAX Germany", "^FTSE": "FTSE 100 UK",
+  "^GSPC": "S&P 500", "^IXIC": "Nasdaq Composite", "^VIX": "VIX volatility index",
+  "GC=F": "gold futures", "CL=F": "WTI crude oil", "BZ=F": "Brent crude oil",
+  SPY: "S&P 500 ETF", QQQ: "Nasdaq-100 ETF", GLD: "gold ETF", USO: "oil ETF",
+  "EURUSD=X": "euro US dollar exchange rate", "USDJPY=X": "US dollar yen exchange rate",
 };
+
+/** Human search phrase for a symbol/query: explicit name, else the
+ *  universe name, else its first plain-language alias when the
+ *  catalogue name is just the bare ticker (most crypto/ETFs). */
+export function newsQueryFor(query: string): string {
+  if (NAMES[query]) return NAMES[query];
+  const inst = findInstrument(query);
+  if (!inst) return query;
+  const bare =
+    inst.name === inst.symbol ||
+    inst.name === `${inst.symbol} ETF` ||
+    inst.name === inst.symbol.replace(/-USD$/, "");
+  if (!bare) return inst.name;
+  const alias = inst.aliases?.find((a) => a.length > 2);
+  return alias ? alias.replace(/^\w/, (c) => c.toUpperCase()) : inst.name;
+}
 
 function parseRss(xml: string): NewsItem[] {
   const items: NewsItem[] = [];
@@ -54,16 +80,17 @@ async function rss(
 }
 
 export async function newsFor(query: string, limit = 10): Promise<NewsResult> {
-  const q = NAMES[query] ?? query;
+  const q = newsQueryFor(query);
   const feeds: [string, string][] = [
     ["google_news", `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`],
     ["google_news_x", `https://news.google.com/rss/search?q=${encodeURIComponent(q + " site:x.com")}&hl=en-US&gl=US&ceid=US:en`],
-    ["yahoo", `https://finance.yahoo.com/rss/headline?s=${encodeURIComponent(q)}`],
+    // Yahoo's headline RSS takes a ticker symbol, not a company name.
+    ["yahoo", `https://finance.yahoo.com/rss/headline?s=${encodeURIComponent(query)}`],
   ];
+  const results = await Promise.all(feeds.map(async ([name, url]) => ({ name, ...(await rss(url)) })));
   const out: NewsItem[] = [];
   const sources: NewsResult["sources"] = [];
-  for (const [name, url] of feeds) {
-    const { items, error } = await rss(url);
+  for (const { name, items, error } of results) {
     sources.push({ source: name, n: items.length, error });
     out.push(...items.map((it) => ({ ...it, via: name })));
   }
