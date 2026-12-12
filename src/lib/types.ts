@@ -2,7 +2,23 @@
 // Every number shown in the UI comes from one of these shapes, or is
 // honestly labelled "not configured" / "stale" / "unknown".
 
-export type Gate = { name: string; passed: boolean; detail: string };
+export type GateStatus = "pass" | "fail" | "not_applicable" | "not_run" | "unknown";
+
+/** `name/passed/detail` are the original UI contract (unchanged).
+ *  The structured fields are additive: N/A is distinct from fail in
+ *  `status` even though `passed` stays true for not-applicable gates
+ *  so existing rendering keeps working. */
+export type Gate = {
+  name: string;
+  passed: boolean;
+  detail: string;
+  id?: string;
+  applicable?: boolean;
+  status?: GateStatus;
+  value?: number | null;
+  threshold?: number | null;
+  plain?: string;
+};
 
 export type ScanRow = {
   ticker: string;
@@ -34,6 +50,7 @@ export type NewsResult = {
   items: NewsItem[];
   total: number;
   sentimentScore: number;
+  sentiment_score?: number; // API snake_case alias — accept both
   pos: number;
   neg: number;
   sources: { source: string; n: number; error: string | null }[];
@@ -76,7 +93,8 @@ export type AgentTraceStep = {
 export type Decision = {
   ticker: string;
   decision: "BUY" | "NO_TRADE";
-  decisionPlain: string;
+  decisionPlain?: string;
+  decision_plain?: string; // API snake_case — accept both
   gates: Gate[];
   reasons: string[];
   deepseek: Record<string, unknown>;
@@ -85,6 +103,24 @@ export type Decision = {
   ts: string;
   researchNote: string;
   note: string;
+  // Additive ledger fields (measurement ledger core). Optional so older
+  // payloads / fixtures still type-check.
+  category?: string;
+  amount_eur?: number;
+  plain_reasons?: string[];
+  counterfactuals?: {
+    gates_only: "BUY" | "NO_TRADE";
+    gates_deepseek: "BUY" | "NO_TRADE";
+    gates_jev: "BUY" | "NO_TRADE";
+  };
+  cost?: unknown;
+  ledger?: {
+    id: string | null;
+    status: "recorded" | "failed" | "duplicate";
+    durability: "durable" | "ephemeral";
+    instance_id?: string;
+    note: string;
+  };
 };
 
 export type PaperTrade = {

@@ -9,13 +9,20 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { useUi } from "@/lib/store";
+import { friendlyError } from "./format";
+import { EmptyState, ErrorBanner } from "./ui/states";
 
-export function AiPanel() {
+export function AiPanel({ onSelectSymbol }: { onSelectSymbol?: (symbol: string) => void } = {}) {
   const ticker = useUi((s) => s.ticker);
   const setTicker = useUi((s) => s.setTicker);
   const [input, setInput] = useState(ticker);
   const [decision, setDecision] = useState<Decision | null>(null);
   useEffect(() => { setInput(ticker); }, [ticker]);
+  // A verdict is only valid for its ticker: clear it when the ticker changes
+  // so a stale BUY/NO_TRADE is never read as belonging to the new symbol.
+  useEffect(() => {
+    setDecision((d) => (d && d.ticker !== ticker ? null : d));
+  }, [ticker]);
   const ask = useMutation({
     mutationFn: (t: string) => api<Decision>(`/api/decision?ticker=${encodeURIComponent(t)}`),
     onSuccess: (d) => setDecision(d),
@@ -28,8 +35,11 @@ export function AiPanel() {
           <Brain className="size-5" /> AI decision — DeepSeek (Free) + Jev (Premium)
         </CardTitle>
         <CardDescription>
-          Five gates, all must pass for a BUY suggestion. Both AIs are votes only — no AI alone
-          approves, sizes, or places a trade. Missing keys = NO_TRADE.
+          {decision
+            ? `${decision.gates.length} safety checks (gates) were run for ${decision.ticker} — every one must pass for a BUY suggestion, and the risk check can block everything on its own. `
+            : "A set of safety checks (gates) must all pass for a BUY suggestion — the exact number run is shown with the verdict, so this copy can never drift from the logic. "}
+          Both AI checkers are votes only — no AI alone approves, sizes, or places a trade.
+          Missing AI setup = NO_TRADE (no trade suggested).
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -41,6 +51,8 @@ export function AiPanel() {
             if (t) {
               setTicker(t);
               ask.mutate(t);
+              // Keep the URL the source of truth on /decide/[symbol].
+              if (onSelectSymbol && t !== ticker) onSelectSymbol(t);
             }
           }}
         >
@@ -52,31 +64,84 @@ export function AiPanel() {
             placeholder="USO, AI.PA, PSX…"
             className="h-10 w-40 rounded-md border border-input bg-transparent px-3 text-sm tnum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
-          <Button type="submit" disabled={ask.isPending}>
-            {ask.isPending ? <Loader2 className="animate-spin" /> : <Sparkles />}
+          <Button type="submit" className="min-h-11" disabled={ask.isPending}>
+            {ask.isPending ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <Sparkles />}
             Ask the AI
           </Button>
         </form>
 
         {ask.isError && (
-          <p className="text-sm text-destructive">Decision unavailable: {String(ask.error)}</p>
+          <ErrorBanner
+            message={`Decision unavailable: ${friendlyError(ask.error, "the AI decision could not be loaded. No verdict is shown rather than a guessed one.")}`}
+            onRetry={() => {
+              const t = input.trim().toUpperCase();
+              if (t) ask.mutate(t);
+            }}
+          />
         )}
 
+        {!decision && !ask.isPending && !ask.isError && (
+          <EmptyState title={`No verdict for ${ticker} yet`}>
+            Press <strong>Ask the AI</strong> to run every safety check and collect both AI votes
+            for {ticker}. Asking is always your click — it never runs by itself. If an AI checker
+            is not set up, the answer fails closed to NO_TRADE (no trade suggested).
+          </EmptyState>
+        )}
+        {ask.isPending && (
+          <p className="text-sm text-muted-foreground" role="status">
+            Running the safety checks and collecting both AI votes for {input.trim().toUpperCase() || ticker}…
+          </p>
+        )}
+
+        {decision && input.trim().toUpperCase() !== decision.ticker && (
+          <p className="rounded-lg border border-warn/40 p-3 text-sm text-warn" role="status">
+            The verdict below is for {decision.ticker}, not {input.trim().toUpperCase() || "the ticker you typed"} — press Ask the AI for a fresh decision.
+          </p>
+        )}
         {decision && (
-          <div className="space-y-3">
+          <div className="space-y-3" aria-live="polite">
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-lg font-bold">{decision.ticker}</span>
               <Badge variant={decision.decision === "BUY" ? "up" : "secondary"}>{decision.decision}</Badge>
-              <span className="text-sm text-muted-foreground">{decision.decisionPlain}</span>
+              <span className="text-sm text-muted-foreground">
+                {decision.decision === "BUY"
+                  ? "Every safety check passed. This is a paper suggestion only — not a promise, and no order is placed."
+                  : "No trade suggested — not enough evidence passed the safety checks."}{" "}
+                {decision.decisionPlain ?? decision.decision_plain ?? ""}
+              </span>
             </div>
+            <div className="text-sm font-medium">
+              Safety checks:{" "}
+              {decision.gates.filter((g) => (g.status ? g.status === "pass" : g.passed)).length} passed
+              {decision.gates.some((g) => g.status === "not_applicable")
+                ? `, ${decision.gates.filter((g) => g.status === "not_applicable").length} not applicable`
+                : ""}{" "}
+              of {decision.gates.length}
+            </div>
+            {decision.plain_reasons && decision.plain_reasons.length > 0 && (
+              <ul className="list-disc space-y-1 pl-5 text-sm">
+                {decision.plain_reasons.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            )}
             <div className="space-y-1.5">
               {decision.gates.map((g) => (
                 <div key={g.name} className="flex items-start gap-2 text-sm">
-                  {g.passed ? (
-                    <Check className="mt-0.5 size-4 shrink-0 text-emerald-500" />
+                  {g.status === "not_applicable" ? (
+                    <ShieldAlert className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  ) : g.passed ? (
+                    <Check className="mt-0.5 size-4 shrink-0 text-up" aria-hidden="true" />
                   ) : (
-                    <ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-500" />
+                    <ShieldAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden="true" />
                   )}
+                  <span className="sr-only">
+                    {g.status === "not_applicable"
+                      ? "Not applicable: "
+                      : g.passed
+                        ? "Passed: "
+                        : "Did not pass: "}
+                  </span>
                   <span>
                     <strong>{g.name}</strong> — {g.detail}
                   </span>
@@ -94,7 +159,7 @@ export function AiPanel() {
               <div className="rounded-lg border p-3">
                 <div className="font-medium">Jev (Premium)</div>
                 <div className="text-muted-foreground">
-                  {typeof decision.jev.p === "number"
+                  {typeof decision.jev.p === "number" && Number.isFinite(decision.jev.p) && decision.jev.p >= 0 && decision.jev.p <= 1
                     ? `p = ${(decision.jev.p as number).toFixed(2)} — a forecast, not a fact.`
                     : `Verdict: ${String(decision.jev.verdict ?? "not_run")}${typeof decision.jev.reason === "string" ? ` — ${decision.jev.reason}` : ""}`}
                 </div>

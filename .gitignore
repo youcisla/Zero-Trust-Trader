@@ -130,3 +130,8 @@ node_modules/
 *.tsbuildinfo
 next-env.d.ts
 .vercel
+
+# test/coverage artifacts
+coverage/
+test-results/
+playwright-report/

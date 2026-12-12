@@ -1,90 +1,44 @@
 "use client";
 
-import { useEffect, useState } from "react";
+// Overview page ("/") — decision-first, links to deeper pages instead of
+// copying their panels. The shell (AppShell) owns the header, nav, badges
+// and the single ["status"] poll; this component reads that same cache
+// entry and owns only the ["scan"] poll for this page.
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  Moon,
-  Radio,
-  Sun,
-} from "lucide-react";
+import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { api, type ScanResponse, type StatusResponse } from "@/lib/client";
 import { useUi } from "@/lib/store";
-import { Logo } from "./Logo";
-import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
+import { Skeleton } from "./ui/skeleton";
+import { EmptyState, ErrorBanner } from "./ui/states";
 import { HeroChart } from "./HeroChart";
-import { MomentumBars, StrategyChooser } from "./StrategyChooser";
-import { AiPanel } from "./AiPanel";
-import { PaperTicket } from "./PaperTicket";
-import { NewsFeed } from "./NewsFeed";
-import { ActivityFeed, RiskPanel } from "./RiskActivity";
-import { SetupChecklist } from "./ConnectPanel";
-import { UniverseBrowser } from "./UniverseBrowser";
-import { LoginPortal } from "./LoginPortal";
-import { PortfolioPanel, usePortfolio } from "./PortfolioPanel";
+import { usePortfolio } from "./PortfolioPanel";
+import { AccountToggle } from "./AccountToggle";
+import { friendlyError } from "./format";
 import { fmtPct } from "@/lib/utils";
-
-function useLiveFeed() {
-  const setLiveFeed = useUi((s) => s.setLiveFeed);
-  useEffect(() => {
-    const es = new EventSource("/api/stream");
-    es.addEventListener("snapshot", (e) => {
-      try {
-        setLiveFeed(JSON.parse(e.data));
-      } catch {
-        /* ignore a malformed event */
-      }
-    });
-    es.addEventListener("heartbeat", (e) => {
-      try {
-        setLiveFeed(JSON.parse(e.data));
-      } catch {
-        /* ignore */
-      }
-    });
-    es.onerror = () => {
-      // EventSource reconnects automatically; polling below is the fallback.
-    };
-    return () => es.close();
-  }, [setLiveFeed]);
-}
-
-const CONNECT_ERRORS: Record<string, string> = {
-  invalid_state: "The eToro sign-in link expired or did not match. Please connect again.",
-  token_exchange_failed: "eToro did not return a token. Please connect again.",
-  id_token_invalid: "eToro sign-in could not be verified. Please connect again.",
-  etoro_denied: "You cancelled the eToro sign-in, so nothing was connected.",
-  callback_failed: "Connecting to eToro failed. Please try again.",
-};
+// Universe Orb (Three.js, lazy + reduced-motion/no-WebGL fallback, built
+// by the parallel Three.js workstream). counts/universeTotal/scanned/
+// available all come straight from /api/scan, never invented; the orb
+// shows catalogue coverage, not live prices.
+import UniverseOrb from "@/components/UniverseOrb";
 
 export default function Dashboard() {
-  useLiveFeed();
-  const [connectMsg, setConnectMsg] = useState<string | null>(null);
-  const [loginOpen, setLoginOpen] = useState(false);
   const { data: portfolioData, connected: portfolioConnected } = usePortfolio();
-  useEffect(() => {
-    const q = new URLSearchParams(window.location.search);
-    if (q.get("connected") === "1") setConnectMsg("Connected to eToro — your balance and trades are below.");
-    else if (q.get("error")) setConnectMsg(CONNECT_ERRORS[q.get("error") ?? ""] ?? "Connecting to eToro failed. Please try again.");
-    if (q.has("connected") || q.has("error")) {
-      window.history.replaceState(null, "", window.location.pathname + window.location.hash);
-    }
-  }, []);
-  const theme = useUi((s) => s.theme);
-  const setTheme = useUi((s) => s.setTheme);
-  const liveFeed = useUi((s) => s.liveFeed);
+  const account = useUi((s) => s.account);
   const ticker = useUi((s) => s.ticker);
-  const setTicker = useUi((s) => s.setTicker);
 
-  const { data: status } = useQuery({
+  const { data: status, error: statusError } = useQuery({
     queryKey: ["status"],
     queryFn: () => api<StatusResponse>("/api/status"),
-    refetchInterval: 30_000,
   });
-  const { data: scan, isLoading: scanLoading, error: scanError } = useQuery({
+  const {
+    data: scan,
+    isLoading: scanLoading,
+    error: scanError,
+    refetch: refetchScan,
+  } = useQuery({
     queryKey: ["scan"],
     queryFn: () => api<ScanResponse>("/api/scan"),
     refetchInterval: 60_000,
@@ -92,232 +46,278 @@ export default function Dashboard() {
 
   const top = scan?.top?.[0];
   const bottom = scan?.bottom?.[scan.bottom.length - 1];
-  const updated = liveFeed?.ts ?? scan?.as_of;
   const universeTotal: number | undefined = scan?.universe_total;
+  const available = (scan as { available?: number } | undefined)?.available;
+  const heroAccount =
+    portfolioData?.account === "real" || portfolioData?.account === "demo"
+      ? portfolioData.account
+      : account;
+  const decideHref = `/decide/${encodeURIComponent(ticker)}`;
+
+  const aiReadiness = !status
+    ? "Checking…"
+    : status.configured.deepseek && status.configured.jev_openrouter
+      ? "Ready — both AIs"
+      : status.configured.deepseek || status.configured.jev_openrouter
+        ? "Partial — one AI ready"
+        : "Not configured";
+  const aiKpi = (ready: boolean | undefined) => (!status ? "Checking…" : ready ? "Ready" : "Not set");
+
+  // Exceptions first: anything that needs attention outranks market movers.
+  const exceptions: string[] = [];
+  if (status?.risk.killSwitch) {
+    exceptions.push(
+      `Emergency stop (kill-switch) is ON${status.risk.killSwitchReason ? `: ${status.risk.killSwitchReason}` : ""}. No new paper trades until it is turned off on the Risk page.`,
+    );
+  }
+  if (status && !status.connected) {
+    exceptions.push("eToro is not connected yet — sign in to see your Demo balance and trades. Paper exploration works without signing in.");
+  }
+  if (status && (!status.configured.deepseek || !status.configured.jev_openrouter)) {
+    exceptions.push("An AI checker is not configured, so AI decisions will say NO_TRADE (no trade suggested) until it is set up. That is the fail-closed rule working, not a bug.");
+  }
+  if (statusError) {
+    exceptions.push("Status could not be loaded — connection and AI state are unknown right now, not assumed.");
+  }
+  if (scanError) {
+    exceptions.push("The market scan could not be loaded. Nothing below invents prices while it is unavailable.");
+  }
 
   return (
-    <div className="min-h-screen pb-20 md:pb-8">
-      <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:p-2 focus:bg-primary focus:text-primary-foreground">
-        Skip to dashboard
-      </a>
-      <header className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3">
-          <Logo />
-          <div>
-            <h1 className="text-lg font-bold leading-tight">Zero-Trust Trader</h1>
-            <p className="text-xs text-muted-foreground">Demo / Paper only · Not financial advice · You can lose money</p>
-          </div>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <Badge variant="warn">DEMO · PAPER ONLY</Badge>
-            <Badge variant={status?.connected ? "up" : "secondary"}>
-              {status?.connected ? "Connected" : "Not connected"}
-            </Badge>
-            <Badge variant={status?.risk.killSwitch ? "down" : "secondary"}>
-              Kill-switch: {status?.risk.killSwitch ? "ON" : "OFF"}
-            </Badge>
-            <Badge variant="outline" className="gap-1">
-              <Radio className="size-3 text-emerald-500" />
-              Live {updated ? `· ${new Date(updated).toLocaleTimeString()}` : ""}
-            </Badge>
-            {status?.connected ? (
-              <Button size="sm" asChild><a href="#portfolio">My balance &amp; trades</a></Button>
-            ) : (
-              <>
-                <Button size="sm" onClick={() => setLoginOpen(true)}>Sign in with eToro</Button>
-                <Button size="sm" variant="outline" asChild><a href="/login">Login portal</a></Button>
-              </>
-            )}
-            <Button
-              size="icon"
-              variant="outline"
-              aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            >
-              {theme === "dark" ? <Sun /> : <Moon />}
-            </Button>
-          </div>
-        </div>
-      </header>
+    <>
+      <div>
+        <h1 className="text-2xl font-bold">Overview</h1>
+        <p className="text-sm text-muted-foreground">
+          What changed, what needs attention, and what you can safely do next. Demo / paper only.
+        </p>
+      </div>
 
-      {loginOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-4" role="dialog" aria-modal="true" aria-label="Sign in with eToro"
-          onClick={() => setLoginOpen(false)}>
-          <div className="w-full max-w-md rounded-2xl border bg-card p-6 shadow-lg" onClick={(e) => e.stopPropagation()}>
-            <div className="mb-2 flex justify-end">
-              <Button size="sm" variant="ghost" onClick={() => setLoginOpen(false)} aria-label="Close sign-in">Close ✕</Button>
-            </div>
-            <LoginPortal compact />
-          </div>
-        </div>
-      )}
-
-      <main id="main" className="mx-auto max-w-7xl space-y-4 px-4 py-4">
-        {connectMsg && (
-          <div role="status" className="rounded-lg border bg-card px-4 py-3 text-sm">
-            {connectMsg}{" "}
-            <button className="underline" onClick={() => setConnectMsg(null)}>Dismiss</button>
-          </div>
-        )}
-        {/* Decision strip — what changed, why, what needs attention, what to do next. */}
-        <Card>
-          <CardContent className="grid gap-3 p-5 sm:grid-cols-2 lg:grid-cols-4">
+      {/* Decision strip hero + Universe Orb slot, side by side on desktop. */}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-2">
+          <CardContent className="grid gap-3 p-5 sm:grid-cols-2">
             <div>
               <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">What changed</div>
-              <p className="text-sm">
-                {scanLoading
-                  ? `Scanning markets — ${universeTotal?.toLocaleString() ?? "883"} symbols catalogued…`
-                  : scanError
-                    ? `Scan unavailable: ${String(scanError)}`
+              {scanLoading ? (
+                <div aria-busy="true" className="space-y-2 pt-1">
+                  <span className="sr-only">Scanning markets…</span>
+                  <Skeleton className="h-4 w-full" />
+                  <Skeleton className="h-4 w-3/4" />
+                </div>
+              ) : (
+                <p className="text-sm">
+                  {scanError
+                    ? `Scan unavailable: ${friendlyError(scanError, "the market scan could not be loaded.")}`
                     : top
-                      ? `${top.ticker} leads the scan at ${fmtPct(top.momentumPct ?? 0)} momentum; 12-month return ${fmtPct(top.ret12mPct ?? 0)}. Weakest: ${bottom?.ticker} ${fmtPct(bottom?.momentumPct ?? 0)}.`
+                      ? `${top.ticker} leads the scan at ${fmtPct(top.momentumPct ?? 0)} rising-trend strength (momentum); 12-month return ${fmtPct(top.ret12mPct ?? 0)}. Weakest: ${bottom?.ticker} ${fmtPct(bottom?.momentumPct ?? 0)}.`
                       : "No scan data yet."}
-              </p>
+                </p>
+              )}
             </div>
             <div>
               <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Why it changed</div>
-              <p className="text-sm">Momentum only — the trend that already happened. Not a reason, not a prediction.</p>
-            </div>
-            <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Needs attention</div>
               <p className="text-sm">
-                {status?.connected
-                  ? "eToro is connected. Check the kill-switch and your paper trades below."
-                  : "eToro is not connected yet — use Sign in with eToro (top right) or the login portal."}
-                {!status?.configured.deepseek || !status?.configured.jev_openrouter
-                  ? " An AI key is missing, so AI decisions will say NO_TRADE until it is set."
-                  : ""}
+                Rising-trend strength (momentum) only — the trend that already happened. Not a reason,
+                not a prediction. A strong past trend does not mean it will keep going up.
               </p>
             </div>
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">What you can safely do next</div>
-              <p className="text-sm">Ask the AI about one ticker, then record a paper trade. No real money moves.</p>
+              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Needs attention</div>
+              {exceptions.length > 0 ? (
+                <ul className="list-disc space-y-1 pl-4 text-sm">
+                  {exceptions.map((e) => (
+                    <li key={e}>{e}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm">
+                  {!status
+                    ? "Checking connection and AI status…"
+                    : "Nothing urgent. eToro is connected and both AI checkers are ready."}
+                </p>
+              )}
+            </div>
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                What you can safely do next
+              </div>
+              <p className="text-sm">
+                Ask the AI about one symbol, read every safety check, then record a paper trade if you
+                still want to. No real money moves.
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {status?.connected ? (
+                  <Button size="sm" className="min-h-11" asChild>
+                    <Link href={decideHref}>Ask the AI about {ticker}</Link>
+                  </Button>
+                ) : (
+                  <Button size="sm" className="min-h-11" asChild>
+                    <Link href="/login">Sign in with eToro</Link>
+                  </Button>
+                )}
+                <Button size="sm" variant="outline" className="min-h-11" asChild>
+                  <Link href="/markets">Browse all markets</Link>
+                </Button>
+              </div>
             </div>
           </CardContent>
         </Card>
+        <UniverseOrb
+          counts={scan?.counts}
+          universeTotal={universeTotal}
+          scanned={scan?.scanned}
+          available={available}
+        />
+      </div>
 
-        {/* Hero: portfolio value placeholder + chart */}
-        <div className="grid gap-4 lg:grid-cols-3">
-          <Card className="lg:col-span-1">
-            <CardHeader>
-              <CardTitle>Demo portfolio value</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {portfolioConnected && portfolioData?.summary ? (
-                <div>
-                  <div className="tnum text-4xl font-bold">
-                    {portfolioData.summary.equityEstimate === null
-                      ? "—"
-                      : portfolioData.summary.equityEstimate.toLocaleString(undefined, { style: "currency", currency: "USD" })}
-                  </div>
-                  <p className="mt-1 text-sm text-muted-foreground">
-                    Cash {portfolioData.summary.cash === null ? "—" : `$${portfolioData.summary.cash.toFixed(2)}`} ·
-                    {" "}{portfolioData.summary.positions.length} open position(s) ·{" "}
-                    <a href="#portfolio" className="underline">see balance &amp; trades</a>
-                  </p>
+      {scanError && (
+        <ErrorBanner
+          message={`Market scan unavailable: ${friendlyError(scanError, "the market scan could not be loaded. It retries automatically.")}`}
+          onRetry={() => refetchScan()}
+        />
+      )}
+
+      {/* Hero: portfolio value summary + chart. Full portfolio lives on /portfolio. */}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Card className="lg:col-span-1">
+          <CardHeader>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle>{heroAccount === "real" ? "Real" : "Demo"} portfolio value</CardTitle>
+              {portfolioConnected && <AccountToggle />}
+            </div>
+          </CardHeader>
+          <CardContent>
+            {portfolioConnected && portfolioData?.summary ? (
+              <div>
+                <div className="tnum text-4xl font-bold">
+                  {portfolioData.summary.equityEstimate === null
+                    ? "—"
+                    : portfolioData.summary.equityEstimate.toLocaleString(undefined, {
+                        style: "currency",
+                        currency: "USD",
+                      })}
                 </div>
-              ) : portfolioConnected ? (
-                <p className="text-sm">Connected — loading your balance and trades…</p>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  —<br />
-                  Sign in with eToro to see your portfolio here. Nothing is invented while you are not connected. <a href="/login" className="underline">Open the login portal</a>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Total value (equity estimate). Money not invested (cash){" "}
+                  {portfolioData.summary.cash === null ? "—" : `$${portfolioData.summary.cash.toFixed(2)}`} ·{" "}
+                  {portfolioData.summary.positions.length} thing(s) you own (open positions) ·{" "}
+                  <Link href="/portfolio" className="underline">
+                    see balance &amp; trades
+                  </Link>
                 </p>
-              )}
-              <div className="mt-4 grid grid-cols-2 gap-3">
-                <div>
-                  <div className="text-xs uppercase tracking-wide text-muted-foreground">Strongest market · 12m</div>
-                  <div className="tnum text-lg font-bold">
-                    {top ? `${top.ticker} ${fmtPct(top.momentumPct ?? 0)}` : "—"}
-                    {top && ((top.momentumPct ?? 0) >= 0 ? <ArrowUpRight className="ml-1 inline size-4 text-emerald-500" /> : <ArrowDownRight className="ml-1 inline size-4 text-red-500" />)}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs uppercase tracking-wide text-muted-foreground">AI readiness</div>
-                  <div className="text-lg font-bold">
-                    {status?.configured.deepseek && status?.configured.jev_openrouter
-                      ? "Ready — both AIs"
-                      : status?.configured.deepseek || status?.configured.jev_openrouter
-                        ? "Partial — one AI ready"
-                        : "Not configured"}
-                  </div>
-                </div>
+                {heroAccount === "real" && (
+                  <p className="mt-1 text-sm text-warn">
+                    Real account, read-only. This app cannot place Real orders.
+                  </p>
+                )}
               </div>
-              <label className="mt-4 block text-xs font-medium uppercase tracking-wide text-muted-foreground" htmlFor="hero-ticker">
-                Chart ticker
-              </label>
-              <input
-                id="hero-ticker"
-                value={ticker}
-                onChange={(e) => setTicker(e.target.value.toUpperCase())}
-                className="mt-1 h-9 w-32 rounded-md border border-input bg-transparent px-3 text-sm tnum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-            </CardContent>
-          </Card>
-          <div className="lg:col-span-2">
-            <HeroChart />
+            ) : portfolioConnected ? (
+              <div aria-busy="true" className="space-y-2">
+                <span className="sr-only">
+                  Connected — loading your {heroAccount === "real" ? "Real" : "Demo"} balance and trades…
+                </span>
+                <Skeleton className="h-10 w-40" />
+                <Skeleton className="h-4 w-full" />
+              </div>
+            ) : portfolioConnected === undefined ? (
+              <div aria-busy="true" className="space-y-2">
+                <span className="sr-only">Checking whether eToro is connected…</span>
+                <Skeleton className="h-10 w-40" />
+                <Skeleton className="h-4 w-3/4" />
+              </div>
+            ) : (
+              <EmptyState
+                title="Not connected — no balance to show"
+                action={
+                  <Button size="sm" className="min-h-11" asChild>
+                    <Link href="/login">Sign in with eToro</Link>
+                  </Button>
+                }
+              >
+                Sign in with eToro to see your portfolio here. Nothing is invented while you are not
+                connected.
+              </EmptyState>
+            )}
+            <div className="mt-4 grid grid-cols-2 gap-3">
+              <div>
+                <div className="text-xs uppercase tracking-wide text-muted-foreground">
+                  Strongest rising trend
+                </div>
+                <div className="tnum text-lg font-bold">
+                  {top ? (
+                    <Link href={`/decide/${encodeURIComponent(top.ticker)}`} className="underline-offset-4 hover:underline">
+                      {top.ticker} {fmtPct(top.momentumPct ?? 0)}
+                    </Link>
+                  ) : scanLoading ? (
+                    "Scanning…"
+                  ) : (
+                    "—"
+                  )}
+                  {top &&
+                    ((top.momentumPct ?? 0) >= 0 ? (
+                      <ArrowUpRight className="ml-1 inline size-4 text-up" aria-label="up" />
+                    ) : (
+                      <ArrowDownRight className="ml-1 inline size-4 text-down" aria-label="down" />
+                    ))}
+                </div>
+                {top && (
+                  <div className="tnum text-xs text-muted-foreground">
+                    12-month return {fmtPct(top.ret12mPct ?? 0)} — past trend, not a prediction
+                  </div>
+                )}
+              </div>
+              <div>
+                <div className="text-xs uppercase tracking-wide text-muted-foreground">AI readiness</div>
+                <div className="text-lg font-bold">{aiReadiness}</div>
+                <div className="text-xs text-muted-foreground">AI checkers vote only; safety checks decide.</div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <div className="lg:col-span-2">
+          <HeroChart />
+          <p className="mt-2 text-sm">
+            <Link href={decideHref} className="underline underline-offset-4">
+              Open the {ticker} decision page — safety checks, AI votes and paper ticket →
+            </Link>
+          </p>
+        </div>
+      </div>
+
+      {/* KPIs demoted to one compact status strip — exceptions live above. */}
+      <Card>
+        <CardContent className="grid gap-3 p-5 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <div>
+            <div className="text-xs uppercase tracking-wide text-muted-foreground">Markets priced in latest scan</div>
+            <div className="tnum text-lg font-bold">
+              {scan ? `${available ?? scan.n} / ${universeTotal?.toLocaleString() ?? "—"}` : "Checking…"}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              of the full catalogue — coverage, not live prices for every symbol.{" "}
+              <Link href="/markets" className="underline">Browse all markets</Link>
+            </p>
           </div>
-        </div>
-
-        <PortfolioPanel />
-
-        {/* KPI cards */}
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <Card>
-            <CardHeader><CardTitle className="text-sm text-muted-foreground">Scanned markets</CardTitle></CardHeader>
-            <CardContent><div className="tnum text-2xl font-bold">{scan ? `${scan.n} / ${universeTotal?.toLocaleString() ?? "—"}` : "—"}</div><p className="text-xs text-muted-foreground">scanned in this batch (batched + cached) of the full catalogue · paper-only</p></CardContent>
-          </Card>
-          <Card>
-            <CardHeader><CardTitle className="text-sm text-muted-foreground">DeepSeek (Free)</CardTitle></CardHeader>
-            <CardContent><div className="text-2xl font-bold">{status?.configured.deepseek ? "Ready" : "Not set"}</div><p className="text-xs text-muted-foreground">scout / skeptic / chief / jury</p></CardContent>
-          </Card>
-          <Card>
-            <CardHeader><CardTitle className="text-sm text-muted-foreground">Jev (Premium)</CardTitle></CardHeader>
-            <CardContent><div className="text-2xl font-bold">{status?.configured.jev_openrouter ? "Ready" : "Not set"}</div><p className="text-xs text-muted-foreground">probability vote, via OpenRouter</p></CardContent>
-          </Card>
-          <Card>
-            <CardHeader><CardTitle className="text-sm text-muted-foreground">Live trading</CardTitle></CardHeader>
-            <CardContent><div className="text-2xl font-bold">OFF</div><p className="text-xs text-muted-foreground">Demo / paper only. Manual tickets only.</p></CardContent>
-          </Card>
-        </div>
-
-        <UniverseBrowser />
-
-        <div className="grid gap-4 lg:grid-cols-2">
-          {scan?.rows ? <MomentumBars rows={scan.rows} /> : <Card><CardContent className="p-5 text-sm text-muted-foreground">Loading momentum…</CardContent></Card>}
-          <StrategyChooser />
-        </div>
-
-        <div className="grid gap-4 lg:grid-cols-2">
-          <AiPanel />
-          <PaperTicket />
-        </div>
-
-        <div className="grid gap-4 lg:grid-cols-2">
-          <NewsFeed />
-          <RiskPanel />
-        </div>
-
-        <div className="grid gap-4 lg:grid-cols-2">
-          <ActivityFeed />
-          <SetupChecklist status={status} />
-        </div>
-
-        <p className="text-center text-xs text-muted-foreground">
-          Not financial advice. Past momentum is not a prediction. You can lose money. No profit is promised anywhere in this app.
-          Research note: Wang et al. arXiv 2611.19530 — 0 of 91 LLM trading-agent runs had significant 4-factor alpha.
-        </p>
-      </main>
-
-      <nav className="fixed bottom-0 left-0 right-0 z-40 border-t bg-background/95 backdrop-blur md:hidden" aria-label="Dashboard sections">
-        <div className="flex justify-around py-2 text-xs">
-          <a href="#strategies" className="px-2 py-1">Strategies</a>
-          <a href="#ai" className="px-2 py-1">AI</a>
-          <a href="#trade" className="px-2 py-1">Trade</a>
-          <a href="#news" className="px-2 py-1">News</a>
-          <a href="/login" className="px-2 py-1">Sign in</a>
-          <a href="#universe" className="px-2 py-1">Markets</a>
-        </div>
-      </nav>
-    </div>
+          <div>
+            <div className="text-xs uppercase tracking-wide text-muted-foreground">AI checker 1 — DeepSeek (Free)</div>
+            <div className="text-lg font-bold">{aiKpi(status?.configured.deepseek)}</div>
+            <p className="text-xs text-muted-foreground">scout / skeptic / chief / jury votes</p>
+          </div>
+          <div>
+            <div className="text-xs uppercase tracking-wide text-muted-foreground">AI checker 2 — Jev (Premium)</div>
+            <div className="text-lg font-bold">{aiKpi(status?.configured.jev_openrouter)}</div>
+            <p className="text-xs text-muted-foreground">probability forecast vote, via OpenRouter</p>
+          </div>
+          <div>
+            <div className="text-xs uppercase tracking-wide text-muted-foreground">Live trading</div>
+            <div className="text-lg font-bold">OFF</div>
+            <p className="text-xs text-muted-foreground">
+              Demo / paper only. Manual tickets only.{" "}
+              <Link href="/risk" className="underline">Risk controls</Link> ·{" "}
+              <Link href="/evidence" className="underline">Evidence</Link>
+            </p>
+          </div>
+        </CardContent>
+      </Card>
+    </>
   );
 }

@@ -32,25 +32,57 @@ export const TICKERS: Record<string, string> = {
 
 const UA = { "User-Agent": "Mozilla/5.0" };
 
+/** ScanRow plus per-row provenance / honesty flags (additive). */
+export type ScanRowEx = ScanRow & {
+  currency: string | null;
+  /** ISO time of the last bar behind `price` — may be a stale close. */
+  price_as_of: string | null;
+  kind: Instrument["kind"] | null;
+  /** True for yields / ^VIX: shown, but never momentum-ranked. */
+  momentum_excluded: boolean;
+  bars: number;
+};
+
+/** Momentum ranking with yields/VIX removed (they are not bond uptrends). */
+export function rankByMomentum<T extends ScanRow & { momentum_excluded?: boolean }>(rows: T[]): T[] {
+  return rows
+    .filter((r) => r.available && !r.momentum_excluded)
+    .sort((a, b) => (b.momentumPct ?? -999) - (a.momentumPct ?? -999));
+}
+
 export async function fetchCloses(
   ticker: string,
-): Promise<{ closes: number[]; timestamps: number[]; error: string | null }> {
+): Promise<{
+  closes: number[]; timestamps: number[]; error: string | null;
+  currency: string | null; priceAsOf: string | null;
+}> {
+  const empty = { closes: [], timestamps: [], currency: null, priceAsOf: null };
   try {
     const res = await fetch(
       `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=1y&interval=1d`,
       { headers: UA, signal: AbortSignal.timeout(15000) },
     );
-    if (!res.ok) return { closes: [], timestamps: [], error: `HTTP ${res.status}` };
+    if (!res.ok) return { ...empty, error: `HTTP ${res.status}` };
     const j = await res.json();
     const result = j?.chart?.result?.[0];
-    const closes: number[] = (result?.indicators?.quote?.[0]?.close ?? []).filter(
-      (c: unknown): c is number => typeof c === "number",
-    );
-    const timestamps: number[] = result?.timestamp ?? [];
-    if (closes.length < 30) return { closes, timestamps, error: "too few bars" };
-    return { closes, timestamps, error: null };
+    const rawCloses: unknown[] = result?.indicators?.quote?.[0]?.close ?? [];
+    const rawTs: unknown[] = result?.timestamp ?? [];
+    // Filter close+timestamp TOGETHER: Yahoo returns null bars, and
+    // filtering closes alone shifts every later date against its value.
+    const closes: number[] = [], timestamps: number[] = [];
+    for (let i = 0; i < rawCloses.length; i++) {
+      const c = rawCloses[i], t = rawTs[i];
+      if (typeof c === "number" && Number.isFinite(c) && typeof t === "number" && Number.isFinite(t)) {
+        closes.push(c); timestamps.push(t);
+      }
+    }
+    const currency = typeof result?.meta?.currency === "string" ? result.meta.currency : null;
+    const priceAsOf = timestamps.length
+      ? new Date(timestamps[timestamps.length - 1] * 1000).toISOString() : null;
+    if (closes.length < 30) return { closes, timestamps, currency, priceAsOf, error: "too few bars" };
+    return { closes, timestamps, currency, priceAsOf, error: null };
   } catch (e) {
-    return { closes: [], timestamps: [], error: String(e) };
+    return { ...empty, error: String(e) };
   }
 }
 
@@ -66,36 +98,38 @@ export function momentum(closes: number[]) {
 }
 
 // Batched, cached scan over the full catalogue. Yahoo is free/no-key and
-// rate-limits, so we never fire 883 requests at once: concurrency is
+// rate-limits, so we never fire the whole catalogue at once: concurrency is
 // capped, results are cached 5 minutes, and callers must report
 // "scanned N of M" honestly rather than claiming everything instantly.
-const scanCache = new Map<string, { ts: number; row: ScanRow }>();
+const scanCache = new Map<string, { ts: number; row: ScanRowEx }>();
 const CACHE_MS = 5 * 60 * 1000;
 
-async function scanOne(inst: Instrument): Promise<ScanRow> {
+async function scanOne(inst: Instrument): Promise<ScanRowEx> {
   const hit = scanCache.get(inst.symbol);
   if (hit && Date.now() - hit.ts < CACHE_MS) return hit.row;
-  const { closes, error } = await fetchCloses(inst.symbol);
-  let row: ScanRow;
+  const { closes, error, currency, priceAsOf } = await fetchCloses(inst.symbol);
+  const base = { ticker: inst.symbol, label: inst.name, category: inst.category, tags: inst.tags,
+    risk: inst.risk, source: "Yahoo Finance", currency, price_as_of: priceAsOf,
+    kind: inst.kind ?? null, momentum_excluded: Boolean(inst.momentumExcluded),
+    bars: closes.length };
   if (error || closes.length === 0) {
-    row = { ticker: inst.symbol, label: inst.name, category: inst.category, tags: inst.tags,
-      risk: inst.risk, source: "Yahoo Finance", available: false, error: error ?? "no data",
+    // Failures are NOT cached: a transient Yahoo 429 must not stick for
+    // 5 minutes and masquerade as "this symbol has no data".
+    return { ...base, available: false, error: error ?? "no data",
       price: null, ret12mPct: null, ret1mPct: null, momentumPct: null, above200d: null };
-  } else {
-    const m = momentum(closes);
-    row = { ticker: inst.symbol, label: inst.name, category: inst.category, tags: inst.tags,
-      risk: inst.risk, source: "Yahoo Finance", available: true, error: null,
-      price: closes[closes.length - 1],
-      ret12mPct: Math.round(m.ret12m * 1000) / 10,
-      ret1mPct: Math.round(m.ret1m * 1000) / 10,
-      momentumPct: Math.round(m.mom * 1000) / 10, above200d: m.above200d };
   }
+  const m = momentum(closes);
+  const row: ScanRowEx = { ...base, available: true, error: null,
+    price: closes[closes.length - 1],
+    ret12mPct: Math.round(m.ret12m * 1000) / 10,
+    ret1mPct: Math.round(m.ret1m * 1000) / 10,
+    momentumPct: Math.round(m.mom * 1000) / 10, above200d: m.above200d };
   scanCache.set(inst.symbol, { ts: Date.now(), row });
   return row;
 }
 
-export async function scanInstruments(list: Instrument[]): Promise<ScanRow[]> {
-  const rows: ScanRow[] = new Array(list.length);
+export async function scanInstruments(list: Instrument[]): Promise<ScanRowEx[]> {
+  const rows: ScanRowEx[] = new Array(list.length);
   let next = 0;
   async function worker() {
     while (next < list.length) { const i = next++; rows[i] = await scanOne(list[i]); }
@@ -104,18 +138,44 @@ export async function scanInstruments(list: Instrument[]): Promise<ScanRow[]> {
   return rows;
 }
 
-/** Representative cross-category sample for the dashboard strip. */
+// Market-convention base-currency priority, so the kept direction of a
+// pair is EUR/USD (not USD/EUR) and USD/JPY (not JPY/USD).
+const FX_BASE_PRIORITY = ["EUR", "GBP", "AUD", "NZD", "USD", "CAD", "CHF", "JPY"];
+
+/** One direction per unordered forex pair — reciprocals are mirror images
+ *  with opposite momentum and must not both crowd the default scan. */
+export function dedupeForexReciprocals(list: Instrument[]): Instrument[] {
+  const best = new Map<string, Instrument>();
+  const out: Instrument[] = [];
+  for (const i of list) {
+    if (!/^[A-Z]{6}=X$/.test(i.symbol)) { out.push(i); continue; }
+    const [a, b] = [i.symbol.slice(0, 3), i.symbol.slice(3, 6)];
+    const key = [a, b].sort().join("/");
+    const cur = best.get(key);
+    const rank = (x: string) => { const r = FX_BASE_PRIORITY.indexOf(x); return r === -1 ? 99 : r; };
+    if (!cur || rank(a) < rank(cur.symbol.slice(0, 3))) best.set(key, i);
+  }
+  // Preserve catalogue order of the kept rows, non-pairs in place at end.
+  const kept = new Set(best.values());
+  return [...list.filter((i) => kept.has(i)), ...out.filter((i) => !kept.has(i))];
+}
+
+/** Representative cross-category sample for the dashboard strip.
+ *  Yields/^VIX (momentumExcluded) are left out — they are indicators,
+ *  not momentum candidates; bond futures are included. */
 export function defaultScanSet(limit = 160): Instrument[] {
-  const quotas: Record<string, number> = { forex: 28, crypto: 40, companies: 60, etfs: 16, indices: 10, commodities: 6, bonds: 0 };
+  const quotas: Record<string, number> = { forex: 20, crypto: 40, companies: 64, etfs: 16, indices: 10, commodities: 6, bonds: 4 };
   const picked: Instrument[] = [];
-  for (const [cat, n] of Object.entries(quotas)) picked.push(...UNIVERSE.filter((i) => i.category === cat).slice(0, n));
+  for (const [cat, n] of Object.entries(quotas)) {
+    let pool = UNIVERSE.filter((i) => i.category === cat && !i.momentumExcluded);
+    if (cat === "forex") pool = dedupeForexReciprocals(pool);
+    picked.push(...pool.slice(0, n));
+  }
   return picked.slice(0, limit);
 }
 
-export async function scanAll(limit = 160): Promise<ScanRow[]> {
-  const rows = (await scanInstruments(defaultScanSet(limit))).filter((r) => r.available);
-  rows.sort((a, b) => (b.momentumPct ?? -999) - (a.momentumPct ?? -999));
-  return rows;
+export async function scanAll(limit = 160): Promise<ScanRowEx[]> {
+  return rankByMomentum(await scanInstruments(defaultScanSet(limit)));
 }
 
 export { searchUniverse };
@@ -123,14 +183,18 @@ export { searchUniverse };
 export async function historyFor(ticker: string): Promise<{
   points: HistoryPoint[];
   error: string | null;
+  currency: string | null;
+  price_as_of: string | null;
 }> {
-  const { closes, timestamps, error } = await fetchCloses(ticker);
-  if (error) return { points: [], error };
+  const { closes, timestamps, error, currency, priceAsOf } = await fetchCloses(ticker);
+  if (error) return { points: [], error, currency, price_as_of: priceAsOf };
   const points: HistoryPoint[] = closes.map((v, i) => ({
-    t: new Date((timestamps[i] ?? 0) * 1000).toISOString().slice(0, 10),
-    v: Math.round(v * 100) / 100,
+    t: new Date(timestamps[i] * 1000).toISOString().slice(0, 10),
+    // 8 significant figures, not 2dp: small coins (ACT ~0.0001) must not
+    // round to 0.00 and flat-line the chart.
+    v: Number(v.toPrecision(8)),
   }));
-  return { points, error: null };
+  return { points, error: null, currency, price_as_of: priceAsOf };
 }
 
 
@@ -145,14 +209,14 @@ export const TIMEFRAME_PARAMS: Record<string, { range: string; interval: string 
 export async function ohlcvFor(
   ticker: string,
   timeframe = "1Y",
-): Promise<{ candles: OhlcPoint[]; error: string | null }> {
+): Promise<{ candles: OhlcPoint[]; error: string | null; currency: string | null; price_as_of: string | null }> {
   const { range, interval } = TIMEFRAME_PARAMS[timeframe] ?? TIMEFRAME_PARAMS["1Y"];
   try {
     const res = await fetch(
       `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=${range}&interval=${interval}`,
       { headers: UA, signal: AbortSignal.timeout(15000) },
     );
-    if (!res.ok) return { candles: [], error: `HTTP ${res.status}` };
+    if (!res.ok) return { candles: [], error: `HTTP ${res.status}`, currency: null, price_as_of: null };
     const j = await res.json();
     const result = j?.chart?.result?.[0];
     const ts: number[] = result?.timestamp ?? [];
@@ -169,9 +233,12 @@ export async function ohlcvFor(
       });
     }
     const candles = [...byTime.values()].sort((a, b) => a.time - b.time);
-    if (candles.length < 2) return { candles, error: "too few bars" };
-    return { candles, error: null };
+    const currency = typeof result?.meta?.currency === "string" ? result.meta.currency : null;
+    const price_as_of = candles.length
+      ? new Date(candles[candles.length - 1].time * 1000).toISOString() : null;
+    if (candles.length < 2) return { candles, error: "too few bars", currency, price_as_of };
+    return { candles, error: null, currency, price_as_of };
   } catch (e) {
-    return { candles: [], error: String(e) };
+    return { candles: [], error: String(e), currency: null, price_as_of: null };
   }
 }

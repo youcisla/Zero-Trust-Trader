@@ -44,13 +44,20 @@ rendered with TradingView Lightweight Charts.
 
 ## Scopes — read this
 
-- Used: `openid` sign-in; Demo portfolio read first, Real read-only.
-- **Never used:** write/trading scopes. There is no order endpoint in
-  this app, so a granted write scope cannot be exercised by this code.
+- Used: `openid` sign-in; Demo portfolio read first, Real read-only
+  (the Demo/Real choice is the owner's, kept deliberately — Real is
+  read-only and there is no order endpoint).
+- **Never used:** write/trading/withdrawal scopes. There is no order
+  endpoint in this app, so a granted write scope cannot be exercised by
+  this code — but it should not be granted anyway.
 - The app owner granted almost all scopes when creating the eToro app.
-  **Recommendation: narrow them** in the eToro Builders Portal
-  (builders.etoro.com) to Demo read only, and rotate the client secret
-  after narrowing. Least privilege is the professional default.
+  **Owner action: narrow them** in the eToro Builders Portal
+  (builders.etoro.com) to read-only only — keep `openid` sign-in plus the
+  Demo/Real portfolio-read and market-data-read scopes, remove every
+  write/trading/withdrawal scope — then rotate the client secret.
+  Exact scope names are shown in the portal; pick by the read-only
+  descriptions there rather than copying names from docs. Least privilege
+  is the professional default.
 
 ## Token lifecycle & errors
 
@@ -63,8 +70,9 @@ rendered with TradingView Lightweight Charts.
   unavailable message. Enrichment failures (names/rates) degrade to
   IDs / “—” with a warning, never invented values.
 - `GET /api/etoro/health` shows, without secrets: which env vars are
-  configured, whether a token cookie is present, scopes/endpoints,
-  and the last portfolio fetch time/outcome.
+  configured, whether a token cookie is present, and the
+  scopes/endpoints used. It must not expose per-account data (such as
+  the last fetcher's position count) to unauthenticated callers.
 
 ## Portfolio mapping
 

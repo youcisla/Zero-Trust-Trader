@@ -1,0 +1,844 @@
+// Measurement ledger core (Swarm 2, bot-logic.md + ledger design).
+//
+// Records EVERY decision, including NO_TRADE, so the bot can prove or
+// disprove an edge instead of asserting one. Paper/Demo only: a ledger
+// row never places an order. No secrets, no eToro account identifiers,
+// no session data, no raw AI text / headlines (hashes only) in rows.
+//
+// Storage: Upstash Redis REST via fetch when UPSTASH_REDIS_REST_URL +
+// UPSTASH_REDIS_REST_TOKEN are set (owner-provisioned via Vercel
+// Marketplace); otherwise an honest ephemeral in-memory store whose
+// instance_id / since / dropped counts are surfaced on every response
+// — it resets on cold start/redeploy and says so. Partial env config
+// (only one var) = ephemeral + config_error surfaced, never silent.
+//
+// Write-failure policy (fail closed): if durable storage is configured
+// but the append fails, a would-be BUY is downgraded to NO_TRADE by
+// the decision route — an unmeasured BUY is not allowed.
+
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import type { CostBreakdown } from "./costs";
+import { readSession } from "./crypto";
+import type { GateStatus } from "./types";
+
+export const GATE_SET_VERSION = "gates-v2-2026-12";
+export const LEDGER_SCHEMA_VERSION = 1;
+export const OUTCOME_HORIZONS = [1, 5, 21, 63] as const;
+export type OutcomeHorizon = (typeof OUTCOME_HORIZONS)[number];
+/** No evidence claim (lift / calibration) until this many resolved rows. */
+export const EVIDENCE_MIN_N = 50;
+
+export type GateRecord = {
+  id: string;
+  name: string;
+  applicable: boolean;
+  status: GateStatus; // not_applicable is distinct from fail
+  value: number | null;
+  threshold: number | null;
+  detail: string;
+  plain: string;
+};
+
+export type Verdict = "BUY" | "NO_TRADE";
+
+export type DecisionRow = {
+  id: string;
+  schema_version: number;
+  created_at: string;
+  source: "on_demand";
+  symbol: string;
+  category: string;
+  kind: string | null;
+  gate_set_version: string;
+  selected_strategy_id: string | null;
+  strategy_note: string;
+  amount_eur: number;
+  measurement_notional_eur: number;
+  price_at_decision: number | null;
+  price_as_of: string | null;
+  currency: string | null;
+  bars: number | null;
+  gates: GateRecord[];
+  deterministic_pass: boolean;
+  deepseek: { verdict: string; model: string; prompt_version: string; text_sha256: string | null };
+  jev: {
+    verdict: string;
+    model: string;
+    prompt_version: string;
+    p: number | null;
+    p_min: number;
+    base_rate_in_context: string | null;
+    event_definition: string;
+  };
+  verdict: Verdict;
+  verdict_gates_only: Verdict;
+  verdict_gates_deepseek: Verdict;
+  verdict_gates_jev: Verdict;
+  /** Failed gate ids (machine-readable), not prose. */
+  reasons: string[];
+  plain_reasons: string[];
+  cost_paper: CostBreakdown;
+  cost_measurement: CostBreakdown;
+  context_sha256: string;
+  news: { total: number; sentiment: number; headlines_sha256: string };
+  fundamentals_status: string;
+  durability: "durable" | "ephemeral";
+};
+
+export type OutcomeRow = {
+  decision_id: string;
+  symbol: string;
+  horizon_bars: OutcomeHorizon;
+  marked_at: string;
+  entry_date: string | null;
+  /** Entry bar's unadjusted open, recorded for reference only — NOT the
+   *  return basis and NOT a fill price (see computeOutcome). */
+  entry_open: number | null;
+  /** Entry bar's adjusted close: the actual return basis (adjclose-to-
+   *  adjclose). Optional for rows written before this field existed. */
+  entry_close_adj?: number | null;
+  exit_date: string | null;
+  exit_close_adj: number | null;
+  raw_return: number | null;
+  benchmark_symbol: string; // "ACWI" | "CASH"
+  benchmark_return: number | null;
+  excess_return: number | null;
+  net_excess_return: number | null;
+  jev_event: boolean | null;
+  unavailable_reason: string | null;
+};
+
+export type StoreHealth = {
+  mode: "durable" | "ephemeral";
+  configured: boolean;
+  config_error: string | null;
+  instance_id: string;
+  since: string;
+  dropped_decisions: number;
+  dropped_outcomes: number;
+  note: string;
+};
+
+export interface LedgerStore {
+  health(): StoreHealth;
+  appendDecision(row: DecisionRow): Promise<{ ok: boolean; duplicate?: boolean; error?: string }>;
+  appendOutcome(row: OutcomeRow): Promise<{ ok: boolean; duplicate?: boolean; error?: string }>;
+  listDecisions(limit?: number): Promise<DecisionRow[]>;
+  listOutcomes(limit?: number): Promise<OutcomeRow[]>;
+}
+
+export function sha256(text: string): string {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+export function newDecisionId(now = new Date()): string {
+  // Time-ordered prefix + random suffix; no account/user data.
+  return `dec_${now.getTime().toString(36)}_${randomUUID().slice(0, 8)}`;
+}
+
+/** Investability gate (adjudication Q2): scan/measure everything, but a
+ *  BUY verdict is only possible for companies, unleveraged ETFs and
+ *  non-meme crypto. Indices/FX/commodities/bonds are measured-only:
+ *  verdict NO_TRADE (manual paper ticket behaviour is unchanged). */
+export function investability(
+  category: string,
+  kind: string | null,
+): { pass: boolean; detail: string; plain: string } {
+  if (kind === "meme-coin")
+    return { pass: false, detail: "meme coin — excluded from BUY eligibility (rug/liquidity risk)", plain: "This is a meme coin. The bot measures it but never suggests buying meme coins." };
+  if (kind === "leveraged-inverse-vol-etf")
+    return { pass: false, detail: "leveraged/inverse/volatility ETF — daily-reset decay, not buy-and-hold", plain: "This is a leveraged or volatility product that decays over time. The bot measures it but never suggests buying it." };
+  if (kind === "yield" || kind === "volatility-index")
+    return { pass: false, detail: `${kind} — a macro indicator, not a tradable instrument`, plain: "This is an indicator (like a yield or volatility gauge), not something you can buy." };
+  switch (category) {
+    case "companies":
+    case "etfs":
+    case "crypto":
+      return { pass: true, detail: `${category} — eligible for a BUY verdict if every other gate passes`, plain: "This is the kind of instrument the bot is allowed to suggest buying, if all other checks pass." };
+    case "indices":
+      return { pass: false, detail: "index level, not a tradable instrument — measured only; an ETF proxy would be the tradable version", plain: "This is an index level, not something you can buy directly. The bot tracks it for measurement only." };
+    case "forex":
+      return { pass: false, detail: "forex pair (CFD-style, overnight/carry unknown) — measured only in this version", plain: "Currency pairs are tracked for measurement only in this version — the bot does not suggest buying them." };
+    case "commodities":
+      return { pass: false, detail: "commodity symbol with no verified tradable-instrument mapping — measured only", plain: "Commodities are tracked for measurement only in this version — the bot does not suggest buying them." };
+    case "bonds":
+      return { pass: false, detail: "bonds/rates symbol — measured only in this version", plain: "Bonds and rates are tracked for measurement only in this version — the bot does not suggest buying them." };
+    default:
+      return { pass: false, detail: `unknown category "${category}" — fail closed`, plain: "We do not know what kind of instrument this is, so the bot will not suggest buying it." };
+  }
+}
+
+const PLAIN_FAIL: Record<string, string> = {
+  scan: "Its recent price trend is not strong enough (the bot wants a rising trend above its 200-day average).",
+  fundamentals: "The company's financial health check did not pass, or the data was not available — unknown counts as a fail.",
+  news: "Recent news about it is missing or negative in a simple keyword count (noisy, but absence is not treated as good news).",
+  risk: "Your risk limits block this (kill-switch on, or the amount is over your maximum).",
+  investability: "This kind of instrument is measured only — the bot never suggests buying it.",
+  cost: "Estimated trading costs are too high, or cannot be estimated fully, so a buy would start too far behind.",
+  deepseek: "DeepSeek, one of the two AI voters, did not vote BUY.",
+  jev: "Jev, the probability AI voter, did not put the chance of a strong rise high enough.",
+};
+const PLAIN_PASS: Record<string, string> = {
+  scan: "Its price trend check passed.",
+  fundamentals: "The company financial health check passed.",
+  news: "Recent news was present and not negative in the keyword count.",
+  risk: "Your risk limits allow this amount.",
+  investability: "This is a kind of instrument the bot may suggest buying.",
+  cost: "Estimated trading costs are under the limit (fees are estimates, not verified).",
+  deepseek: "DeepSeek voted BUY (one vote only — not proof).",
+  jev: "Jev put the chance of a strong rise above the required level (a forecast, not a fact).",
+};
+
+export function plainReasonForGate(gate: { id: string; status: GateStatus }): string {
+  if (gate.status === "not_applicable")
+    return gate.id === "fundamentals"
+      ? "Company financial checks do not apply to this kind of instrument."
+      : "This check does not apply to this kind of instrument.";
+  if (gate.status === "not_run")
+    return gate.id === "deepseek" || gate.id === "jev"
+      ? "This AI vote was not run, because an earlier check already failed — no point spending on it."
+      : "This check was not run.";
+  if (gate.status === "pass") return PLAIN_PASS[gate.id] ?? "This check passed.";
+  return PLAIN_FAIL[gate.id] ?? "This check did not pass.";
+}
+
+/** Plain-language reasons for a verdict: failures first, or the BUY note. */
+export function buildPlainReasons(gates: GateRecord[], verdict: Verdict): string[] {
+  if (verdict === "BUY")
+    return [
+      "Every check passed, including both AI votes. This is a paper-trading suggestion only — not a guarantee, and no order is placed.",
+    ];
+  const failed = gates.filter((g) => g.status === "fail" || g.status === "unknown");
+  const reasons = failed.map((g) => g.plain);
+  return reasons.length ? reasons : ["The evidence was not strong enough to suggest a paper buy."];
+}
+
+export function counterfactuals(
+  deterministicPass: boolean,
+  deepseekBuy: boolean,
+  jevBuy: boolean,
+): { gates_only: Verdict; gates_deepseek: Verdict; gates_jev: Verdict; full: Verdict } {
+  const v = (ok: boolean): Verdict => (ok ? "BUY" : "NO_TRADE");
+  return {
+    gates_only: v(deterministicPass),
+    gates_deepseek: v(deterministicPass && deepseekBuy),
+    gates_jev: v(deterministicPass && jevBuy),
+    full: v(deterministicPass && deepseekBuy && jevBuy),
+  };
+}
+
+export type BuildDecisionInput = Omit<
+  DecisionRow,
+  "id" | "schema_version" | "created_at" | "source" | "gate_set_version" | "strategy_note" | "verdict_gates_only" | "verdict_gates_deepseek" | "verdict_gates_jev" | "reasons" | "plain_reasons"
+> & { id?: string; created_at?: string };
+
+export function buildDecisionRow(input: BuildDecisionInput): DecisionRow {
+  const cf = counterfactuals(
+    input.deterministic_pass,
+    input.deepseek.verdict === "BUY",
+    input.jev.p != null && input.jev.p > input.jev.p_min,
+  );
+  // Full verdict must equal the counterfactual full verdict; the caller
+  // may still downgrade afterwards (ledger write failure) and record why.
+  const verdict = input.verdict;
+  return {
+    ...input,
+    id: input.id ?? newDecisionId(),
+    schema_version: LEDGER_SCHEMA_VERSION,
+    created_at: input.created_at ?? new Date().toISOString(),
+    source: "on_demand",
+    gate_set_version: GATE_SET_VERSION,
+    strategy_note: "selected strategy is recorded only; the fixed gate set drives the verdict",
+    verdict_gates_only: cf.gates_only,
+    verdict_gates_deepseek: cf.gates_deepseek,
+    verdict_gates_jev: cf.gates_jev,
+    reasons: input.gates.filter((g) => g.status === "fail" || g.status === "unknown").map((g) => g.id),
+    plain_reasons: buildPlainReasons(input.gates, verdict),
+  };
+}
+
+// ---------------------------------------------------------------- store
+
+const EPHEMERAL_DECISION_CAP = 2000;
+const EPHEMERAL_OUTCOME_CAP = 8000;
+
+export function createEphemeralStore(
+  caps = { decisions: EPHEMERAL_DECISION_CAP, outcomes: EPHEMERAL_OUTCOME_CAP },
+  configError: string | null = null,
+): LedgerStore {
+  const instance_id = randomUUID().slice(0, 8);
+  const since = new Date().toISOString();
+  const decisions: DecisionRow[] = [];
+  const outcomes: OutcomeRow[] = [];
+  const decisionIds = new Set<string>();
+  const outcomeKeys = new Set<string>();
+  let droppedDecisions = 0;
+  let droppedOutcomes = 0;
+  return {
+    health: () => ({
+      mode: "ephemeral",
+      configured: false,
+      config_error: configError,
+      instance_id,
+      since,
+      dropped_decisions: droppedDecisions,
+      dropped_outcomes: droppedOutcomes,
+      note: "Ephemeral in-memory ledger on this server instance only — it resets on cold start/redeploy. Export before it resets; provision Upstash Redis for durable evidence.",
+    }),
+    async appendDecision(row) {
+      if (decisionIds.has(row.id)) return { ok: true, duplicate: true };
+      decisionIds.add(row.id);
+      decisions.push(row);
+      while (decisions.length > caps.decisions) {
+        const dropped = decisions.shift()!;
+        decisionIds.delete(dropped.id);
+        droppedDecisions++;
+      }
+      return { ok: true };
+    },
+    async appendOutcome(row) {
+      const key = `${row.decision_id}:${row.horizon_bars}`;
+      if (outcomeKeys.has(key)) return { ok: true, duplicate: true };
+      outcomeKeys.add(key);
+      outcomes.push(row);
+      while (outcomes.length > caps.outcomes) {
+        const dropped = outcomes.shift()!;
+        outcomeKeys.delete(`${dropped.decision_id}:${dropped.horizon_bars}`);
+        droppedOutcomes++;
+      }
+      return { ok: true };
+    },
+    async listDecisions(limit = 5000) {
+      return decisions.slice(-limit).reverse();
+    },
+    async listOutcomes(limit = 20000) {
+      return outcomes.slice(-limit);
+    },
+  };
+}
+
+type FetchFn = typeof fetch;
+
+export function createRedisStore(
+  url: string,
+  token: string,
+  fetchFn: FetchFn = fetch,
+): LedgerStore {
+  const instance_id = randomUUID().slice(0, 8);
+  const since = new Date().toISOString();
+  const DECISIONS = "ztt:ledger:v1:decisions";
+  const OUTCOMES = "ztt:ledger:v1:outcomes";
+  const IDS = "ztt:ledger:v1:ids";
+
+  async function cmd(args: (string | number)[]): Promise<unknown> {
+    const res = await fetchFn(url, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(args),
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) throw new Error(`Upstash HTTP ${res.status}`);
+    const j = (await res.json().catch(() => null)) as { result?: unknown; error?: string } | null;
+    if (!j || j.error) throw new Error(`Upstash error: ${j?.error ?? "bad response"}`);
+    return j.result;
+  }
+
+  async function append(key: string, id: string, row: unknown) {
+    try {
+      const added = await cmd(["SADD", IDS, id]);
+      if (added === 0) return { ok: true, duplicate: true };
+      try {
+        await cmd(["LPUSH", key, JSON.stringify(row)]);
+      } catch (e) {
+        await cmd(["SREM", IDS, id]).catch(() => undefined); // rollback id claim
+        throw e;
+      }
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  async function list<T>(key: string, limit: number): Promise<T[]> {
+    const raw = (await cmd(["LRANGE", key, 0, limit - 1])) as string[] | null;
+    const rows: T[] = [];
+    for (const s of raw ?? []) {
+      try {
+        rows.push(JSON.parse(s) as T);
+      } catch {
+        // Skip a corrupt row rather than failing the whole read.
+      }
+    }
+    return rows;
+  }
+
+  return {
+    health: () => ({
+      mode: "durable",
+      configured: true,
+      config_error: null,
+      instance_id,
+      since,
+      dropped_decisions: 0,
+      dropped_outcomes: 0,
+      note: "Durable ledger in Upstash Redis (REST). Rows are append-only; outcomes are separate rows.",
+    }),
+    appendDecision: (row) => append(DECISIONS, row.id, row),
+    appendOutcome: (row) => append(OUTCOMES, `${row.decision_id}:${row.horizon_bars}`, row),
+    listDecisions: (limit = 5000) => list<DecisionRow>(DECISIONS, limit),
+    listOutcomes: async (limit = 20000) => (await list<OutcomeRow>(OUTCOMES, limit)).reverse(),
+  };
+}
+
+const g = globalThis as unknown as { __zttLedger?: LedgerStore };
+
+/** Store selection, once per instance. Both env vars => durable;
+ *  neither => ephemeral; exactly one => ephemeral + config_error. */
+export function getLedgerStore(env: NodeJS.ProcessEnv = process.env): LedgerStore {
+  if (g.__zttLedger) return g.__zttLedger;
+  const url = env.UPSTASH_REDIS_REST_URL;
+  const token = env.UPSTASH_REDIS_REST_TOKEN;
+  if (url && token) {
+    g.__zttLedger = createRedisStore(url, token);
+  } else if (url || token) {
+    g.__zttLedger = createEphemeralStore(
+      undefined,
+      "Only one of UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN is set — durable ledger NOT active, using ephemeral store.",
+    );
+  } else {
+    g.__zttLedger = createEphemeralStore();
+  }
+  return g.__zttLedger;
+}
+
+/** Test hook: forget the cached store (env changes between tests). */
+export function resetLedgerStoreForTests(): void {
+  delete g.__zttLedger;
+}
+
+// ----------------------------------------------------------------- auth
+
+/** Cron proof: Authorization: Bearer <CRON_SECRET>, timing-safe.
+ *  No secret configured => never authorized by cron. */
+export function hasCronAuth(req: Request, secret = process.env.CRON_SECRET): boolean {
+  if (!secret) return false;
+  const auth = req.headers.get("authorization") ?? "";
+  const expected = `Bearer ${secret}`;
+  if (auth.length !== expected.length) return false;
+  try {
+    return timingSafeEqual(Buffer.from(auth), Buffer.from(expected));
+  } catch {
+    return false;
+  }
+}
+
+/** Writes / export / marking: connected eToro session OR cron secret.
+ *  Public reads are summary-only and contain no account data. */
+export function isLedgerAuthorized(req: Request, sessionCookie: string | undefined | null): boolean {
+  return hasCronAuth(req) || readSession(sessionCookie) != null;
+}
+
+// ------------------------------------------------------------- evidence
+
+export type EvidenceSummary = {
+  n_decisions: number;
+  n_buy: number;
+  n_no_trade: number;
+  n_deterministic_pass: number;
+  n_outcomes: number;
+  by_category: Record<string, { n: number; buy: number }>;
+  top_failed_gates: { gate: string; n: number }[];
+  ablation: {
+    note: string;
+    counts: { gates_only_buy: number; gates_deepseek_buy: number; gates_jev_buy: number; full_buy: number };
+    resolved_21d: {
+      n: number;
+      cohorts: Record<string, { n: number; hit_rate: number | null; mean_net_excess: number | null }>;
+    };
+  };
+  jev: {
+    n_resolved: number;
+    brier: number | null;
+    base_rate: number | null;
+    brier_skill_vs_base_rate: number | null;
+    buckets: { range: string; n: number; mean_p: number | null; event_rate: number | null; too_few: boolean }[];
+  };
+  enough_evidence: boolean;
+  claim: string;
+};
+
+const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+
+export function evidenceSummary(decisions: DecisionRow[], outcomes: OutcomeRow[]): EvidenceSummary {
+  const byCategory: EvidenceSummary["by_category"] = {};
+  const failed = new Map<string, number>();
+  for (const d of decisions) {
+    byCategory[d.category] ??= { n: 0, buy: 0 };
+    byCategory[d.category].n++;
+    if (d.verdict === "BUY") byCategory[d.category].buy++;
+    for (const r of d.reasons) failed.set(r, (failed.get(r) ?? 0) + 1);
+  }
+
+  const outcome21 = new Map(
+    outcomes.filter((o) => o.horizon_bars === 21).map((o) => [o.decision_id, o]),
+  );
+  const resolved = decisions.filter(
+    (d) => outcome21.get(d.id)?.net_excess_return != null,
+  );
+  const cohort = (pick: (d: DecisionRow) => Verdict) => {
+    const rows = resolved.filter((d) => pick(d) === "BUY");
+    const nets = rows.map((d) => outcome21.get(d.id)!.net_excess_return!);
+    return {
+      n: rows.length,
+      hit_rate: nets.length ? nets.filter((x) => x > 0).length / nets.length : null,
+      mean_net_excess: mean(nets),
+    };
+  };
+
+  // Jev calibration: only rows where Jev ran and the event resolved.
+  const jevRows = decisions.filter(
+    (d) => d.jev.p != null && outcome21.get(d.id)?.jev_event != null,
+  );
+  const events = jevRows.map((d) => (outcome21.get(d.id)!.jev_event ? 1 : 0));
+  const baseRate = mean(events);
+  const brier = jevRows.length
+    ? mean(jevRows.map((d, i) => (d.jev.p! - events[i]) ** 2))
+    : null;
+  const baseBrier =
+    baseRate != null && jevRows.length
+      ? mean(events.map((e) => (baseRate - e) ** 2))
+      : null;
+  const bucketDefs: [string, number, number][] = [
+    ["0–50%", 0, 0.5],
+    ["50–55%", 0.5, 0.55],
+    ["55–65%", 0.55, 0.65],
+    ["65–80%", 0.65, 0.8],
+    ["80–100%", 0.8, 1.0001],
+  ];
+  const buckets = bucketDefs.map(([range, lo, hi]) => {
+    const rows = jevRows.filter((d) => d.jev.p! >= lo && d.jev.p! < hi);
+    return {
+      range,
+      n: rows.length,
+      mean_p: mean(rows.map((d) => d.jev.p!)),
+      event_rate: mean(rows.map((d) => (outcome21.get(d.id)!.jev_event ? 1 : 0))),
+      too_few: rows.length < 10,
+    };
+  });
+
+  const resolvedDetPass = resolved.filter((d) => d.deterministic_pass).length;
+  const enough = resolvedDetPass >= EVIDENCE_MIN_N && jevRows.length >= EVIDENCE_MIN_N;
+  return {
+    n_decisions: decisions.length,
+    n_buy: decisions.filter((d) => d.verdict === "BUY").length,
+    n_no_trade: decisions.filter((d) => d.verdict === "NO_TRADE").length,
+    n_deterministic_pass: decisions.filter((d) => d.deterministic_pass).length,
+    n_outcomes: outcomes.length,
+    by_category: byCategory,
+    top_failed_gates: [...failed.entries()]
+      .map(([gate, n]) => ({ gate, n }))
+      .sort((a, b) => b.n - a.n)
+      .slice(0, 5),
+    ablation: {
+      note: "Conditional ablation: AI votes only run when deterministic gates pass, so this measures whether AI vetoes helped among deterministic passers — not whether AI is good in general. Primary horizon 21 bar-days, net of estimated costs, vs benchmark.",
+      counts: {
+        gates_only_buy: decisions.filter((d) => d.verdict_gates_only === "BUY").length,
+        gates_deepseek_buy: decisions.filter((d) => d.verdict_gates_deepseek === "BUY").length,
+        gates_jev_buy: decisions.filter((d) => d.verdict_gates_jev === "BUY").length,
+        full_buy: decisions.filter((d) => d.verdict === "BUY").length,
+      },
+      resolved_21d: {
+        n: resolved.length,
+        cohorts: {
+          gates_only: cohort((d) => d.verdict_gates_only),
+          gates_deepseek: cohort((d) => d.verdict_gates_deepseek),
+          gates_jev: cohort((d) => d.verdict_gates_jev),
+          full: cohort((d) => d.verdict),
+        },
+      },
+    },
+    jev: {
+      n_resolved: jevRows.length,
+      brier,
+      base_rate: baseRate,
+      brier_skill_vs_base_rate:
+        brier != null && baseBrier != null && baseBrier > 0 ? 1 - brier / baseBrier : null,
+      buckets,
+    },
+    enough_evidence: enough,
+    claim: enough
+      ? "Enough resolved rows for descriptive comparison (still not proof of a profitable edge)."
+      : `n too small, no claim: ${resolvedDetPass} resolved deterministic passers and ${jevRows.length} resolved Jev forecasts; need ${EVIDENCE_MIN_N} of each before any lift or calibration claim. Counts only until then.`,
+  };
+}
+
+// --------------------------------------------------------------- export
+
+const csvCell = (v: unknown) => {
+  const s = v == null ? "" : String(v);
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+
+export function decisionsToCsv(decisions: DecisionRow[]): string {
+  const head = [
+    "id", "created_at", "symbol", "category", "kind", "verdict",
+    "verdict_gates_only", "verdict_gates_deepseek", "verdict_gates_jev",
+    "deterministic_pass", "amount_eur", "price_at_decision", "currency",
+    "deepseek_verdict", "deepseek_model", "deepseek_prompt_version",
+    "jev_p", "jev_p_min", "jev_model", "jev_prompt_version",
+    "cost_measurement_bps", "cost_measurement_complete", "cost_schedule_version",
+    "failed_gates", "gate_set_version", "durability",
+  ];
+  const lines = decisions.map((d) =>
+    [
+      d.id, d.created_at, d.symbol, d.category, d.kind, d.verdict,
+      d.verdict_gates_only, d.verdict_gates_deepseek, d.verdict_gates_jev,
+      d.deterministic_pass, d.amount_eur, d.price_at_decision, d.currency,
+      d.deepseek.verdict, d.deepseek.model, d.deepseek.prompt_version,
+      d.jev.p, d.jev.p_min, d.jev.model, d.jev.prompt_version,
+      d.cost_measurement.round_trip_bps, d.cost_measurement.complete,
+      d.cost_measurement.schedule_version, d.reasons.join("|"),
+      d.gate_set_version, d.durability,
+    ].map(csvCell).join(","),
+  );
+  return [head.join(","), ...lines].join("\n") + "\n";
+}
+
+// -------------------------------------------------------------- marking
+
+export type DailyBar = {
+  date: string; // YYYY-MM-DD (UTC)
+  open: number | null;
+  close: number;
+  adjClose: number | null; // null => unadjusted fallback, flagged
+};
+
+/** Yahoo daily bars with adjclose (dividends/splits) where feasible.
+ *  Returns [] on any failure — the caller records honest nulls/skips,
+ *  never an invented price. */
+export async function fetchDailyBars(ticker: string, fetchFn: FetchFn = fetch): Promise<DailyBar[]> {
+  try {
+    const res = await fetchFn(
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=2y&interval=1d&events=div,splits`,
+      { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(15000) },
+    );
+    if (!res.ok) return [];
+    const j = (await res.json().catch(() => null)) as {
+      chart?: { result?: { timestamp?: number[]; indicators?: { quote?: { open?: unknown[]; close?: unknown[] }[]; adjclose?: { adjclose?: unknown[] }[] } }[] };
+    } | null;
+    const result = j?.chart?.result?.[0];
+    const ts = result?.timestamp ?? [];
+    const q = result?.indicators?.quote?.[0] ?? {};
+    const adj = result?.indicators?.adjclose?.[0]?.adjclose ?? [];
+    const bars: DailyBar[] = [];
+    for (let i = 0; i < ts.length; i++) {
+      const close = q.close?.[i];
+      if (typeof close !== "number" || !Number.isFinite(close) || typeof ts[i] !== "number") continue;
+      const open = q.open?.[i];
+      const a = adj[i];
+      bars.push({
+        date: new Date(ts[i] * 1000).toISOString().slice(0, 10),
+        open: typeof open === "number" && Number.isFinite(open) ? open : null,
+        close,
+        adjClose: typeof a === "number" && Number.isFinite(a) ? a : null,
+      });
+    }
+    return bars.sort((x, y) => x.date.localeCompare(y.date));
+  } catch {
+    return [];
+  }
+}
+
+const adj = (b: DailyBar) => b.adjClose ?? b.close;
+
+/** Pure outcome computation. Returns null when not yet due (exit bar
+ *  does not exist yet) — no row is written, marking stays idempotent.
+ *
+ *  PRICE BASIS (one basis, stated honestly): adjclose-to-adjclose.
+ *  Entry reference = adjusted close of the first bar strictly after the
+ *  decision date; exit = adjusted close entry+horizon bar-days later.
+ *  This is a measurement convention, NOT a next-open paper fill: no
+ *  fill price is claimed (`entry_open` is recorded for reference only
+ *  and never enters the return). The Jev event uses the same basis:
+ *  adjclose of the first bar >= decision+30 calendar days vs adjclose
+ *  of the last bar on/before the decision date — never the unadjusted
+ *  `price_at_decision`.
+ *
+ *  CURRENCY: excess is measured in EUR. The ACWI benchmark is priced
+ *  in USD, so its leg is ALWAYS converted USD->EUR via EURUSD=X,
+ *  whatever the instrument currency (correction to bot-logic.md
+ *  §8.2, which converted only for USD instruments and so let EURUSD
+ *  movement contaminate excess for EUR instruments — the primary
+ *  BUY cohort). USD instruments are likewise converted to EUR; EUR
+ *  instruments need no asset conversion; other/unknown currencies
+ *  keep their local raw return with excess = null (honest gap), while
+ *  the benchmark leg is still recorded EUR-converted. CASH benchmark
+ *  is 0 in EUR and needs no conversion. Missing FX for a leg that
+ *  needs it => that leg / excess is null with `fx_unavailable`,
+ *  never silently unconverted. */
+export function computeOutcome(
+  decision: DecisionRow,
+  horizon: OutcomeHorizon,
+  bars: DailyBar[],
+  benchmarkBars: DailyBar[],
+  fxBars: DailyBar[],
+  now = new Date(),
+): OutcomeRow | null {
+  const decisionDate = decision.created_at.slice(0, 10);
+  const entryIdx = bars.findIndex((b) => b.date > decisionDate);
+  if (entryIdx < 0) return null;
+  const exitIdx = entryIdx + horizon;
+  if (exitIdx >= bars.length) return null; // not due yet
+  const entry = bars[entryIdx];
+  const exit = bars[exitIdx];
+  const reasons: string[] = [];
+  if (entry.adjClose == null || exit.adjClose == null) reasons.push("unadjusted_close");
+
+  const rawLocal = adj(exit) / adj(entry) - 1;
+
+  const benchmarkSymbol =
+    decision.category === "companies" || decision.category === "etfs" ? "ACWI" : "CASH";
+  let benchUsd: number | null = 0; // CASH: 0, already EUR
+  if (benchmarkSymbol === "ACWI") {
+    const byDate = new Map(benchmarkBars.map((b) => [b.date, b]));
+    const bEntry = byDate.get(entry.date);
+    const bExit = byDate.get(exit.date);
+    if (bEntry && bExit) benchUsd = adj(bExit) / adj(bEntry) - 1;
+    else {
+      benchUsd = null;
+      reasons.push("benchmark_unavailable");
+    }
+  }
+
+  // EURUSD=X is USD per EUR: a USD return r is worth (1+r)*fxEntry/fxExit-1
+  // in EUR. Needed for the ACWI leg always, and for USD instruments.
+  const currency = decision.currency?.toUpperCase() ?? null;
+  const fx = new Map(fxBars.map((b) => [b.date, adj(b)]));
+  const fxEntry = fx.get(entry.date);
+  const fxExit = fx.get(exit.date);
+  const fxFactor = fxEntry && fxExit ? fxEntry / fxExit : null;
+  const toEur = (r: number) => (fxFactor == null ? null : (1 + r) * fxFactor - 1);
+
+  let raw: number | null = rawLocal;
+  let assetInEur = currency === "EUR";
+  if (currency === "USD") {
+    const converted = toEur(rawLocal);
+    if (converted != null) {
+      raw = converted;
+      assetInEur = true;
+    } else if (!reasons.includes("fx_unavailable")) reasons.push("fx_unavailable");
+  } else if (currency !== "EUR") {
+    reasons.push(currency == null ? "fx_unknown_currency" : "fx_not_supported_v1");
+  }
+
+  let bench: number | null = benchUsd;
+  if (benchmarkSymbol === "ACWI" && benchUsd != null) {
+    bench = toEur(benchUsd); // always, independent of instrument currency
+    if (bench == null && !reasons.includes("fx_unavailable")) reasons.push("fx_unavailable");
+  }
+
+  const excess = assetInEur && bench != null ? raw - bench : null;
+  const costBps = decision.cost_measurement.round_trip_bps;
+  const netExcess = excess != null && costBps != null ? excess - costBps / 10_000 : null;
+
+  // Jev event on the 21-bar row, same adjclose basis as the returns:
+  // first bar >= decision + 30 calendar days vs last bar on/before the
+  // decision date, > +5%. No decision-day bar => null, never a guess
+  // from the unadjusted price_at_decision.
+  let jevEvent: boolean | null = null;
+  if (horizon === 21) {
+    const target = new Date(`${decisionDate}T00:00:00Z`);
+    target.setUTCDate(target.getUTCDate() + 30);
+    const targetDate = target.toISOString().slice(0, 10);
+    const eventBar = bars.find((b) => b.date >= targetDate);
+    const baseBar = [...bars].reverse().find((b) => b.date <= decisionDate);
+    if (eventBar && baseBar) jevEvent = adj(eventBar) / adj(baseBar) - 1 > 0.05;
+  }
+
+  return {
+    decision_id: decision.id,
+    symbol: decision.symbol,
+    horizon_bars: horizon,
+    marked_at: now.toISOString(),
+    entry_date: entry.date,
+    entry_open: entry.open,
+    entry_close_adj: adj(entry),
+    exit_date: exit.date,
+    exit_close_adj: adj(exit),
+    raw_return: raw,
+    benchmark_symbol: benchmarkSymbol,
+    benchmark_return: bench,
+    excess_return: excess,
+    net_excess_return: netExcess,
+    jev_event: jevEvent,
+    unavailable_reason: reasons.length ? reasons.join(";") : null,
+  };
+}
+
+export type MarkResult = {
+  checked_decisions: number;
+  marked: number;
+  duplicates: number;
+  skipped_not_due: number;
+  skipped_unavailable: number;
+  errors: number;
+};
+
+/** Bounded, idempotent marking run. Price fetcher injectable for tests.
+ *  Missing bars => skip + count (no row), so a transient Yahoo failure
+ *  never permanently poisons an outcome. */
+export async function markOutcomes(opts: {
+  store: LedgerStore;
+  fetchBars?: (ticker: string) => Promise<DailyBar[]>;
+  maxSymbols?: number;
+  now?: Date;
+}): Promise<MarkResult> {
+  const fetchBars = opts.fetchBars ?? ((t: string) => fetchDailyBars(t));
+  const maxSymbols = opts.maxSymbols ?? 40;
+  const decisions = await opts.store.listDecisions();
+  const existing = new Set(
+    (await opts.store.listOutcomes()).map((o) => `${o.decision_id}:${o.horizon_bars}`),
+  );
+  const result: MarkResult = {
+    checked_decisions: decisions.length,
+    marked: 0,
+    duplicates: 0,
+    skipped_not_due: 0,
+    skipped_unavailable: 0,
+    errors: 0,
+  };
+  const pending = decisions.filter((d) =>
+    OUTCOME_HORIZONS.some((h) => !existing.has(`${d.id}:${h}`)),
+  );
+  const symbols = [...new Set(pending.map((d) => d.symbol))].slice(0, maxSymbols);
+  const inScope = pending.filter((d) => symbols.includes(d.symbol));
+
+  const barsCache = new Map<string, DailyBar[]>();
+  const getBars = async (t: string) => {
+    if (!barsCache.has(t)) barsCache.set(t, await fetchBars(t).catch(() => []));
+    return barsCache.get(t)!;
+  };
+  const benchBars = await getBars("ACWI");
+  const fxBars = await getBars("EURUSD=X");
+
+  for (const d of inScope) {
+    const bars = await getBars(d.symbol);
+    for (const h of OUTCOME_HORIZONS) {
+      if (existing.has(`${d.id}:${h}`)) continue;
+      if (!bars.length) {
+        result.skipped_unavailable++;
+        continue;
+      }
+      const outcome = computeOutcome(d, h, bars, benchBars, fxBars, opts.now);
+      if (!outcome) {
+        result.skipped_not_due++;
+        continue;
+      }
+      const appended = await opts.store.appendOutcome(outcome);
+      if (!appended.ok) result.errors++;
+      else if (appended.duplicate) result.duplicates++;
+      else result.marked++;
+    }
+  }
+  return result;
+}

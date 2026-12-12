@@ -7,7 +7,7 @@
 // NO order endpoint in this app, and it cannot create eToro accounts.
 
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { summarizePortfolio, type PortfolioSummary } from "./portfolio";
+import { portfolioInstrumentIds, summarizePortfolio, type PortfolioSummary } from "./portfolio";
 
 export const DISCOVERY_URL = "https://www.etoro.com/.well-known/openid-configuration";
 export const DEMO_PORTFOLIO = "https://public-api.etoro.com/api/v1/trading/info/demo/portfolio";
@@ -21,9 +21,12 @@ export class EtoroError extends Error {
   }
 }
 export function etoroHumanError(status: number, what: string): EtoroError {
-  if (status === 401 || status === 403)
+  if (status === 401)
     return new EtoroError(status, "etoro_token_expired",
       "Your eToro sign-in expired or was revoked. Please sign in again — nothing was traded.");
+  if (status === 403)
+    return new EtoroError(status, "etoro_forbidden",
+      "eToro refused this read (HTTP 403). This is usually app scopes, not expiry: the app may not be allowed this data. Nothing was traded.");
   if (status === 429)
     return new EtoroError(status, "etoro_rate_limited",
       "eToro rate limit hit. Wait a minute and try again; your portfolio is unchanged.");
@@ -52,7 +55,24 @@ export async function discovery(): Promise<Discovery> {
   if (discoveryCache) return discoveryCache;
   const res = await fetch(DISCOVERY_URL, { signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error(`eToro discovery HTTP ${res.status}`);
-  discoveryCache = (await res.json()) as Discovery;
+  const disc = (await res.json()) as Discovery;
+  // Pin discovery endpoints before any secret is sent to them: https on
+  // etoro.com (or a subdomain) only, issuer exactly as expected.
+  const pinned = (u: string) => {
+    try {
+      const url = new URL(u);
+      return url.protocol === "https:" && (url.hostname === "etoro.com" || url.hostname.endsWith(".etoro.com"));
+    } catch {
+      return false;
+    }
+  };
+  if (
+    disc.issuer !== "https://www.etoro.com" ||
+    ![disc.authorization_endpoint, disc.token_endpoint, disc.revocation_endpoint, disc.jwks_uri].every(pinned)
+  ) {
+    throw new Error("eToro discovery document failed endpoint pinning — refusing to use it");
+  }
+  discoveryCache = disc;
   return discoveryCache;
 }
 
@@ -158,8 +178,9 @@ export async function fetchPortfolioSummary(
 ): Promise<{ raw: unknown; summary: PortfolioSummary; fetchedAt: string; warnings: string[] }> {
   const warnings: string[] = [];
   const raw = await fetchPortfolio(accessToken, account);
-  const first = summarizePortfolio(raw);
-  const ids = [...new Set(first.positions.map((p) => p.instrumentId).filter((v): v is number => v !== null))];
+  // Enrich open + mirror + pending + closed instruments, not just open
+  // positions, so pending/closed rows get symbol/name too.
+  const ids = portfolioInstrumentIds(raw);
   const instruments = new Map<number, { symbol: string | null; name: string | null }>();
   const rates = new Map<number, number>();
   if (ids.length) {
