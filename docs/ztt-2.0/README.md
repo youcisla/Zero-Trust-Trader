@@ -91,7 +91,8 @@ with no measured edge.
 Why Current is not higher: durable storage is not yet provisioned in
 production (BUY fail-closed until then), Preview/re-review are pending,
 there is no Next.js CI job, legal/licensing questions (REG-01/03/04)
-are unresolved, and 89 of 164 findings remain deferred. Scores move
+are unresolved, and 96 of 176 findings remain deferred (176 = every
+finding ID in the eight audits, RSI-14 excluded as an indicator name). Scores move
 only with evidence: Preview verification, re-review pass, production
 observation.
 
@@ -112,13 +113,14 @@ read as strategy validity.
 ## Gates G0–G6 (mission 25–31 definitions)
 
 - **G0 Evidence** — baseline, inventory, findings register, frozen
-  rubrics. IN PROGRESS: register recounted (12 fixed / 63 partial /
-  89 deferred of 164); before/after screenshots and full evidence pack
-  still outstanding.
+  rubrics. IN PROGRESS: register complete against the audits
+  (12 fixed / 68 partial / 96 deferred of 176; G5 re-review caught
+  12 omitted reliability-perf IDs, now added); before/after
+  screenshots and full evidence pack still outstanding.
 - **G1 Engineering** — critical/high fixes with regression tests, local
   test/typecheck/lint/build green, Preview Ready. IN PROGRESS: P1
-  review fixes applied locally; Preview verification on the new head
-  pending, so G1 is not yet passed.
+  review fixes applied locally; Preview verification on the newest
+  head pending, so G1 is not yet passed.
 - **G2 Quant** — strategy validity evidence (edge after costs,
   calibration). NOT PASSED: no measured edge; research mode.
 - **G3 Replay** — offline replay / CPCV-DSR-PBO harness on historical
@@ -127,13 +129,22 @@ read as strategy validity.
   time. **BLOCKED_PENDING_OBSERVATION**: cannot be passed by code;
   needs the durable ledger running and outcomes resolving over time.
 - **G5 Independent review** — reviewer separate from implementer.
-  First review of PR #28: **BLOCKED** (P1-1…P1-7). P1 fixes applied;
-  re-review pending. G5 not passed.
+  First review of PR #28: **BLOCKED** (P1-1…P1-7). P1 fixes applied.
+  Re-review: **APPROVE WITH FIXES (docs-only)** — register omitted 12
+  reliability-perf IDs and `AGENTS.md` lacked the canonical ZTT 2.0
+  section; both fixed in the follow-up commit, plus cheap P2s (AI
+  cap 2-call headroom, owner-aware stream gate, checklist items,
+  SEC-08 accepted exposure). Final confirmation on the new head
+  pending; G5 not passed until then.
 - **G6 Owner authorization** — explicit owner yes to merge/deploy.
   **NOT GRANTED**: do not merge PR #28. Production-affecting merge
   needs implementation → independent review → tests → PR → isolated
   Preview → Preview verification → owner approval → merge → live
   verification, in that order.
+- Accepted exposure (SEC-08, 2026-12-13): `GET /api/status` +
+  `GET /api/risk` publicly show kill-switch/limits/durability —
+  read-only, no account data, guest UI polls them. Accepted in the
+  register; revisit only on owner instruction.
 
 ## Pre-merge checklist (P1-7 — owner actions in Vercel, before merge)
 
@@ -155,6 +166,15 @@ knowingly:
 - [ ] **`OWNER_ETORO_SUB`** (owner's eToro subject). Without it: the
   labelled single-operator assumption applies — any connected eToro
   session can operate risk/strategy/marking and export the ledger.
+- [ ] **`ALLOW_EPHEMERAL_PAPER_RESEARCH` left unset in Production.**
+  Setting it to `1` deliberately re-allows paper BUY research on a
+  non-durable kill-switch that resets on cold start — only ever set
+  it knowingly, never as a fix for missing Upstash/KV.
+- [ ] **Ledger export operator verified:** export requires the
+  operator session (the owner when `OWNER_ETORO_SUB` is set) or
+  `CRON_SECRET`. After setting `OWNER_ETORO_SUB`, confirm the owner
+  can export and a non-owner session cannot, before relying on
+  export as the backup path.
 - [ ] Narrow eToro app scopes to read-only and rotate the secret
   (SEC-03, owner portal action).
 - [ ] `AI_DAILY_CALL_CAP`: unset = 200/day per instance; `0` = no AI
@@ -166,7 +186,7 @@ knowingly:
 
 ## Task graph (next, in order)
 
-1. Independent re-review of PR #28 P1 fixes (G5); fix blockers.
+1. G5 final confirmation of PR #28 after the doc fixes; fix blockers.
 2. Preview verification on the PR head (G1).
 3. Owner: pre-merge checklist above; merge decision (G6). Then verify
    production risk durability + cron marking.
@@ -182,9 +202,12 @@ knowingly:
 
 Sprint implemented on staging `~/workspace/ztt-next` from main `a10b8b42`;
 PR #28 (`fix/ztt-2.0-sprint`, first head `be4b6042`) opened, independent
-review BLOCKED it with P1-1…P1-7; P1 fixes + regression tests applied
-on the same branch (see PR body). Effective model for the P1-fix task:
-Muse Spark (`meta/muse-spark`) under the owner decision recorded
-above; re-verify next session. Stop at ready-for-owner-approval —
-**no merge**. If resuming: check the PR, Preview status, G5 re-review,
-and `findings-register.md` statuses before touching code.
+review BLOCKED it with P1-1…P1-7; P1 fixes applied (`0a570e63`);
+G5 re-review APPROVE WITH FIXES docs-only; register completed to
+176 IDs + canonical `AGENTS.md` ZTT 2.0 section + cheap P2s applied
+on the same branch (see PR body). Effective model for the P1-fix and
+doc-fix tasks: Muse Spark (`meta/muse-spark`) under the owner
+decision recorded above; re-verify next session. Stop at
+ready-for-owner-approval — **no merge without G6**. If resuming:
+check the PR, Preview status, G5 final confirmation, and
+`findings-register.md` statuses before touching code.

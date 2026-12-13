@@ -128,14 +128,16 @@ export function resetDecisionCacheForTests(): void {
 }
 
 /** SEC-08 gate for the removed-stream snapshot: activity entries and
- *  kill-switch state are operator data. Anonymous callers get a
- *  timestamp and an explanation only — never activity/kill-switch. */
+ *  kill-switch state are operator data. Only the operator (owner
+ *  session when OWNER_ETORO_SUB is set — see requireOperator) sees
+ *  them; anonymous and non-owner callers get a timestamp and an
+ *  explanation only — never activity/kill-switch. */
 export function gatedStreamSnapshot(
-  hasSession: boolean,
+  isOperator: boolean,
   snap: { ts: string; killSwitch: boolean; paperTrades: number; activity: unknown[] },
 ): Record<string, unknown> {
-  if (!hasSession)
-    return { ts: snap.ts, note: "Snapshot details (activity, kill-switch) require a connected session." };
+  if (!isOperator)
+    return { ts: snap.ts, note: "Snapshot details (activity, kill-switch) require the operator session." };
   return { ...snap };
 }
 
@@ -165,16 +167,20 @@ export function parseAiDailyCallCap(env: NodeJS.ProcessEnv = process.env): AiCap
 
 /** Per-instance daily cap on paid AI calls (both providers count).
  *  Not a billing guarantee across instances — a brake, labelled as
- *  such; the provider-side budget alert remains the real cap. */
-export function aiSpendAllowed(env: NodeJS.ProcessEnv = process.env, now = new Date()): boolean {
+ *  such; the provider-side budget alert remains the real cap.
+ *  `needed` is the headroom the caller is about to spend (a decision
+ *  spends 2: DeepSeek + Jev) — the cap is a hard ceiling, so a cap
+ *  of 1 must not authorise a 2-call decision. */
+export function aiSpendAllowed(env: NodeJS.ProcessEnv = process.env, now = new Date(), needed = 1): boolean {
   const cap = parseAiDailyCallCap(env);
   if (!cap.ok || cap.limit === 0) return false;
+  if (!Number.isSafeInteger(needed) || needed < 1) return false;
   const day = now.toISOString().slice(0, 10);
   if (day !== aiSpendDay) {
     aiSpendDay = day;
     aiSpendCount = 0;
   }
-  return aiSpendCount < cap.limit;
+  return aiSpendCount + needed <= cap.limit;
 }
 
 export function recordAiSpend(n = 1, now = new Date()): number {

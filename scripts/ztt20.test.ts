@@ -11,7 +11,7 @@ import { fernetEncrypt } from "../src/lib/crypto.ts";
 import { AGENT_LIST } from "../src/lib/agents.ts";
 import {
   aiSpendAllowed, claimDecision, decisionDedupeKey, gatedStreamSnapshot,
-  getCachedDecision, originAllowed, parseAiDailyCallCap,
+  getCachedDecision, originAllowed, parseAiDailyCallCap, requireOperator,
   putCachedDecision, recordAiSpend, resetDecisionCacheForTests,
 } from "../src/lib/guards.ts";
 import {
@@ -319,6 +319,18 @@ test("P1-2: risk seed is SET NX + re-GET; seed error fails closed; mirror not mu
   state.risk = before;
 });
 
+test("P2: AI cap is a hard ceiling — a 2-call decision needs headroom of 2", () => {
+  resetDecisionCacheForTests();
+  const now = new Date();
+  assert.equal(aiSpendAllowed({ AI_DAILY_CALL_CAP: "1" } as NodeJS.ProcessEnv, now, 2), false);
+  assert.equal(aiSpendAllowed({ AI_DAILY_CALL_CAP: "2" } as NodeJS.ProcessEnv, now, 2), true);
+  recordAiSpend(1, now);
+  assert.equal(aiSpendAllowed({ AI_DAILY_CALL_CAP: "2" } as NodeJS.ProcessEnv, now, 2), false);
+  assert.equal(aiSpendAllowed({ AI_DAILY_CALL_CAP: "2" } as NodeJS.ProcessEnv, now, 1), true);
+  assert.equal(aiSpendAllowed({ AI_DAILY_CALL_CAP: "2" } as NodeJS.ProcessEnv, now, 0), false);
+  resetDecisionCacheForTests();
+});
+
 test("P1-2/SEC-08: stream snapshot hides activity/kill-switch from anonymous", () => {
   const snap = { ts: "t", killSwitch: true, paperTrades: 3, activity: [{ x: 1 }] };
   const anon = gatedStreamSnapshot(false, snap);
@@ -327,6 +339,23 @@ test("P1-2/SEC-08: stream snapshot hides activity/kill-switch from anonymous", (
   assert.equal("paperTrades" in anon, false);
   const authed = gatedStreamSnapshot(true, snap);
   assert.equal(authed.killSwitch, true);
+});
+
+test("P2/SEC-08: stream gate is owner-aware when OWNER_ETORO_SUB is set", () => {
+  process.env.APP_SECRET = "test-only-secret-value-at-least-32-chars!!";
+  try {
+    const mk = (u: string) => fernetEncrypt(JSON.stringify({
+      t: "tok", u, exp: Math.floor(Date.now() / 1000) + 3600, a: "real",
+    }));
+    const env = { OWNER_ETORO_SUB: "owner-1" } as NodeJS.ProcessEnv;
+    assert.equal(requireOperator(mk("someone-else"), env).ok, false); // non-owner: snapshot gated
+    assert.equal(requireOperator(mk("owner-1"), env).ok, true);
+    assert.equal(requireOperator(null, env).ok, false);
+    // Unset owner = labelled single-operator assumption (any session).
+    assert.equal(requireOperator(mk("someone-else"), {} as NodeJS.ProcessEnv).ok, true);
+  } finally {
+    delete process.env.APP_SECRET;
+  }
 });
 
 test("P1-6/REL-05: future-dated price_as_of is stale/invalid", () => {

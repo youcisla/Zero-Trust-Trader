@@ -347,7 +347,7 @@ export async function GET(req: Request) {
     const reason = `deterministic gate(s) failed (${failedNames.join("; ")}) — AI vote not spent`;
     deepseek = { model: DEEPSEEK_MODEL, verdict: "not_run", reason };
     jev = { model: JEV_MODEL, verdict: "not_run", reason };
-  } else if (!aiSpendAllowed()) {
+  } else if (!aiSpendAllowed(process.env, new Date(), 2)) { // headroom for DeepSeek + Jev
     const cap = parseAiDailyCallCap();
     const reason = !cap.ok
       ? `AI spend guard configuration error — ${cap.error} Votes not spent, fail closed.`

@@ -2,11 +2,16 @@
 
 Consolidated from the eight audit reports (product-architecture, ui-ux,
 finance-execution-risk, quant, ai-automations, security, reliability-perf,
-regulatory-docs), 2026-12-13. Status after the implementation sprint + P1 review fixes (PR #28,
-independent review BLOCKED the first head; counts below are the
-recount after that review — the sprint's original "20/56/88" did not
-match its own table, which actually held 20/55/89):
-**12 fixed, 63 partial, 89 deferred** of 164 findings.
+regulatory-docs), 2026-12-13. The audits name **176 finding IDs**
+(RSI-14 is an indicator name in quant.md, not a finding, and is
+excluded from the denominator). Status after the implementation
+sprint + P1 review fixes + G5 re-review doc fixes (PR #28; first
+independent review BLOCKED the first head, re-review APPROVE WITH
+FIXES docs-only — it caught 12 reliability-perf IDs this register
+had omitted: PERF-07, OBS-01…05, TEST-01…06, now added below with
+evidence-based statuses; PERF-08 corrected deferred → partial
+because the AI spend cap shipped):
+**12 fixed, 68 partial, 96 deferred** of 176 findings.
 "Partial" means a feasible slice shipped with a regression test and the
 remainder is named below / in the task graph. Deferred items are
 not silently dropped: they stay here until closed with evidence.
@@ -141,7 +146,7 @@ of the price source remains REG-03).
 | SEC-05 | Medium | partial | Rate limiting is partial, per-instance and IP-spoofable; expensive routes unlimited | security.md |
 | SEC-06 | Medium | fixed | CSRF defence is SameSite=Lax alone; no Origin/token/content-type check | security.md |
 | SEC-07 | Medium | deferred | Prompt injection via headlines; Jev instructions in user role; unbounded untrusted context | security.md |
-| SEC-08 | Medium | partial | Public information disclosure: activity, paper trades, risk, config, instance metadata; cacheable sensitive GETs | security.md |
+| SEC-08 | Medium | partial | Public information disclosure: activity, paper trades, risk, config, instance metadata; cacheable sensitive GETs. **Explicitly accepted exposure:** `GET /api/status` and `GET /api/risk` publicly expose kill-switch state/reason, limits and risk durability (read-only, no account data; the guest UI polls them) — accepted 2026-12-13, revisit if the owner wants them operator-gated (that would change the guest Risk page). Activity/stream/paper detail are operator-gated | security.md |
 | SEC-09 | Medium | deferred | Raw eToro portfolio returned to browser and rendered | security.md |
 | SEC-10 | Low | deferred | Session/OIDC hardening gaps (nonce, cookie prefix, key management, revocation) | security.md |
 | SEC-11 | Low | deferred | CSP enforced policy is minimal; Report-Only has `unsafe-inline` and no reporting endpoint | security.md |
@@ -188,4 +193,16 @@ of the price source remains REG-03).
 | PERF-04 | Medium | deferred | Scan fan-out: 160 Yahoo calls at concurrency 16, 5-min per-instance cache | reliability-perf.md |
 | PERF-05 | Medium | deferred | Decision latency budget is implicit and large | reliability-perf.md |
 | PERF-06 | Medium | deferred | No field performance data | reliability-perf.md |
-| PERF-08 | Medium | deferred | No spend guardrails | reliability-perf.md |
+| PERF-07 | High | partial | Cost gate structurally excludes most of the universe (≈35 bps EUR company passes, ≈185 bps USD company / ≈380 bps crypto fail at €1,000): fee schedule unverified, BUY-eligible subset unpublished. Shipped slice: €1,000 measurement vs paper amount shown side by side, schedule versioned and labelled unverified everywhere; remainder: verify schedule against eToro FR, publish eligible-universe count | reliability-perf.md |
+| PERF-08 | Medium | partial | No spend guardrails. Shipped slice: per-instance `AI_DAILY_CALL_CAP` (unset 200, `0` = none, invalid fails closed, 2-call headroom enforced); remainder: durable cross-instance budget + 80% alert | reliability-perf.md |
+| OBS-01 | High | deferred | No structured logs / correlation IDs: a user-reported failure cannot be traced across provider legs | reliability-perf.md |
+| OBS-02 | Medium | partial | Decision reconstruction good in the ledger, incomplete outside it. Shipped slice: provider `ai_usage` recorded per row alongside model/prompt versions and hashes; remainder: app version/commit, leg latencies/statuses, request id, replay limits for hash-only context | reliability-perf.md |
+| OBS-03 | High | deferred | Health ≠ readiness; no freshness/alerting (ephemeral ledger, cron miss, provider 429, stale prices, spend page nobody). `/api/status` exposes risk durability, but nothing alerts on it | reliability-perf.md |
+| OBS-04 | Medium | partial | No runbooks. Shipped slice: `experiments-adrs-runbooks.md` (kill-switch/risk unavailable, ledger ephemeral, AI spend spike, secret rotation, provider outage, rollback); remainder: provider-outage matrix, eToro scope/token incident, game-day walkthrough | reliability-perf.md |
+| OBS-05 | Medium | deferred | Client errors invisible: error boundaries exist, no reporting/beacon | reliability-perf.md |
+| TEST-01 | High | partial | No coverage measurement; route handlers and components untested. Shipped slice: `scripts/ztt20.test.ts` regression tests over guards/risk-store/ledger with fake fetch/store; remainder: coverage floor, true route-handler and component tests | reliability-perf.md |
+| TEST-02 | High | deferred | No e2e / a11y / visual tests (login portal, Real/Demo/Paper labelling, kill-switch UX all manual) | reliability-perf.md |
+| TEST-03 | Medium | deferred | No property/mutation/fuzz testing of parsers and gates | reliability-perf.md |
+| TEST-04 | High | deferred | CI does not gate the Next.js app; 4 pre-existing legacy failures train ignoring red (blocked on GitHub `workflows` permission) | reliability-perf.md |
+| TEST-05 | Medium | deferred | No contract tests against provider shapes (Yahoo/SEC/RSS/eToro/AI) | reliability-perf.md |
+| TEST-06 | Low | deferred | Smoke is shallow and manual (read-only by design, but unscheduled; no ledger-mode assertion, no alerting) | reliability-perf.md |

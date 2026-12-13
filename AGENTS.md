@@ -176,6 +176,48 @@ https://github.com/heydamir/unslop — keep the credit.
   is a proposal until that permission exists — Vercel Preview + the local
   commands above are the gate meanwhile. See `docs/swarm-2026-12-12.md`.
 
+## ZTT 2.0 (canonical — every agent, every session)
+
+Mission, scorecard, gates, findings and runbooks live in
+`docs/ztt-2.0/` (`README.md` is the entry point;
+`findings-register.md` holds all 176 audit findings with statuses).
+Read them before ZTT 2.0 work; keep them current in the same PR as
+the code they describe. Do not repeat verified work — resume from
+the execution state in `docs/ztt-2.0/README.md`.
+
+**Universal Frontier Model Policy (owner instruction, 2026-12-13):**
+use the latest most capable Muse model available for every AI task
+(preference Muse Wonder Full; Muse Wonder only with explicit
+owner approval), highest reasoning, no downgrade for simplicity or
+cost, no silent fallback. **Record the effective model per task**
+in the PR/report, and re-verify it each new session. Verified
+2026-12-13: this runtime exposes no model setting and the account
+is free-plan **Muse Spark (`meta/muse-spark`)** — Wonder/Wonder
+Full compliance is **UNVERIFIED / NON-COMPLIANT** here and must
+never be claimed; the owner approved continuing with the latest top
+model available to the account rather than pausing. Never route
+work to a deliberately cheaper/weaker model; control cost by
+eliminating duplicate work. Spending, deployment and security
+boundaries are unchanged by this policy.
+
+**Release gates G0–G6** (definitions in `docs/ztt-2.0/README.md`):
+G0 evidence/inventory/register, G1 engineering (tests + Preview
+Ready), G2 quant validity, G3 replay, G4 shadow/paper observation
+(`BLOCKED_PENDING_OBSERVATION` — real elapsed time, cannot be
+passed by code), G5 independent review (reviewer ≠ implementer),
+G6 owner authorization. Production-affecting work flows in order:
+implementation → independent review → tests → PR → isolated Preview
+→ Preview verification → **explicit owner approval (G6)** → merge/
+deploy → live verification. **Never merge or deploy a
+production-affecting ZTT 2.0 change without that G6 approval** —
+stop at ready-for-owner-approval. No live trading, real orders,
+leverage, fund transfers, credential revocation, history rewrites,
+destructive tests or purchases without explicit owner approval;
+Real stays read-only, Demo/paper isolated; if no strategy shows a
+credible edge after costs, say so and keep research mode. Scores
+are 0–100 per domain, target ≥95, no points for unavailable
+evidence, engineering scored separately from strategy validity.
+
 ## Where things live
 
 - `src/app/` — App Router pages (`/` Overview, `/markets`,
