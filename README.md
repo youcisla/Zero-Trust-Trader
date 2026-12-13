@@ -17,7 +17,7 @@ markets, AI decisions, and their own eToro portfolio — in plain language,
 with the evidence shown for every claim.
 
 - **Universe browser** — a searchable catalogue of **877 symbols** at last
-  count (2026-12-12: Forex 97, Crypto 170, Companies 447, ETFs 109,
+  count (2026-12-12: Forex 97, Crypto 167, Companies 444, ETFs 109,
   Indices 28, Commodities 24, Bonds/rates 8). The count can change slightly
   as dead tickers are removed; `/api/universe` `counts` is authoritative.
   Listing is not a promise of a live price, and the catalogue is broad, not
@@ -119,8 +119,12 @@ imports the app code uses. `scripts/smoke.mjs` checks `/`, `/login`,
 Env vars are server-side only (never `NEXT_PUBLIC_` for a secret); see
 `.env.example`: `ETORO_CLIENT_ID`, `ETORO_CLIENT_SECRET`, `ETORO_REDIRECT_URI`,
 `APP_SECRET` (32+ random chars), `DEEPSEEK_API_KEY`, `OPENROUTER_API_KEY`,
-optional `ETORO_API_KEY` / `ETORO_USER_KEY`, `CRON_SECRET` for the
-scheduled scan and ledger export/marking, and optional durable-ledger
+`CRON_SECRET` for the
+scheduled scan/marking and ledger export, `OWNER_ETORO_SUB` to restrict
+mutations to the owner account, `AI_DAILY_CALL_CAP` (per-instance AI spend
+brake), and `ALLOW_EPHEMERAL_PAPER_RESEARCH=1` only if paper BUY research
+must run before durable storage exists (default: BUY blocked while risk
+state is non-durable), and optional durable-ledger
 storage: provision **Upstash Redis** via Vercel project
 `youcisla-trade-bot` → Storage/Marketplace → connect to the project,
 then redeploy. Vercel injects `KV_REST_API_URL` / `KV_REST_API_TOKEN`
@@ -171,6 +175,12 @@ using the skill vendored at `.agents/skills/unslop/` and
   wrong — verify before acting, and respect each provider's terms.
 - eToro is a trademark of its owner. This app is an independent client; it
   cannot place orders, create accounts or move money.
+
+## ZTT 2.0
+
+Mission, frozen scorecard, gates G0–G6, findings register, invariants,
+threat model, experiments, ADRs and runbooks: [docs/ztt-2.0/](docs/ztt-2.0/README.md).
+Privacy/terms/mentions légales pages are drafts pending legal review.
 
 ## Swarm audit (2026-12-12)
 

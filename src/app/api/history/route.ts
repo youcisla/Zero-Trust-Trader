@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
 import { historyFor, ohlcvFor } from "@/lib/yahoo";
 import { validTicker } from "@/lib/utils";
+import { rateLimit, NO_STORE } from "@/lib/ratelimit";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
+  const rl = rateLimit(req, "history", 120);
+  if (!rl.ok)
+    return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: { ...NO_STORE, "Retry-After": String(rl.retryAfterSec) } });
   const ticker = (new URL(req.url).searchParams.get("ticker") ?? "USO").trim().toUpperCase();
   if (!validTicker(ticker)) {
     return NextResponse.json({ error: "bad_ticker" }, { status: 400 });

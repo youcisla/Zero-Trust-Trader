@@ -23,6 +23,7 @@ import {
 import { NO_STORE } from "@/lib/ratelimit";
 import { fallbackAccount, isAccount, parseAccount } from "@/lib/account";
 import { validateReturnTo } from "@/lib/auth-journey";
+import { originAllowed } from "@/lib/guards";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -208,6 +209,7 @@ export async function POST(req: Request) {
   if (action !== "disconnect") {
     return json({ error: "unknown_action", message: "POST supports action=disconnect" }, 400);
   }
+  if (!originAllowed(req)) return json({ error: "bad_origin" }, 403);
   const jar = await cookies();
   const session = readSession(jar.get("ztt_etoro")?.value);
   if (session) {

@@ -12,8 +12,9 @@ import { useUi } from "@/lib/store";
 import { friendlyError } from "./format";
 import { EmptyState, ErrorBanner } from "./ui/states";
 
-export function AiPanel({ onSelectSymbol }: { onSelectSymbol?: (symbol: string) => void } = {}) {
-  const ticker = useUi((s) => s.ticker);
+export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectSymbol?: (symbol: string) => void } = {}) {
+  const storeTicker = useUi((s) => s.ticker);
+  const ticker = symbol ?? storeTicker;
   const setTicker = useUi((s) => s.setTicker);
   const [input, setInput] = useState(ticker);
   const [decision, setDecision] = useState<Decision | null>(null);
@@ -160,7 +161,7 @@ export function AiPanel({ onSelectSymbol }: { onSelectSymbol?: (symbol: string) 
                 <div className="font-medium">Jev — vote 2</div>
                 <div className="text-muted-foreground">
                   {typeof decision.jev.p === "number" && Number.isFinite(decision.jev.p) && decision.jev.p >= 0 && decision.jev.p <= 1
-                    ? `p = ${(decision.jev.p as number).toFixed(2)} — a forecast, not a fact.`
+                    ? `p = ${(decision.jev.p as number).toFixed(2)} — Jev's forecast probability that the price rises more than 5% in the next 30 calendar days. A forecast, not a fact.`
                     : `Verdict: ${String(decision.jev.verdict ?? "not_run")}${typeof decision.jev.reason === "string" ? ` — ${decision.jev.reason}` : ""}`}
                 </div>
               </div>
@@ -178,6 +179,10 @@ export function AiPanel({ onSelectSymbol }: { onSelectSymbol?: (symbol: string) 
                 </ol>
               </details>
             )}
+            <p className="text-xs text-muted-foreground">
+              Verdict at {new Date(decision.ts).toLocaleString()}
+              {(decision as { duplicate?: boolean }).duplicate ? " (duplicate request — recorded verdict, AI not re-spent)" : ""}.
+            </p>
             <p className="text-xs text-muted-foreground">{decision.researchNote}</p>
             <p className="text-xs text-muted-foreground">{decision.note}</p>
           </div>

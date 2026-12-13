@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { state } from "@/lib/state";
+import { loadRiskState } from "@/lib/risk-store";
 import { appSecretConfigured, readSession } from "@/lib/crypto";
 import { NO_STORE } from "@/lib/ratelimit";
 import { accountLabel } from "@/lib/account";
@@ -11,6 +11,7 @@ export async function GET() {
   const jar = await cookies();
   const session = readSession(jar.get("ztt_etoro")?.value);
   const account = session?.a ?? null;
+  const riskLoad = await loadRiskState();
   return NextResponse.json(
     {
       app: "Zero-Trust Trader v6 (Next.js)",
@@ -34,14 +35,17 @@ export async function GET() {
         app_secret: appSecretConfigured(),
         deepseek: Boolean(process.env.DEEPSEEK_API_KEY),
         jev_openrouter: Boolean(process.env.OPENROUTER_API_KEY),
-        etoro_api_keys: Boolean(process.env.ETORO_API_KEY && process.env.ETORO_USER_KEY),
+        owner_restriction: Boolean(process.env.OWNER_ETORO_SUB?.trim()),
+        durable_store: riskLoad.durability === "durable",
       },
       ai: {
         main: "DeepSeek — scout / skeptic / chief / jury (vote only)",
         premium: "Jev via OpenRouter, model typesafe/jev-1.14 — probability vote",
         note: "Both are votes only, and only run when the deterministic gates pass. No AI alone approves, sizes or places a trade.",
       },
-      risk: state.risk,
+      risk: riskLoad.risk,
+      risk_durability: riskLoad.durability,
+      risk_note: riskLoad.note,
       disclaimer: "Not financial advice. Past momentum is not a prediction. You can lose money.",
     },
     { headers: NO_STORE },

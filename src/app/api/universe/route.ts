@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { searchUniverse, UNIVERSE_COUNTS } from "@/lib/universe";
 import { scanInstruments } from "@/lib/yahoo";
+import { rateLimit, NO_STORE } from "@/lib/ratelimit";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -10,6 +11,9 @@ export const maxDuration = 60;
 // requested page is fetched from Yahoo (batched + cached server-side),
 // and unavailable symbols come back available:false, never invented.
 export async function GET(req: Request) {
+  const rl = rateLimit(req, "universe", 120);
+  if (!rl.ok)
+    return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: { ...NO_STORE, "Retry-After": String(rl.retryAfterSec) } });
   const url = new URL(req.url);
   const q = url.searchParams.get("q") ?? "";
   const category = url.searchParams.get("category") ?? "all";

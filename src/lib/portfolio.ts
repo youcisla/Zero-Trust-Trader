@@ -43,6 +43,12 @@ export type PortfolioSummary = {
   /** Sum of closedTrades[].pnl; null when no closed rows / no P&L values. */
   realizedPnl: number | null;
   allocation: { label: string; value: number; pct: number }[];
+  /** What allocation percentages divide by — stated, not implied. */
+  allocationDenominator: string;
+  /** Pending-order amounts are reserved, not invested: shown apart. */
+  pendingAmount: number | null;
+  /** Currency as returned by eToro; null = unknown, never assumed USD. */
+  currency: string | null;
   missing: string[];
   /** Totals that are sums over only SOME rows (others were null). */
   incomplete: string[];
@@ -91,12 +97,24 @@ export function summarizePortfolio(
   const cash = num(cp.credit, cp.availableCash, cp.cash, cp.balance);
   if (cash === null) missing.push("available cash (credit)");
 
-  const rawPositions: { p: Obj; mirror: boolean }[] = [
+  // Mirror double-count guard (FIN-03): the same position id appearing
+  // both top-level and inside a mirror is counted once.
+  const seenPositionIds = new Set<string>();
+  const rawPositions: { p: Obj; mirror: boolean }[] = [];
+  for (const entry of [
     ...arr(cp.positions).map((p) => ({ p: obj(p), mirror: false })),
     ...arr(cp.mirrors).flatMap((m) =>
       arr(obj(m).positions).map((p) => ({ p: obj(p), mirror: true })),
     ),
-  ];
+  ]) {
+    const pid = entry.p.positionID ?? entry.p.positionId;
+    if (pid !== undefined && pid !== null) {
+      const key = String(pid);
+      if (seenPositionIds.has(key)) continue;
+      seenPositionIds.add(key);
+    }
+    rawPositions.push(entry);
+  }
 
   const positions: PositionRow[] = rawPositions.map(({ p, mirror }, i) => {
     const instrumentId = num(p.instrumentID, p.instrumentId);
@@ -199,8 +217,20 @@ export function summarizePortfolio(
     incomplete.push(`realized P&L incomplete (${closedTrades.length - realizedVals.length} of ${closedTrades.length} closed trades missing P&L)`);
   missing.push(...incomplete);
 
+  const pendingAmounts = pendingOrderRows.map((o) => o.amount).filter((v): v is number => v !== null);
+  const pendingAmount = pendingOrderRows.length === 0 ? 0 : pendingAmounts.length ? pendingAmounts.reduce((a, b) => a + Math.abs(b), 0) : null;
+  const currency =
+    typeof cp.currency === "string" && cp.currency ? cp.currency
+    : typeof root.currency === "string" && root.currency ? root.currency
+    : null;
   return {
-    currencyNote: "Amounts as returned by eToro (account currency, usually USD).",
+    currencyNote: currency
+      ? `Amounts in ${currency} as returned by eToro.`
+      : "Amounts as returned by eToro; account currency was not returned, so no currency is assumed.",
+    currency,
+    allocationDenominator:
+      "Allocation % divides by cash + invested position amounts (pending orders excluded, unrealised P&L excluded) — it is not a share of account equity.",
+    pendingAmount,
     cash,
     invested,
     unrealizedPnl,

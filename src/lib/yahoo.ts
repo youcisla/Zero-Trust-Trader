@@ -63,20 +63,25 @@ export async function fetchCloses(
   const empty = { closes: [], timestamps: [], currency: null, priceAsOf: null };
   try {
     const res = await fetch(
-      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=1y&interval=1d`,
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=2y&interval=1d&events=div%2Csplit`,
       { headers: UA, signal: AbortSignal.timeout(15000) },
     );
     if (!res.ok) return { ...empty, error: `HTTP ${res.status}` };
     const j = await res.json();
     const result = j?.chart?.result?.[0];
-    const rawCloses: unknown[] = result?.indicators?.quote?.[0]?.close ?? [];
+    const rawQuote: unknown[] = result?.indicators?.quote?.[0]?.close ?? [];
+    const rawAdj: unknown[] = result?.indicators?.adjclose?.[0]?.adjclose ?? [];
+    // Adjusted close where available (dividends/splits), else close.
+    const rawCloses: unknown[] = rawQuote.map((c, i) =>
+      typeof rawAdj[i] === "number" && Number.isFinite(rawAdj[i]) && (rawAdj[i] as number) > 0 ? rawAdj[i] : c,
+    );
     const rawTs: unknown[] = result?.timestamp ?? [];
     // Filter close+timestamp TOGETHER: Yahoo returns null bars, and
     // filtering closes alone shifts every later date against its value.
     const closes: number[] = [], timestamps: number[] = [];
     for (let i = 0; i < rawCloses.length; i++) {
       const c = rawCloses[i], t = rawTs[i];
-      if (typeof c === "number" && Number.isFinite(c) && typeof t === "number" && Number.isFinite(t)) {
+      if (typeof c === "number" && Number.isFinite(c) && c > 0 && typeof t === "number" && Number.isFinite(t)) {
         closes.push(c); timestamps.push(t);
       }
     }
@@ -90,15 +95,50 @@ export async function fetchCloses(
   }
 }
 
-export function momentum(closes: number[]) {
+export type MomentumResult = {
+  /** Null when fewer than 252 bars: a since-inception return is not 12m. */
+  ret12m: number | null;
+  ret1m: number | null;
+  /** True 12-1 momentum: P(t-22)/P(t-252)-1, null without 252 bars. */
+  mom: number | null;
+  /** Null when fewer than 200 bars: no 200-day average exists. */
+  above200d: boolean | null;
+  bars: number;
+  /** Actual window behind the numbers, for honest labels. */
+  windowLabel: string;
+  sufficient: boolean;
+};
+
+export function momentum(closes: number[]): MomentumResult {
   const n = closes.length;
-  const ret12m =
-    n >= 252 ? closes[n - 1] / closes[n - 252] - 1 : closes[n - 1] / closes[0] - 1;
-  const ret1m = n > 22 ? closes[n - 1] / closes[n - 22] - 1 : 0;
-  const mom = ret12m - ret1m;
-  const window = closes.slice(-200);
-  const ma200 = window.reduce((s, c) => s + c, 0) / window.length;
-  return { ret12m, ret1m, mom, above200d: closes[n - 1] > ma200 };
+  const valid = closes.every((c) => Number.isFinite(c) && c > 0);
+  const ret12m = valid && n >= 252 ? closes[n - 1] / closes[n - 252] - 1 : null;
+  const ret1m = valid && n > 22 ? closes[n - 1] / closes[n - 22] - 1 : null;
+  const mom = valid && n >= 252 ? closes[n - 22] / closes[n - 252] - 1 : null;
+  const above200d =
+    valid && n >= 200
+      ? closes[n - 1] > closes.slice(-200).reduce((s, c) => s + c, 0) / 200
+      : null;
+  return {
+    ret12m, ret1m, mom, above200d, bars: n,
+    windowLabel:
+      n >= 252 ? "12m (252 bars), 12-1 momentum, 200-day average"
+      : `${n} bars only — insufficient history for 12m/200-day labels`,
+    sufficient: n >= 252 && valid,
+  };
+}
+
+/** Staleness gate (RISK-03/REL-05): a price older than maxAgeDays
+ *  (default 7 calendar days, covering weekends/holidays) cannot pass
+ *  a scan. A FUTURE-dated price_as_of is invalid data, not fresh
+ *  data: it is stale/invalid too (1h tolerance for clock skew and
+ *  session-open bar timestamps). Missing/unparseable = stale. */
+export function priceIsStale(priceAsOf: string | null, now = new Date(), maxAgeDays = 7): boolean {
+  if (!priceAsOf) return true;
+  const t = Date.parse(priceAsOf);
+  if (!Number.isFinite(t)) return true;
+  if (t - now.getTime() > 3_600_000) return true; // future-dated
+  return now.getTime() - t > maxAgeDays * 86_400_000;
 }
 
 // Batched, cached scan over the full catalogue. Yahoo is free/no-key and
@@ -123,11 +163,11 @@ async function scanOne(inst: Instrument): Promise<ScanRowEx> {
       price: null, ret12mPct: null, ret1mPct: null, momentumPct: null, above200d: null };
   }
   const m = momentum(closes);
+  const pct = (v: number | null) => (v === null ? null : Math.round(v * 1000) / 10);
   const row: ScanRowEx = { ...base, available: true, error: null,
     price: closes[closes.length - 1],
-    ret12mPct: Math.round(m.ret12m * 1000) / 10,
-    ret1mPct: Math.round(m.ret1m * 1000) / 10,
-    momentumPct: Math.round(m.mom * 1000) / 10, above200d: m.above200d };
+    ret12mPct: pct(m.ret12m), ret1mPct: pct(m.ret1m),
+    momentumPct: pct(m.mom), above200d: m.above200d };
   scanCache.set(inst.symbol, { ts: Date.now(), row });
   return row;
 }

@@ -42,8 +42,10 @@ type ChartRefs = {
   ema200: import("lightweight-charts").ISeriesApi<"Line">;
 };
 
-export function HeroChart() {
-  const ticker = useUi((s) => s.ticker);
+export function HeroChart({ symbol }: { symbol?: string } = {}) {
+  const storeTicker = useUi((s) => s.ticker);
+  // URL symbol wins on first paint (UX-04): no wrong-symbol flash.
+  const ticker = symbol ?? storeTicker;
   const setTicker = useUi((s) => s.setTicker);
   const timeframe = useUi((s) => s.timeframe);
   const setTimeframe = useUi((s) => s.setTimeframe);
@@ -187,6 +189,7 @@ export function HeroChart() {
               )}
             </CardTitle>
             <CardDescription>
+              Change is first-to-last close in this window{data?.currency ? `, prices in ${data.currency}` : ", currency not returned by the source"}.
               Candles ↑ green / ↓ red · volume below · <span className="text-info">EMA 50 bars</span> ·{" "}
               <span className="text-warn">EMA 200 bars</span> (bar = this timeframe&apos;s interval, seeded in-window)
               {data?.coverage
@@ -238,6 +241,33 @@ export function HeroChart() {
           {data?.price_as_of ? ` Last bar ${new Date(data.price_as_of).toLocaleString()}.` : ""}
           {" "}Past performance is not a prediction.
         </p>
+        {candles.length > 0 && (
+          <details className="mt-2 text-sm">
+            <summary className="cursor-pointer font-medium">Chart data as a table (last 10 bars)</summary>
+            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Chart data table">
+              <table className="mt-2 w-full text-left text-sm">
+                <caption className="sr-only">{ticker} OHLCV, last 10 bars{data?.currency ? `, ${data.currency}` : ""}</caption>
+                <thead><tr className="border-b text-xs font-medium text-muted-foreground">
+                  <th scope="col" className="py-1 pr-2">Date</th><th scope="col" className="pr-2 text-right">Open</th>
+                  <th scope="col" className="pr-2 text-right">High</th><th scope="col" className="pr-2 text-right">Low</th>
+                  <th scope="col" className="pr-2 text-right">Close</th><th scope="col" className="text-right">Volume</th>
+                </tr></thead>
+                <tbody>
+                  {candles.slice(-10).map((c) => (
+                    <tr key={c.time} className="border-b last:border-0">
+                      <td className="tnum py-1 pr-2">{new Date(c.time * 1000).toISOString().slice(0, 10)}</td>
+                      <td className="tnum pr-2 text-right">{c.open.toFixed(digits)}</td>
+                      <td className="tnum pr-2 text-right">{c.high.toFixed(digits)}</td>
+                      <td className="tnum pr-2 text-right">{c.low.toFixed(digits)}</td>
+                      <td className="tnum pr-2 text-right">{c.close.toFixed(digits)}</td>
+                      <td className="tnum text-right">{c.volume === null ? "—" : c.volume.toLocaleString()}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        )}
       </CardContent>
     </Card>
   );

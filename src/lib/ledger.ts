@@ -23,7 +23,7 @@
 
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type { CostBreakdown } from "./costs";
-import { readSession } from "./crypto";
+import { requireOperator } from "./guards";
 import type { GateStatus } from "./types";
 
 export const GATE_SET_VERSION = "gates-v2-2026-12";
@@ -88,6 +88,9 @@ export type DecisionRow = {
   news: { total: number; sentiment: number; headlines_sha256: string };
   fundamentals_status: string;
   durability: "durable" | "ephemeral";
+  /** Provider usage/cost/latency when returned (AI-06). Optional. */
+  ai_usage?: { deepseek: unknown; jev: unknown };
+  risk_durability?: string;
 };
 
 export type OutcomeRow = {
@@ -110,6 +113,14 @@ export type OutcomeRow = {
   excess_return: number | null;
   net_excess_return: number | null;
   jev_event: boolean | null;
+  /** Net excess at the actual suggested (paper) amount, not only the
+   *  €1,000 measurement notional (FIN-01). Optional: older rows. */
+  net_excess_return_paper_amount?: number | null;
+  /** Jev event timing, labelled: base bar on/before decision date,
+   *  event bar first on/after decision+30 calendar days. */
+  jev_base_date?: string | null;
+  jev_event_date?: string | null;
+  jev_timing?: string;
   unavailable_reason: string | null;
 };
 
@@ -129,10 +140,22 @@ export type StoreHealth = {
   note: string;
 };
 
+export type AppendResult = {
+  ok: boolean;
+  duplicate?: boolean;
+  /** True when an ambiguous failure (e.g. timeout after the write may
+   *  have landed) was reconciled by finding the stored row by id. */
+  reconciled?: boolean;
+  /** Verdict of the row actually stored under this id, when known —
+   *  callers must not return a different verdict unrecorded (P1-3). */
+  stored_verdict?: string;
+  error?: string;
+};
+
 export interface LedgerStore {
   health(): StoreHealth;
-  appendDecision(row: DecisionRow): Promise<{ ok: boolean; duplicate?: boolean; error?: string }>;
-  appendOutcome(row: OutcomeRow): Promise<{ ok: boolean; duplicate?: boolean; error?: string }>;
+  appendDecision(row: DecisionRow): Promise<AppendResult>;
+  appendOutcome(row: OutcomeRow): Promise<AppendResult>;
   listDecisions(limit?: number): Promise<DecisionRow[]>;
   listOutcomes(limit?: number): Promise<OutcomeRow[]>;
 }
@@ -183,6 +206,7 @@ const PLAIN_FAIL: Record<string, string> = {
   fundamentals: "The company's financial health check did not pass, or the data was not available — unknown counts as a fail.",
   news: "Recent news about it is missing or negative in a simple keyword count (noisy, but absence is not treated as good news).",
   risk: "Your risk limits block this (kill-switch on, or the amount is over your maximum).",
+  risk_state_durability: "The safety-switch settings are not stored durably and could silently reset, so no buy suggestion is allowed yet.",
   investability: "This kind of instrument is measured only — the bot never suggests buying it.",
   cost: "Estimated trading costs are too high, or cannot be estimated fully, so a buy would start too far behind.",
   deepseek: "DeepSeek, one of the two AI voters, did not vote BUY.",
@@ -193,6 +217,7 @@ const PLAIN_PASS: Record<string, string> = {
   fundamentals: "The company financial health check passed.",
   news: "Recent news was present and not negative in the keyword count.",
   risk: "Your risk limits allow this amount.",
+  risk_state_durability: "The safety-switch settings are stored durably.",
   investability: "This is a kind of instrument the bot may suggest buying.",
   cost: "Estimated trading costs are under the limit (fees are estimates, not verified).",
   deepseek: "DeepSeek voted BUY (one vote only — not proof).",
@@ -297,7 +322,10 @@ export function createEphemeralStore(
       note: "Ephemeral in-memory ledger on this server instance only — it resets on cold start/redeploy. Export before it resets; provision Upstash Redis for durable evidence.",
     }),
     async appendDecision(row) {
-      if (decisionIds.has(row.id)) return { ok: true, duplicate: true };
+      if (decisionIds.has(row.id)) {
+        const existing = decisions.find((d) => d.id === row.id);
+        return { ok: true, duplicate: true, stored_verdict: existing?.verdict };
+      }
       decisionIds.add(row.id);
       decisions.push(row);
       while (decisions.length > caps.decisions) {
@@ -330,6 +358,21 @@ export function createEphemeralStore(
 
 type FetchFn = typeof fetch;
 
+/** Lua append script (exported for regression tests). Defensive type
+ *  checks first, pcall + compensating SREM so SADD-then-LPUSH-error
+ *  can never claim an id without its row. */
+export const LEDGER_APPEND_LUA =
+  "local t1 = redis.call('TYPE', KEYS[1]).ok " +
+  "if t1 ~= 'none' and t1 ~= 'set' then return redis.error_reply('ERR ledger ids key has wrong type') end " +
+  "local t2 = redis.call('TYPE', KEYS[2]).ok " +
+  "if t2 ~= 'none' and t2 ~= 'list' then return redis.error_reply('ERR ledger list key has wrong type') end " +
+  "if redis.call('SISMEMBER', KEYS[1], ARGV[1]) == 1 then return 0 end " +
+  "redis.call('SADD', KEYS[1], ARGV[1]) " +
+  "local res = redis.pcall('LPUSH', KEYS[2], ARGV[2]) " +
+  "if type(res) == 'table' and res.err then " +
+  "redis.call('SREM', KEYS[1], ARGV[1]) return redis.error_reply(res.err) end " +
+  "return 1";
+
 export function createRedisStore(
   url: string,
   token: string,
@@ -340,7 +383,7 @@ export function createRedisStore(
   const since = new Date().toISOString();
   const DECISIONS = "ztt:ledger:v1:decisions";
   const OUTCOMES = "ztt:ledger:v1:outcomes";
-  const IDS = "ztt:ledger:v1:ids";
+  const IDS = "ztt:ledger:v2:ids"; // v2: atomic Lua append (AUTO-04)
 
   async function cmd(args: (string | number)[]): Promise<unknown> {
     const res = await fetchFn(url, {
@@ -355,19 +398,55 @@ export function createRedisStore(
     return j.result;
   }
 
-  async function append(key: string, id: string, row: unknown) {
-    try {
-      const added = await cmd(["SADD", IDS, id]);
-      if (added === 0) return { ok: true, duplicate: true };
+  // Atomic append (AUTO-04/FIN-07, P1-3). The Lua script type-checks
+  // BOTH keys before any write (a WRONGTYPE list key used to error
+  // after SADD had already claimed the id, leaving a permanent hole
+  // retries reported as "duplicate"), and LPUSH runs via redis.pcall:
+  // on error the id claim is compensated with SREM inside the same
+  // script before erroring. Note honestly: a client-side timeout is
+  // still ambiguous — the script may have completed server-side — so
+  // append() reconciles by id before reporting failure.
+  async function findStored(key: string, id: string): Promise<Record<string, unknown> | null> {
+    const raw = (await cmd(["LRANGE", key, 0, -1])) as string[] | null;
+    for (const entry of raw ?? []) {
       try {
-        await cmd(["LPUSH", key, JSON.stringify(row)]);
-      } catch (e) {
-        await cmd(["SREM", IDS, id]).catch(() => undefined); // rollback id claim
-        throw e;
-      }
-      return { ok: true };
+        const row = JSON.parse(entry) as Record<string, unknown>;
+        const rowId = typeof row.id === "string" ? row.id
+          : `${row.decision_id}:${row.horizon_bars}`;
+        if (rowId === id) return row;
+      } catch { /* corrupt row: skip, cannot match */ }
+    }
+    return null;
+  }
+
+  async function append(key: string, id: string, row: unknown): Promise<AppendResult> {
+    try {
+      const added = await cmd(["EVAL", LEDGER_APPEND_LUA, 2, IDS, key, id, JSON.stringify(row)]);
+      if (added !== 0) return { ok: true };
+      // Duplicate id: only "recorded" if the row is actually there.
+      // A claimed id with no row is a legacy hole, not a duplicate.
+      const stored = await findStored(key, id).catch(() => null);
+      if (!stored)
+        return { ok: false, error: "ledger id already claimed but no stored row found (legacy hole) — not counted as recorded" };
+      return {
+        ok: true, duplicate: true,
+        stored_verdict: typeof stored.verdict === "string" ? stored.verdict : undefined,
+      };
     } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      const message = e instanceof Error ? e.message : String(e);
+      // Ambiguous failure: the write may have landed (timeout after
+      // server-side completion). Reconcile by id before failing —
+      // downgrading a BUY that IS stored as BUY would make the
+      // returned verdict differ from the recorded one (P1-3).
+      try {
+        const stored = await findStored(key, id);
+        if (stored)
+          return {
+            ok: true, duplicate: true, reconciled: true,
+            stored_verdict: typeof stored.verdict === "string" ? stored.verdict : undefined,
+          };
+      } catch { /* reconcile read failed too: report ambiguous */ }
+      return { ok: false, error: `ledger append failed or ambiguous (${message}); row not confirmed stored` };
     }
   }
 
@@ -507,10 +586,15 @@ export function hasCronAuth(req: Request, secret = process.env.CRON_SECRET): boo
   }
 }
 
-/** Writes / export / marking: connected eToro session OR cron secret.
- *  Public reads are summary-only and contain no account data. */
-export function isLedgerAuthorized(req: Request, sessionCookie: string | undefined | null): boolean {
-  return hasCronAuth(req) || readSession(sessionCookie) != null;
+/** Export: cron secret OR the operator session. When OWNER_ETORO_SUB
+ *  is set, a merely-connected non-owner session is NOT enough (P2);
+ *  unset keeps the labelled single-operator assumption. */
+export function isLedgerAuthorized(
+  req: Request,
+  sessionCookie: string | undefined | null,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return hasCronAuth(req, env.CRON_SECRET) || requireOperator(sessionCookie, env).ok;
 }
 
 // ------------------------------------------------------------- evidence
@@ -528,7 +612,8 @@ export type EvidenceSummary = {
     counts: { gates_only_buy: number; gates_deepseek_buy: number; gates_jev_buy: number; full_buy: number };
     resolved_21d: {
       n: number;
-      cohorts: Record<string, { n: number; hit_rate: number | null; mean_net_excess: number | null }>;
+      cohorts: Record<string, { n: number; hit_rate: number | null; mean_net_excess: number | null; mean_net_excess_paper_amount: number | null }>;
+      cohort_restriction: string;
     };
   };
   jev: {
@@ -558,10 +643,10 @@ export function evidenceSummary(decisions: DecisionRow[], outcomes: OutcomeRow[]
   let gatesOnlyBuy = 0, gatesDeepseekBuy = 0, gatesJevBuy = 0;
   let resolvedN = 0, resolvedDetPass = 0;
   const cohorts = {
-    gates_only: { n: 0, hits: 0, sum: 0 },
-    gates_deepseek: { n: 0, hits: 0, sum: 0 },
-    gates_jev: { n: 0, hits: 0, sum: 0 },
-    full: { n: 0, hits: 0, sum: 0 },
+    gates_only: { n: 0, hits: 0, sum: 0, paperSum: 0, paperN: 0 },
+    gates_deepseek: { n: 0, hits: 0, sum: 0, paperSum: 0, paperN: 0 },
+    gates_jev: { n: 0, hits: 0, sum: 0, paperSum: 0, paperN: 0 },
+    full: { n: 0, hits: 0, sum: 0, paperSum: 0, paperN: 0 },
   };
   const bucketDefs: [string, number, number][] = [
     ["0–50%", 0, 0.5], ["50–55%", 0.5, 0.55], ["55–65%", 0.55, 0.65],
@@ -587,8 +672,11 @@ export function evidenceSummary(decisions: DecisionRow[], outcomes: OutcomeRow[]
       resolvedN++;
       if (d.deterministic_pass) resolvedDetPass++;
       const net = o.net_excess_return;
-      const add = (c: { n: number; hits: number; sum: number }, v: Verdict) => {
-        if (v === "BUY") { c.n++; if (net > 0) c.hits++; c.sum += net; }
+      const add = (c: { n: number; hits: number; sum: number; paperSum: number; paperN: number }, v: Verdict) => {
+        if (v === "BUY") {
+          c.n++; if (net > 0) c.hits++; c.sum += net;
+          if (o.net_excess_return_paper_amount != null) { c.paperSum += o.net_excess_return_paper_amount; c.paperN++; }
+        }
       };
       add(cohorts.gates_only, d.verdict_gates_only);
       add(cohorts.gates_deepseek, d.verdict_gates_deepseek);
@@ -609,10 +697,11 @@ export function evidenceSummary(decisions: DecisionRow[], outcomes: OutcomeRow[]
     }
   }
 
-  const cohortOut = (c: { n: number; hits: number; sum: number }) => ({
+  const cohortOut = (c: { n: number; hits: number; sum: number; paperSum: number; paperN: number }) => ({
     n: c.n,
     hit_rate: c.n ? c.hits / c.n : null,
     mean_net_excess: c.n ? c.sum / c.n : null,
+    mean_net_excess_paper_amount: c.paperN ? c.paperSum / c.paperN : null,
   });
   const baseRate = jevN ? eventSum / jevN : null;
   const brier = jevN ? brierSum / jevN : null;
@@ -653,6 +742,8 @@ export function evidenceSummary(decisions: DecisionRow[], outcomes: OutcomeRow[]
           gates_jev: cohortOut(cohorts.gates_jev),
           full: cohortOut(cohorts.full),
         },
+        cohort_restriction:
+          "BUY cohorts only include decisions that passed the deterministic gates (AI votes are not spent otherwise) and, since the risk-durability gate, only while risk state was durable or ephemeral research was explicitly allowed. Mean net excess is shown at the €1,000 measurement notional and at the actual suggested paper amount; the paper-amount figure is lower when fixed fees bite.",
       },
     },
     jev: {
@@ -791,6 +882,26 @@ export function computeOutcome(
   const entry = bars[entryIdx];
   const exit = bars[exitIdx];
   const reasons: string[] = [];
+  // Zero/negative/non-finite bars can never produce a return: record
+  // an explicit invalid_bar outcome instead of dividing by zero or
+  // retrying forever (FIN-06).
+  const badBar = (b: DailyBar) => !Number.isFinite(adj(b)) || adj(b) <= 0;
+  if (badBar(entry) || badBar(exit)) {
+    return {
+      decision_id: decision.id, symbol: decision.symbol, horizon_bars: horizon,
+      marked_at: now.toISOString(), entry_date: entry.date, entry_open: entry.open,
+      entry_close_adj: Number.isFinite(adj(entry)) ? adj(entry) : null,
+      exit_date: exit.date,
+      exit_close_adj: Number.isFinite(adj(exit)) ? adj(exit) : null,
+      raw_return: null,
+      benchmark_symbol: decision.category === "companies" || decision.category === "etfs" ? "ACWI" : "CASH",
+      benchmark_return: null, excess_return: null, net_excess_return: null,
+      net_excess_return_paper_amount: null, jev_event: null,
+      jev_base_date: null, jev_event_date: null,
+      jev_timing: "not computed: invalid entry/exit bar",
+      unavailable_reason: "invalid_bar",
+    };
+  }
   if (entry.adjClose == null || exit.adjClose == null) reasons.push("unadjusted_close");
 
   const rawLocal = adj(exit) / adj(entry) - 1;
@@ -837,21 +948,29 @@ export function computeOutcome(
   }
 
   const excess = assetInEur && bench != null ? raw - bench : null;
-  const costBps = decision.cost_measurement.round_trip_bps;
+  const costBps = decision.cost_measurement.round_trip_bps_exact ?? decision.cost_measurement.round_trip_bps;
   const netExcess = excess != null && costBps != null ? excess - costBps / 10_000 : null;
+  const paperBps = decision.cost_paper.round_trip_bps_exact ?? decision.cost_paper.round_trip_bps;
+  const netExcessPaper = excess != null && paperBps != null ? excess - paperBps / 10_000 : null;
 
   // Jev event on the 21-bar row, same adjclose basis as the returns:
   // first bar >= decision + 30 calendar days vs last bar on/before the
   // decision date, > +5%. No decision-day bar => null, never a guess
   // from the unadjusted price_at_decision.
   let jevEvent: boolean | null = null;
+  let jevBaseDate: string | null = null;
+  let jevEventDate: string | null = null;
   if (horizon === 21) {
     const target = new Date(`${decisionDate}T00:00:00Z`);
     target.setUTCDate(target.getUTCDate() + 30);
     const targetDate = target.toISOString().slice(0, 10);
     const eventBar = bars.find((b) => b.date >= targetDate);
     const baseBar = [...bars].reverse().find((b) => b.date <= decisionDate);
-    if (eventBar && baseBar) jevEvent = adj(eventBar) / adj(baseBar) - 1 > 0.05;
+    if (eventBar && baseBar && adj(baseBar) > 0 && adj(eventBar) > 0) {
+      jevEvent = adj(eventBar) / adj(baseBar) - 1 > 0.05;
+      jevBaseDate = baseBar.date;
+      jevEventDate = eventBar.date;
+    }
   }
 
   return {
@@ -869,12 +988,19 @@ export function computeOutcome(
     benchmark_return: bench,
     excess_return: excess,
     net_excess_return: netExcess,
+    net_excess_return_paper_amount: netExcessPaper,
     jev_event: jevEvent,
+    jev_base_date: jevBaseDate,
+    jev_event_date: jevEventDate,
+    jev_timing:
+      "base = last bar on/before decision date; event = first bar on/after decision+30 calendar days; >+5% adjusted close",
     unavailable_reason: reasons.length ? reasons.join(";") : null,
   };
 }
 
 export type MarkResult = {
+  deadline_exceeded?: boolean;
+  remaining_pending?: number;
   checked_decisions: number;
   marked: number;
   duplicates: number;
@@ -891,6 +1017,9 @@ export async function markOutcomes(opts: {
   fetchBars?: (ticker: string) => Promise<DailyBar[]>;
   maxSymbols?: number;
   now?: Date;
+  /** Wall-clock budget; marking stops cleanly and reports partial
+   *  progress instead of being killed by maxDuration (AUTO-03). */
+  deadlineMs?: number;
 }): Promise<MarkResult> {
   const fetchBars = opts.fetchBars ?? ((t: string) => fetchDailyBars(t));
   const maxSymbols = opts.maxSymbols ?? 40;
@@ -906,9 +1035,11 @@ export async function markOutcomes(opts: {
     skipped_unavailable: 0,
     errors: 0,
   };
-  const pending = decisions.filter((d) =>
-    OUTCOME_HORIZONS.some((h) => !existing.has(`${d.id}:${h}`)),
-  );
+  // Oldest pending first (AUTO-06): listDecisions is newest-first, so
+  // reverse before slicing or old symbols starve forever.
+  const pending = decisions
+    .filter((d) => OUTCOME_HORIZONS.some((h) => !existing.has(`${d.id}:${h}`)))
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
   const symbols = [...new Set(pending.map((d) => d.symbol))].slice(0, maxSymbols);
   const inScope = pending.filter((d) => symbols.includes(d.symbol));
 
@@ -920,7 +1051,13 @@ export async function markOutcomes(opts: {
   const benchBars = await getBars("ACWI");
   const fxBars = await getBars("EURUSD=X");
 
+  const deadline = Date.now() + (opts.deadlineMs ?? 45_000);
   for (const d of inScope) {
+    if (Date.now() > deadline) {
+      result.deadline_exceeded = true;
+      result.remaining_pending = pending.length;
+      break;
+    }
     const bars = await getBars(d.symbol);
     for (const h of OUTCOME_HORIZONS) {
       if (existing.has(`${d.id}:${h}`)) continue;

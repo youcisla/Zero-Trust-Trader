@@ -142,21 +142,26 @@ test("ephemeral store: idempotent, capped with dropped count surfaced", async ()
 test("redis store: REST command shape, duplicate id, HTTP error => ok:false", async () => {
   const calls: unknown[] = [];
   const seen = new Set<string>();
+  const storedRows: string[] = [];
   const fakeFetch = (async (_url: string, init: { body: string }) => {
     const args = JSON.parse(init.body) as string[];
     calls.push(args);
-    if (args[0] === "SADD") {
-      const isNew = !seen.has(args[2]);
-      seen.add(args[2]);
+    if (args[0] === "EVAL") {
+      // Atomic Lua append: args = EVAL, script, 2, idsKey, listKey, id, row
+      const isNew = !seen.has(args[5]);
+      if (isNew) { seen.add(args[5]); storedRows.unshift(args[6]); }
       return { ok: true, json: async () => ({ result: isNew ? 1 : 0 }) };
     }
+    if (args[0] === "LRANGE") return { ok: true, json: async () => ({ result: storedRows }) };
     return { ok: true, json: async () => ({ result: 1 }) };
   }) as unknown as typeof fetch;
   const store = createRedisStore("https://example.upstash.io", "tok", fakeFetch);
   const row = makeRow({ id: "dec_x" });
   assert.equal((await store.appendDecision(row)).ok, true);
   assert.equal((await store.appendDecision(row)).duplicate, true);
-  assert.deepEqual((calls[0] as string[]).slice(0, 3), ["SADD", "ztt:ledger:v1:ids", "dec_x"]);
+  assert.equal((calls[0] as string[])[0], "EVAL");
+  assert.equal((calls[0] as string[])[3], "ztt:ledger:v2:ids");
+  assert.equal((calls[0] as string[])[5], "dec_x");
   assert.equal(store.health().mode, "durable");
 
   const failing = createRedisStore("https://example.upstash.io", "tok", (async () => ({
@@ -164,7 +169,7 @@ test("redis store: REST command shape, duplicate id, HTTP error => ok:false", as
   })) as unknown as typeof fetch);
   const res = await failing.appendDecision(makeRow({ id: "dec_y" }));
   assert.equal(res.ok, false);
-  assert.match(res.error ?? "", /500/);
+  assert.match(res.error ?? "", /500|ambiguous/);
 });
 
 const bars = (start: string, closes: number[]): DailyBar[] =>

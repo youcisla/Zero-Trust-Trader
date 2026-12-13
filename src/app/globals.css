@@ -42,7 +42,7 @@
   --radius: 0.75rem;
   --up: oklch(0.45 0.14 160);
   --down: oklch(0.5 0.2 25);
-  --warn: oklch(0.5 0.13 70);
+  --warn: oklch(0.42 0.13 70);
   --info: oklch(0.5 0.13 240);
   --chart-1: oklch(0.55 0.14 175);
   --chart-2: oklch(0.55 0.14 240);
@@ -59,13 +59,13 @@
   --secondary: oklch(0.94 0.01 240);
   --secondary-foreground: oklch(0.25 0.05 260);
   --muted: oklch(0.94 0.01 240);
-  --muted-foreground: oklch(0.5 0.02 260);
-  --accent: oklch(0.65 0.15 175);
+  --muted-foreground: oklch(0.42 0.02 260);
+  --accent: oklch(0.45 0.13 175);
   --accent-foreground: oklch(0.15 0.02 260);
-  --destructive: oklch(0.55 0.2 25);
+  --destructive: oklch(0.45 0.2 25);
   --border: oklch(0.9 0.01 240);
-  --input: oklch(0.9 0.01 240);
-  --ring: oklch(0.65 0.15 175);
+  --input: oklch(0.72 0.02 240);
+  --ring: oklch(0.42 0.13 175);
 }
 
 .dark {

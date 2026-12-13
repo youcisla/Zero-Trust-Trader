@@ -42,19 +42,6 @@ export const ORB_CATEGORIES: Omit<OrbEntry, "count">[] = [
   { id: "bonds", label: "Bonds / rates", colorDark: "#94a3b8", colorLight: "#475569" },
 ];
 
-/** Verified against src/lib/universe.json on 2026-12-12 (877 symbols).
- *  Only a standalone default — callers should pass live `counts` from
- *  /api/scan or /api/universe, which are authoritative. */
-export const DEFAULT_ORB_COUNTS: Record<string, number> = {
-  forex: 97,
-  crypto: 167,
-  companies: 444,
-  etfs: 109,
-  indices: 28,
-  commodities: 24,
-  bonds: 8,
-};
-
 const EXTRA_COLORS = [
   { colorDark: "#facc15", colorLight: "#a16207" },
   { colorDark: "#60a5fa", colorLight: "#1d4ed8" },
@@ -72,9 +59,9 @@ function cleanCount(value: unknown): number {
  *   unknown categories are kept so the total stays exact, zeros kept so
  *   the legend stays complete). A mismatched `total` never invents or
  *   drops points.
- * - `counts` absent: the verified 877 breakdown, unless `total` says the
- *   catalogue is a different size — then one honest "catalogued" entry
- *   rather than a fabricated breakdown.
+ * - `counts` absent: no invented breakdown. With only a `total`, one
+ *   honest "catalogued" entry; with neither, zero entries and the UI
+ *   says it is checking the catalogue (UX-01).
  */
 export function normalizeOrbCounts(
   counts?: Record<string, number> | null,
@@ -82,10 +69,7 @@ export function normalizeOrbCounts(
 ): { entries: OrbEntry[]; total: number } {
   if (!counts || Object.keys(counts).length === 0) {
     const wanted = total == null ? null : cleanCount(total);
-    const fallbackTotal = Object.values(DEFAULT_ORB_COUNTS).reduce((a, b) => a + b, 0);
-    if (wanted === null || wanted === fallbackTotal) {
-      return normalizeOrbCounts(DEFAULT_ORB_COUNTS, null);
-    }
+    if (wanted === null || wanted === 0) return { entries: [], total: 0 };
     return {
       entries: [
         {

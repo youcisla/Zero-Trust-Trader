@@ -51,12 +51,13 @@ export function DecideClient({ symbol }: { symbol: string }) {
           </Link>
         </p>
       </div>
-      <HeroChart />
+      <HeroChart symbol={symbol} />
       <div className="grid gap-4 lg:grid-cols-2">
         <AiPanel
+          symbol={symbol}
           onSelectSymbol={(t) => router.push(`/decide/${encodeURIComponent(t)}`)}
         />
-        <PaperTicket />
+        <PaperTicket symbol={symbol} />
       </div>
       <NewsFeed symbol={symbol} />
       <p className="text-sm text-muted-foreground">

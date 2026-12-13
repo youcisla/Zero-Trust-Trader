@@ -133,7 +133,10 @@ export type PaperTrade = {
   price?: number | null;
   stopPct?: number | null;
   targetPct?: number | null;
-  estimatedRoundTripCostEur: number;
+  estimatedRoundTripCostEur: number | null;
+  costLabel?: string;
+  anonymous?: boolean;
+  idempotencyKey?: string;
   note?: string;
 };
 

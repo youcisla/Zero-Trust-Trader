@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { getLedgerStore, isLedgerAuthorized, markOutcomes } from "@/lib/ledger";
+import { getLedgerStore, hasCronAuth, markOutcomes } from "@/lib/ledger";
+import { originAllowed, requireOperator } from "@/lib/guards";
 import { rateLimit, NO_STORE } from "@/lib/ratelimit";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ export const maxDuration = 60;
 // requires a connected session or CRON_SECRET bearer. Bounded to 40
 // symbols per run. No new cron is assumed; call this from the existing
 // daily job or manually from the Evidence panel when signed in.
-export async function POST(req: Request) {
+async function runMarking(req: Request, viaCron: boolean) {
   const rl = rateLimit(req, "ledger-mark", 10);
   if (!rl.ok) {
     return NextResponse.json(
@@ -21,18 +22,18 @@ export async function POST(req: Request) {
       { status: 429, headers: { ...NO_STORE, "Retry-After": String(rl.retryAfterSec) } },
     );
   }
-  const jar = await cookies();
-  if (!isLedgerAuthorized(req, jar.get("ztt_etoro")?.value)) {
-    return NextResponse.json(
-      {
-        error: "unauthorized",
-        message: "Sign in (eToro session) or present the cron secret to mark outcomes.",
-      },
-      { status: 401, headers: NO_STORE },
-    );
+  if (!viaCron) {
+    if (!originAllowed(req))
+      return NextResponse.json({ error: "bad_origin" }, { status: 403, headers: NO_STORE });
+    const jar = await cookies();
+    const op = requireOperator(jar.get("ztt_etoro")?.value);
+    if (!op.ok)
+      return NextResponse.json({ error: op.error, message: op.message }, { status: op.status, headers: NO_STORE });
   }
   const store = getLedgerStore();
-  const result = await markOutcomes({ store });
+  // Deadline budget inside maxDuration=60: partial progress is
+  // reported, never a platform kill mid-write (AUTO-03).
+  const result = await markOutcomes({ store, deadlineMs: 45_000 });
   return NextResponse.json(
     {
       ...result,
@@ -42,4 +43,19 @@ export async function POST(req: Request) {
     },
     { headers: NO_STORE },
   );
+}
+
+/** Vercel Cron invokes GET with Authorization: Bearer CRON_SECRET. */
+export async function GET(req: Request) {
+  if (!hasCronAuth(req))
+    return NextResponse.json(
+      { error: "unauthorized_cron", message: "Cron marking requires CRON_SECRET." },
+      { status: 401, headers: NO_STORE },
+    );
+  return runMarking(req, true);
+}
+
+export async function POST(req: Request) {
+  if (hasCronAuth(req)) return runMarking(req, true);
+  return runMarking(req, false);
 }

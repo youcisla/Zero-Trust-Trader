@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
 import { newsFor } from "@/lib/news";
 import { logActivity } from "@/lib/state";
+import { rateLimit, NO_STORE } from "@/lib/ratelimit";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
+  const rl = rateLimit(req, "news", 60);
+  if (!rl.ok)
+    return NextResponse.json({ error: "rate_limited" }, { status: 429, headers: { ...NO_STORE, "Retry-After": String(rl.retryAfterSec) } });
   const q = (new URL(req.url).searchParams.get("q") ?? "stock market").slice(0, 100);
   try {
     const row = await newsFor(q, 10);
@@ -21,7 +25,7 @@ export async function GET(req: Request) {
       as_of: new Date().toISOString(),
       note: "Sentiment is a crude keyword count — noisy, not a fact. Each item links to its source; read the source before acting on a headline.",
     });
-  } catch (e) {
-    return NextResponse.json({ error: "news_unavailable", message: String(e) }, { status: 502 });
+  } catch {
+    return NextResponse.json({ error: "news_unavailable", message: "news source unavailable" }, { status: 502 });
   }
 }
