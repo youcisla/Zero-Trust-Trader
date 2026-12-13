@@ -199,6 +199,18 @@ REG-01/03/04, paid data, G4 observation time, Next CI `workflows`
 permission. Effective model Muse Spark (free plan; Wonder
 compliance UNVERIFIED/NON-COMPLIANT, owner-approved continuation).
 
+Execution method (2026-12-14): XQC-SWARM was applied to Sprint 2
+execution — 4 implementer slices in parallel with distinct file
+ownership, then adversarial review, then re-review, with the
+coordinator integrating and verifying — and a standing rule
+"Coding work — XQC-SWARM, always" was added to `AGENTS.md`,
+subordinate to gates G0–G6, the safety rules, the Frontier Model
+Policy, and unslop. Original summary vendored at
+`.agents/skills/xqc-swarm/` and `.claude/skills/xqc-swarm/`;
+upstream https://github.com/malonehedges/XQC-SWARM/blob/main/SKILL.md
+(no licence found upstream, so summary + attribution/link only,
+no verbatim copy). This note changes no finding counts or scores.
+
 1. Independent adversarial review of Sprint 2; fix blockers.
 2. PR + Preview verification (no credit for unverified Preview);
    confirm DeepSeek/Jev return pinned model ids + JSON mode on first
