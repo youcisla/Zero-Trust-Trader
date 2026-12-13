@@ -30,16 +30,22 @@ export function usePortfolio() {
 
 const ALLOC_COLORS = ["bg-chart-1", "bg-chart-2", "bg-chart-3", "bg-chart-4", "bg-chart-5", "bg-chart-6"];
 
-const money = (v: number | null | undefined) =>
-  v === null || v === undefined ? "—" : v.toLocaleString(undefined, { style: "currency", currency: "USD" });
+// Currency comes from the API summary; unknown stays unlabelled
+// rather than defaulting to USD (UX-03/FIN-08).
+const money = (v: number | null | undefined, currency?: string | null) =>
+  v === null || v === undefined
+    ? "—"
+    : currency
+      ? v.toLocaleString(undefined, { style: "currency", currency })
+      : v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function Pnl({ v, pct }: { v: number | null; pct?: number | null }) {
+function Pnl({ v, pct, currency }: { v: number | null; pct?: number | null; currency?: string | null }) {
   if (v === null) return <span>—</span>;
   const up = v >= 0;
   return (
     <span className={`tnum ${up ? "text-up" : "text-down"}`}>
       {up ? <ArrowUpRight className="inline size-4" aria-label="gain" /> : <ArrowDownRight className="inline size-4" aria-label="loss" />}{" "}
-      {up ? "↑" : "↓"} {money(v)}
+      {up ? "↑" : "↓"} {money(v, currency)}
       {pct !== null && pct !== undefined ? ` (${up ? "+" : ""}${pct.toFixed(1)}%)` : ""}
     </span>
   );
@@ -108,20 +114,20 @@ export function PortfolioPanel() {
           <>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
               <div>
-                <div className="text-xs uppercase tracking-wide text-muted-foreground">Total value (equity est.)</div>
-                <div className="tnum text-3xl font-bold">{money(s.equityEstimate)}</div>
+                <div className="text-xs font-medium text-muted-foreground">Total value (equity est.)</div>
+                <div className="tnum text-3xl font-bold">{money(s.equityEstimate, s.currency)}</div>
               </div>
               <div>
-                <div className="text-xs uppercase tracking-wide text-muted-foreground">Available cash</div>
-                <div className="tnum text-2xl font-bold">{money(s.cash)}</div>
+                <div className="text-xs font-medium text-muted-foreground">Available cash</div>
+                <div className="tnum text-2xl font-bold">{money(s.cash, s.currency)}</div>
               </div>
               <div>
-                <div className="text-xs uppercase tracking-wide text-muted-foreground">Invested</div>
-                <div className="tnum text-2xl font-bold">{money(s.invested)}</div>
+                <div className="text-xs font-medium text-muted-foreground">Invested</div>
+                <div className="tnum text-2xl font-bold">{money(s.invested, s.currency)}</div>
               </div>
               <div>
-                <div className="text-xs uppercase tracking-wide text-muted-foreground">Unrealized P&amp;L</div>
-                <div className="text-2xl font-semibold tracking-tight"><Pnl v={s.unrealizedPnl} /></div>
+                <div className="text-xs font-medium text-muted-foreground">Unrealized P&amp;L</div>
+                <div className="text-2xl font-semibold tracking-tight"><Pnl v={s.unrealizedPnl} currency={s.currency} /></div>
                 <p className="text-xs text-muted-foreground">{s.pendingOrders} pending order(s)</p>
               </div>
             </div>
@@ -158,14 +164,15 @@ export function PortfolioPanel() {
                   ))}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  Allocation bars: height is share of account value from eToro data.
+                  {s.allocationDenominator} Pending orders
+                  {s.pendingAmount === null ? " (amount not returned)" : `: ${money(s.pendingAmount, s.currency)} reserved, excluded above`}.
                   Colour is category only — profit/loss is signed text in the table.
                 </p>
                 <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                   {s.allocation.map((a, i) => (
                     <li key={a.label} className="tnum flex items-center gap-1.5">
                       <span aria-hidden="true" className={`inline-block size-2.5 shrink-0 rounded-sm ${ALLOC_COLORS[i % ALLOC_COLORS.length]}`} />
-                      {a.label}: {money(a.value)} ({a.pct.toFixed(1)}%)
+                      {a.label}: {money(a.value, s.currency)} ({a.pct.toFixed(1)}%)
                     </li>
                   ))}
                 </ul>
@@ -181,7 +188,7 @@ export function PortfolioPanel() {
               <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Open positions table">
                 <table className="w-full text-left text-sm">
                   <thead>
-                    <tr className="border-b text-xs uppercase tracking-wide text-muted-foreground">
+                    <tr className="border-b text-xs font-medium text-muted-foreground">
                       <th scope="col" className="py-2 pr-2">Instrument</th><th scope="col" className="pr-2">Direction</th>
                       <th scope="col" className="pr-2 text-right">Units</th><th scope="col" className="pr-2 text-right">Open</th>
                       <th scope="col" className="pr-2 text-right">Current</th><th scope="col" className="pr-2 text-right">Invested</th><th scope="col" className="text-right">P&amp;L</th>
@@ -199,8 +206,8 @@ export function PortfolioPanel() {
                         <td className="tnum pr-2 text-right">{p.units ?? "—"}</td>
                         <td className="tnum pr-2 text-right">{p.openPrice ?? "—"}</td>
                         <td className="tnum pr-2 text-right">{p.currentPrice ?? "—"}</td>
-                        <td className="tnum pr-2 text-right">{money(p.invested)}</td>
-                        <td className="text-right"><Pnl v={p.pnl} pct={p.pnlPct} /></td>
+                        <td className="tnum pr-2 text-right">{money(p.invested, s.currency)}</td>
+                        <td className="text-right"><Pnl v={p.pnl} pct={p.pnlPct} currency={s.currency} /></td>
                       </tr>
                     ))}
                   </tbody>
@@ -213,12 +220,12 @@ export function PortfolioPanel() {
             {data.fetched_at && <p className="text-xs text-muted-foreground">Fetched from eToro at {new Date(data.fetched_at).toLocaleTimeString()} · {data.source ?? ""}</p>}
             {s.closedTrades.length > 0 && (
               <div>
-                <h3 className="mb-1 text-sm font-medium">Closed trades returned by eToro{s.realizedPnl !== null ? <> · realized P&amp;L <Pnl v={s.realizedPnl} /></> : null}</h3>
+                <h3 className="mb-1 text-sm font-medium">Closed trades returned by eToro{s.realizedPnl !== null ? <> · realized P&amp;L <Pnl v={s.realizedPnl} currency={s.currency} /></> : null}</h3>
                 <ul className="space-y-1 text-sm">
                   {s.closedTrades.slice(0, 20).map((t) => (
                     <li key={t.id} className="flex flex-wrap gap-2">
                       <span className="font-medium">{t.symbol ?? (t.instrumentId ? `#${t.instrumentId}` : "—")}</span>
-                      <Pnl v={t.pnl} />
+                      <Pnl v={t.pnl} currency={s.currency} />
                       {t.closeDate && <span className="text-muted-foreground">{t.closeDate.slice(0, 10)}</span>}
                     </li>
                   ))}

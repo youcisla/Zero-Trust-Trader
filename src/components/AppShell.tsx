@@ -244,6 +244,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Link href="/login" className="flex min-h-11 items-center px-1 underline-offset-4 hover:underline">
               Sign in
             </Link>
+            <Link href="/privacy" className="flex min-h-11 items-center px-1 underline-offset-4 hover:underline">Privacy</Link>
+            <Link href="/terms" className="flex min-h-11 items-center px-1 underline-offset-4 hover:underline">Terms</Link>
+            <Link href="/mentions-legales" className="flex min-h-11 items-center px-1 underline-offset-4 hover:underline">Mentions légales</Link>
           </nav>
           <p>
             Not financial advice. Past momentum is not a prediction. You can lose money. No profit is

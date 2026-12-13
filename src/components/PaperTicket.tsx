@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, ReceiptText } from "lucide-react";
 import { api } from "@/lib/client";
@@ -12,9 +12,10 @@ import { friendlyError } from "./format";
 import { Skeleton } from "./ui/skeleton";
 import { EmptyState, ErrorBanner } from "./ui/states";
 
-export function PaperTicket() {
+export function PaperTicket({ symbol }: { symbol?: string } = {}) {
   const qc = useQueryClient();
-  const ticker = useUi((s) => s.ticker);
+  const storeTicker = useUi((s) => s.ticker);
+  const ticker = symbol ?? storeTicker;
   const [amount, setAmount] = useState("50");
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [confirm, setConfirm] = useState(false);
@@ -25,14 +26,19 @@ export function PaperTicket() {
     queryFn: () => api<{ trades: PaperTrade[] }>("/api/paper-trades"),
     refetchInterval: 30_000,
   });
+  const idemRef = useRef<string>("");
   const record = useMutation({
-    mutationFn: () =>
-      api<{ message: string }>("/api/paper-trades", {
+    mutationFn: () => {
+      if (!idemRef.current)
+        idemRef.current = `paper-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      return api<{ message: string }>("/api/paper-trades", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": idemRef.current },
         body: JSON.stringify({ ticker, side, amount_eur: Number(amount), confirm_understand: confirm }),
-      }),
+      });
+    },
     onSuccess: (d) => {
+      idemRef.current = "";
       setResult(d.message);
       setConfirm(false);
       qc.invalidateQueries({ queryKey: ["paper-trades"] });
@@ -42,7 +48,6 @@ export function PaperTicket() {
   });
 
   const amt = Number(amount) || 0;
-  const estCost = Math.round(amt * 0.01 * 100) / 100;
 
   return (
     <Card id="trade">
@@ -52,7 +57,8 @@ export function PaperTicket() {
         </CardTitle>
         <CardDescription>
           Practice only. No real money moves, no order is sent to any broker.
-          Max paper size €50 per trade.
+          Max paper size €50 per trade; anonymous recording is capped in aggregate.
+          A paper sell is a record only — it does not close a tracked position.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -67,6 +73,7 @@ export function PaperTicket() {
             type="number"
             min={1}
             max={50}
+            step="0.01"
             value={amount}
             onChange={(e) => setAmount(e.target.value)}
             className="h-11 w-28 rounded-md border border-input bg-transparent px-3 text-base tnum sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -75,7 +82,7 @@ export function PaperTicket() {
         </div>
         <p className="rounded-lg border p-3 text-sm">
           Plainly: you would {side} <strong>{ticker}</strong> for <strong className="tnum">€{amt.toFixed(2)}</strong>.
-          Rough paper-sizing placeholder for costs: <strong className="tnum">€{estCost.toFixed(2)}</strong> (a flat 1% guess, not a fee quote). The AI decision cost check uses a labelled fee estimate and can block a trade suggestion when costs are too high or unknown.
+          Estimated round-trip cost is computed by the labelled cost model when you record (unverified fee schedule + assumed spread stress), or shown as unknown when the currency/category cannot be priced.
           If it fell 10%, you would lose about <strong className="tnum">€{(amt * 0.1).toFixed(2)}</strong> on paper.
         </p>
         <label className="flex items-start gap-2 text-sm">
@@ -122,7 +129,7 @@ export function PaperTicket() {
             {data.trades.slice(-5).reverse().map((t) => (
               <div key={t.id} className="flex justify-between gap-2">
                 <span>{t.side.toUpperCase()} {t.ticker}</span>
-                <span className="tnum">€{t.amountEur.toFixed(2)} · est. cost €{t.estimatedRoundTripCostEur.toFixed(2)}</span>
+                <span className="tnum">€{t.amountEur.toFixed(2)} · est. cost {t.estimatedRoundTripCostEur === null ? "cost unknown" : `€${t.estimatedRoundTripCostEur.toFixed(2)}`}</span>
               </div>
             ))}
           </div>

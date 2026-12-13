@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { defaultScanSet, rankByMomentum, scanInstruments } from "@/lib/yahoo";
 import { searchUniverse, UNIVERSE_COUNTS } from "@/lib/universe";
 import { rateLimit } from "@/lib/ratelimit";
+import { hasCronAuth, resolveLedgerStoreConfig } from "@/lib/ledger";
+import { logActivity } from "@/lib/state";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -19,11 +21,11 @@ export async function GET(req: Request) {
   // Cron: when CRON_SECRET is set, a request presenting as Vercel Cron
   // (or carrying an Authorization header) must prove it. Ordinary public
   // scans stay available but rate-limited below.
-  const cronSecret = process.env.CRON_SECRET;
   const auth = req.headers.get("authorization");
   const looksLikeCron =
     (req.headers.get("user-agent") ?? "").includes("vercel-cron") || auth != null;
-  if (cronSecret && looksLikeCron && auth !== `Bearer ${cronSecret}`) {
+  const isCron = looksLikeCron && hasCronAuth(req);
+  if (looksLikeCron && !isCron) {
     return NextResponse.json({ error: "unauthorized_cron" }, { status: 401 });
   }
   const rl = rateLimit(req, "scan", 60);
@@ -53,7 +55,36 @@ export async function GET(req: Request) {
     .filter((r) => !r.available)
     .map((r) => ({ ticker: r.ticker, error: r.error }));
   const available = attempted.filter((r) => r.available).length;
+  // Cron runs persist a snapshot summary (AUTO-01) instead of
+  // discarding the result: durable Redis when configured, else an
+  // activity entry that honestly says ephemeral.
+  let snapshot: { persisted: boolean; durability: string } | undefined;
+  if (isCron) {
+    const summary = {
+      as_of: new Date().toISOString(), scanned: attempted.length, available,
+      catalogue_total: UNIVERSE_COUNTS.all,
+      top: rows.slice(0, 5).map((r) => ({ ticker: r.ticker, momentumPct: r.momentumPct })),
+    };
+    const config = resolveLedgerStoreConfig();
+    if (config.kind === "durable") {
+      try {
+        const res = await fetch(config.url, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${config.token}`, "Content-Type": "application/json" },
+          body: JSON.stringify(["SET", "ztt:scan:latest", JSON.stringify(summary)]),
+          signal: AbortSignal.timeout(3000),
+        });
+        snapshot = { persisted: res.ok, durability: "durable" };
+      } catch {
+        snapshot = { persisted: false, durability: "durable" };
+      }
+    } else {
+      logActivity("scan_cron", `Cron scan: ${available}/${attempted.length} priced (ephemeral, no durable store)`, summary);
+      snapshot = { persisted: false, durability: "ephemeral" };
+    }
+  }
   return NextResponse.json({
+    ...(snapshot ? { cron_snapshot: snapshot } : {}),
     status: "ok", mode: "paper-only, no live orders",
     deepseek_configured: Boolean(process.env.DEEPSEEK_API_KEY),
     jev_configured: Boolean(process.env.OPENROUTER_API_KEY),
@@ -65,6 +96,7 @@ export async function GET(req: Request) {
     universe_total: total, matching_total: total,
     catalogue_total: UNIVERSE_COUNTS.all,
     counts: UNIVERSE_COUNTS, source: "Yahoo Finance chart API (no key), batched + 5-min cache (failures not cached)",
+    sample_note: `Sample scan: ${attempted.length} of ${UNIVERSE_COUNTS.all} catalogued symbols attempted in this batch — not the whole catalogue. Momentum needs 252 bars; shorter histories show no 12m figure.`,
     note: "Yields and ^VIX are indicators in `indicators`, excluded from momentum ranking. Leveraged/inverse/volatility ETFs and meme coins carry risk flags on their rows. Not financial advice.",
     as_of: new Date().toISOString(),
   });

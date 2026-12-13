@@ -75,7 +75,7 @@ export function UniverseBrowser() {
             className="h-10 rounded-md border border-input bg-background px-2 text-sm">
             <option value="catalogue">Catalogue order</option>
             <option value="momentum">Momentum (this page)</option>
-            <option value="price">Price (this page)</option>
+            <option value="price">Price (this page, mixes currencies)</option>
           </select>
         </form>
 
@@ -105,7 +105,7 @@ export function UniverseBrowser() {
         {data && data.items.length > 0 && (
           <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Market universe table">
             <table className="w-full text-left text-sm">
-              <thead><tr className="border-b text-xs uppercase tracking-wide text-muted-foreground">
+              <thead><tr className="border-b text-xs font-medium text-muted-foreground">
                 <th scope="col" className="py-2 pr-2">Symbol</th><th scope="col" className="pr-2">Name</th><th scope="col" className="pr-2">Category</th>
                 <th scope="col" className="pr-2 text-right">Price</th><th scope="col" className="pr-2 text-right">12m</th><th scope="col" className="pr-2 text-right">1m</th>
                 <th scope="col" className="pr-2 text-right">Momentum</th><th scope="col">Trend</th>
@@ -128,12 +128,12 @@ export function UniverseBrowser() {
                       <td className="pr-2 capitalize">{r.category ?? "—"}</td>
                       {r.available ? (<>
                         <td className="tnum pr-2 text-right">{r.price === null || r.price === undefined ? "—" : formatPrice(r.ticker, r.price, r.price < 1 ? 4 : 2)}</td>
-                        <td className="tnum pr-2 text-right">{fmtPct(r.ret12mPct ?? 0)}</td>
-                        <td className="tnum pr-2 text-right">{fmtPct(r.ret1mPct ?? 0)}</td>
-                        <td className={`tnum pr-2 text-right ${up ? "text-up" : "text-down"}`}>
-                          {up ? <ArrowUpRight className="inline size-4" aria-label="up" /> : <ArrowDownRight className="inline size-4" aria-label="down" />} {fmtPct(r.momentumPct ?? 0)}
+                        <td className="tnum pr-2 text-right">{r.ret12mPct === null || r.ret12mPct === undefined ? "—" : fmtPct(r.ret12mPct)}</td>
+                        <td className="tnum pr-2 text-right">{r.ret1mPct === null || r.ret1mPct === undefined ? "—" : fmtPct(r.ret1mPct)}</td>
+                        <td className={`tnum pr-2 text-right ${r.momentumPct === null || r.momentumPct === undefined ? "" : up ? "text-up" : "text-down"}`}>
+                          {r.momentumPct === null || r.momentumPct === undefined ? "—" : <>{up ? <ArrowUpRight className="inline size-4" aria-label="up" /> : <ArrowDownRight className="inline size-4" aria-label="down" />} {fmtPct(r.momentumPct)}</>}
                         </td>
-                        <td>{r.above200d ? "Above 200d" : "Below 200d"}</td>
+                        <td>{r.above200d === null || r.above200d === undefined ? "No 200-day average yet" : r.above200d ? "Above 200d" : "Below 200d"}</td>
                       </>) : (
                         <td colSpan={5} className="text-muted-foreground">Unavailable from Yahoo right now{r.error ? ` (${r.error})` : ""} — no price invented.</td>
                       )}

@@ -41,7 +41,11 @@ export type CostBreakdown = {
   overnight_eur: number | null;
   /** null if any required part is unknown. */
   round_trip_eur: number | null;
+  /** Display bps, rounded. The gate uses round_trip_bps_exact. */
   round_trip_bps: number | null;
+  /** Unrounded bps (FIN-04): a true 150.4 bps must not round to 150
+   *  and pass a 150 bps gate. Optional for rows written earlier. */
+  round_trip_bps_exact?: number | null;
   /** false => the cost gate cannot pass (fail closed for BUY). */
   complete: boolean;
   assumptions: string[];
@@ -124,7 +128,10 @@ export function estimateCosts(input: CostInput): CostBreakdown {
   const spread = (amountEur * spreadBps) / 10_000;
   const slippage = spread / 2;
 
-  const complete = commission != null && fx != null && overnight != null;
+  if (!Number.isFinite(amountEur) || amountEur <= 0) assumptions.push("amount_invalid");
+  const complete =
+    commission != null && fx != null && overnight != null &&
+    Number.isFinite(amountEur) && amountEur > 0;
   const roundTrip = complete ? commission! + fx! + overnight! + spread + slippage : null;
 
   return {
@@ -138,6 +145,10 @@ export function estimateCosts(input: CostInput): CostBreakdown {
     round_trip_eur: roundTrip == null ? null : round2(roundTrip),
     round_trip_bps:
       roundTrip == null || amountEur <= 0 ? null : Math.round((roundTrip / amountEur) * 10_000),
+    round_trip_bps_exact:
+      roundTrip == null || !(amountEur > 0) || !Number.isFinite(amountEur)
+        ? null
+        : (roundTrip / amountEur) * 10_000,
     complete,
     assumptions,
     label:
@@ -147,13 +158,16 @@ export function estimateCosts(input: CostInput): CostBreakdown {
 
 /** Cost gate at the measurement notional. Incomplete => fail (closed). */
 export function costGatePasses(cost: CostBreakdown): boolean {
-  return cost.complete && cost.round_trip_bps != null && cost.round_trip_bps <= COST_GATE_MAX_BPS;
+  const bps = cost.round_trip_bps_exact ?? cost.round_trip_bps;
+  return cost.complete && bps != null && Number.isFinite(bps) && bps <= COST_GATE_MAX_BPS;
 }
 
 /** Jev probability floor given round-trip cost fraction (see header). */
 export function jevPMin(roundTripFrac: number | null): number {
-  if (roundTripFrac == null || !Number.isFinite(roundTripFrac)) return 0.55;
-  return Math.max(0.55, 0.5 + roundTripFrac / 0.1);
+  if (roundTripFrac == null || !Number.isFinite(roundTripFrac) || roundTripFrac < 0) return 0.55;
+  // Clamp to 1: a floor above 1 is not a probability (FIN-05). At the
+  // clamp the gate is effectively unreachable, which is the truth.
+  return Math.min(1, Math.max(0.55, 0.5 + roundTripFrac / 0.1));
 }
 
 export function costPlainReason(cost: CostBreakdown, paperCost: CostBreakdown): string {

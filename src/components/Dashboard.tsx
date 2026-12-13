@@ -100,7 +100,7 @@ export default function Dashboard() {
         <Card className="lg:col-span-2">
           <CardContent className="grid gap-3 p-5 sm:grid-cols-2">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">What changed</div>
+              <div className="text-xs font-semibold text-muted-foreground">What changed</div>
               {scanLoading ? (
                 <div aria-busy="true" className="space-y-2 pt-1">
                   <span className="sr-only">Scanning markets…</span>
@@ -112,20 +112,20 @@ export default function Dashboard() {
                   {scanError
                     ? `Scan unavailable: ${friendlyError(scanError, "the market scan could not be loaded.")}`
                     : top
-                      ? `${top.ticker} leads the scan at ${fmtPct(top.momentumPct ?? 0)} rising-trend strength (momentum); 12-month return ${fmtPct(top.ret12mPct ?? 0)}. Weakest: ${bottom?.ticker} ${fmtPct(bottom?.momentumPct ?? 0)}.`
+                      ? `${top.ticker} leads the scan at ${top.momentumPct == null ? "—" : fmtPct(top.momentumPct)} rising-trend strength (momentum); 12-month return ${top.ret12mPct == null ? "—" : fmtPct(top.ret12mPct)}. Weakest: ${bottom?.ticker} ${bottom?.momentumPct == null ? "—" : fmtPct(bottom.momentumPct)}.`
                       : "No scan data yet."}
                 </p>
               )}
             </div>
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">What this does not prove</div>
+              <div className="text-xs font-semibold text-muted-foreground">What this does not prove</div>
               <p className="text-sm">
                 Rising-trend strength (momentum) only — the trend that already happened. Not a reason,
                 not a prediction. A strong past trend does not mean it will keep going up.
               </p>
             </div>
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Needs attention</div>
+              <div className="text-xs font-semibold text-muted-foreground">Needs attention</div>
               {exceptions.length > 0 ? (
                 <ul className="list-disc space-y-1 pl-4 text-sm">
                   {exceptions.map((e) => (
@@ -141,7 +141,7 @@ export default function Dashboard() {
               )}
             </div>
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              <div className="text-xs font-semibold text-muted-foreground">
                 What you can safely do next
               </div>
               <p className="text-sm">
@@ -204,14 +204,16 @@ export default function Dashboard() {
                 <div className="tnum text-3xl font-semibold tracking-tight">
                   {portfolioData.summary.equityEstimate === null
                     ? "—"
-                    : portfolioData.summary.equityEstimate.toLocaleString(undefined, {
-                        style: "currency",
-                        currency: "USD",
-                      })}
+                    : portfolioData.summary.currency
+                      ? portfolioData.summary.equityEstimate.toLocaleString(undefined, {
+                          style: "currency",
+                          currency: portfolioData.summary.currency,
+                        })
+                      : `${portfolioData.summary.equityEstimate.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (currency not returned by eToro)`}
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Total value (equity estimate). Money not invested (cash){" "}
-                  {portfolioData.summary.cash === null ? "—" : `$${portfolioData.summary.cash.toFixed(2)}`} ·{" "}
+                  {portfolioData.summary.cash === null ? "—" : portfolioData.summary.cash.toFixed(2)} ·{" "}
                   {portfolioData.summary.positions.length} thing(s) you own (open positions) ·{" "}
                   <Link href="/portfolio" className="underline">
                     see balance &amp; trades
@@ -277,13 +279,13 @@ export default function Dashboard() {
             )}
             <div className="mt-4 grid grid-cols-2 gap-3">
               <div>
-                <div className="text-xs uppercase tracking-wide text-muted-foreground">
+                <div className="text-xs text-muted-foreground">
                   Strongest rising trend
                 </div>
                 <div className="tnum text-lg font-bold">
                   {top ? (
                     <Link href={`/decide/${encodeURIComponent(top.ticker)}`} className="underline-offset-4 hover:underline">
-                      {top.ticker} {fmtPct(top.momentumPct ?? 0)}
+                      {top.ticker} {top.momentumPct == null ? "—" : fmtPct(top.momentumPct)}
                     </Link>
                   ) : scanLoading ? (
                     "Scanning…"
@@ -299,12 +301,12 @@ export default function Dashboard() {
                 </div>
                 {top && (
                   <div className="tnum text-xs text-muted-foreground">
-                    12-month return {fmtPct(top.ret12mPct ?? 0)} — past trend, not a prediction
+                    12-month return {top.ret12mPct == null ? "—" : fmtPct(top.ret12mPct)} — past trend, not a prediction
                   </div>
                 )}
               </div>
               <div>
-                <div className="text-xs uppercase tracking-wide text-muted-foreground">AI readiness</div>
+                <div className="text-xs text-muted-foreground">AI readiness</div>
                 <div className="text-lg font-bold">{aiReadiness}</div>
                 <div className="text-xs text-muted-foreground">AI checkers vote only; safety checks decide.</div>
               </div>
@@ -325,7 +327,7 @@ export default function Dashboard() {
       <Card>
         <CardContent className="grid gap-3 p-5 text-sm sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <div className="text-xs uppercase tracking-wide text-muted-foreground">Markets priced in latest scan</div>
+            <div className="text-xs text-muted-foreground">Markets priced in latest scan</div>
             <div className="tnum text-lg font-bold">
               {scan ? `${available ?? scan.n} / ${universeTotal?.toLocaleString() ?? "—"}` : "Checking…"}
             </div>
@@ -335,17 +337,17 @@ export default function Dashboard() {
             </p>
           </div>
           <div>
-            <div className="text-xs uppercase tracking-wide text-muted-foreground">AI vote 1 — DeepSeek</div>
+            <div className="text-xs text-muted-foreground">AI vote 1 — DeepSeek</div>
             <div className="text-lg font-bold">{aiKpi(status?.configured.deepseek)}</div>
             <p className="text-xs text-muted-foreground">scout / skeptic / chief / jury votes</p>
           </div>
           <div>
-            <div className="text-xs uppercase tracking-wide text-muted-foreground">AI vote 2 — Jev</div>
+            <div className="text-xs text-muted-foreground">AI vote 2 — Jev</div>
             <div className="text-lg font-bold">{aiKpi(status?.configured.jev_openrouter)}</div>
             <p className="text-xs text-muted-foreground">probability forecast vote, via OpenRouter</p>
           </div>
           <div>
-            <div className="text-xs uppercase tracking-wide text-muted-foreground">Live trading</div>
+            <div className="text-xs text-muted-foreground">Live trading</div>
             <div className="text-lg font-bold">OFF</div>
             <p className="text-xs text-muted-foreground">
               Manual tickets only.{" "}

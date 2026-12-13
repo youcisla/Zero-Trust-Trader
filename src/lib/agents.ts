@@ -52,6 +52,10 @@ export function evaluateRisk(
       detail: `Kill-switch is ON${opts.killSwitchReason ? ` (${opts.killSwitchReason})` : ""}. All trading is stopped.`,
     };
   }
+  if (!Number.isFinite(opts.maxPositionEur) || opts.maxPositionEur <= 0 ||
+      !Number.isFinite(opts.dailyLossLimitPct) || opts.dailyLossLimitPct <= 0) {
+    return { vetoed: true, detail: "Risk limits are invalid (non-finite or non-positive) — fail closed." };
+  }
   if (!Number.isFinite(amountEur) || amountEur <= 0) {
     return { vetoed: true, detail: `Amount €${amountEur} is not a positive number.` };
   }

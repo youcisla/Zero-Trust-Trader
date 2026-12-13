@@ -145,9 +145,10 @@ test("redis store: REST command shape, duplicate id, HTTP error => ok:false", as
   const fakeFetch = (async (_url: string, init: { body: string }) => {
     const args = JSON.parse(init.body) as string[];
     calls.push(args);
-    if (args[0] === "SADD") {
-      const isNew = !seen.has(args[2]);
-      seen.add(args[2]);
+    if (args[0] === "EVAL") {
+      // Atomic Lua append: args = EVAL, script, 2, idsKey, listKey, id, row
+      const isNew = !seen.has(args[5]);
+      seen.add(args[5]);
       return { ok: true, json: async () => ({ result: isNew ? 1 : 0 }) };
     }
     return { ok: true, json: async () => ({ result: 1 }) };
@@ -156,7 +157,9 @@ test("redis store: REST command shape, duplicate id, HTTP error => ok:false", as
   const row = makeRow({ id: "dec_x" });
   assert.equal((await store.appendDecision(row)).ok, true);
   assert.equal((await store.appendDecision(row)).duplicate, true);
-  assert.deepEqual((calls[0] as string[]).slice(0, 3), ["SADD", "ztt:ledger:v1:ids", "dec_x"]);
+  assert.equal((calls[0] as string[])[0], "EVAL");
+  assert.equal((calls[0] as string[])[3], "ztt:ledger:v2:ids");
+  assert.equal((calls[0] as string[])[5], "dec_x");
   assert.equal(store.health().mode, "durable");
 
   const failing = createRedisStore("https://example.upstash.io", "tok", (async () => ({
