@@ -4,6 +4,7 @@
 
 import type { HistoryPoint, OhlcPoint, ScanRow } from "./types";
 import { UNIVERSE, searchUniverse, type Instrument } from "./universe";
+import { createLogger, providerErrorCode } from "./log";
 
 export const TICKERS: Record<string, string> = {
   SPY: "US large cap S&P 500",
@@ -32,6 +33,207 @@ export const TICKERS: Record<string, string> = {
 
 const UA = { "User-Agent": "Mozilla/5.0" };
 
+// ------------------------------------------------- provider reliability
+// AUTO-05 / REL-04 / ARCH-11 (Sprint 2 D). Yahoo is a single point of
+// failure, so transient failures (429 / 5xx / network / timeout) get a
+// bounded retry with backoff, identical in-flight calls coalesce into
+// one upstream request, and failures are negative-cached briefly so a
+// Yahoo outage is not amplified by every poll. Failures are NEVER
+// cached as data and never replaced with stale/invented bars: callers
+// still get an explicit error and fail closed. Error strings returned
+// to callers are stable codes ("HTTP 429", "provider_timeout",
+// "malformed_provider_response"), never raw exception text (SEC-12).
+
+export type YahooDeps = {
+  fetchFn?: typeof fetch;
+  now?: () => number;
+  sleep?: (ms: number) => Promise<void>;
+  random?: () => number;
+  correlationId?: string;
+  logSink?: (line: string) => void;
+};
+
+const MAX_ATTEMPTS = 3;
+const BACKOFF_MS = [250, 750];
+const NEGATIVE_TTL_MS = 30_000;
+const MAX_RETRY_AFTER_MS = 2_000;
+
+type ChartFetch =
+  | { ok: true; chart: YahooChart }
+  | { ok: false; error: string };
+
+// Coalescing + negative cache are scoped by fetch-function identity:
+// production always uses the global fetch (one shared scope), while
+// tests injecting a fake fetch get an isolated scope per fake.
+type FetchScope = {
+  inFlight: Map<string, Promise<ChartFetch>>;
+  negative: Map<string, { error: string; expiresAt: number }>;
+};
+const scopes = new WeakMap<object, FetchScope>();
+const defaultFetchKey = {};
+function scopeFor(fetchFn: typeof fetch | undefined): FetchScope {
+  const key: object = fetchFn ?? defaultFetchKey;
+  let s = scopes.get(key);
+  if (!s) { s = { inFlight: new Map(), negative: new Map() }; scopes.set(key, s); }
+  return s;
+}
+
+const isTransientStatus = (status: number) =>
+  status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+
+function retryAfterMs(res: Response): number | null {
+  const raw = res.headers?.get?.("retry-after");
+  if (!raw) return null;
+  const secs = Number(raw);
+  if (!Number.isFinite(secs) || secs < 0) return null;
+  return Math.min(secs * 1000, MAX_RETRY_AFTER_MS);
+}
+
+async function fetchChartOnce(
+  url: string, timeoutMs: number, deps: YahooDeps,
+): Promise<ChartFetch> {
+  const fetchFn = deps.fetchFn ?? fetch;
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const random = deps.random ?? Math.random;
+  const log = createLogger({ correlationId: deps.correlationId, sink: deps.logSink });
+  // Overall deadline = the original single-attempt budget, so retries
+  // of fast failures fit inside it and worst-case latency never grows
+  // (3 x 15s timeouts would blow route duration budgets).
+  const nowMs = deps.now ?? Date.now;
+  const deadline = nowMs() + timeoutMs;
+  let lastError = "provider_unavailable";
+  let attemptsUsed = 0;
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    attemptsUsed = attempt;
+    let retryDelay: number | null = null;
+    try {
+      const remaining = Math.max(1, deadline - nowMs());
+      const res = await fetchFn(url, { headers: UA, signal: AbortSignal.timeout(Math.min(timeoutMs, remaining)) });
+      if (res.ok) {
+        try {
+          const chart = parseYahooChart(await res.json());
+          if (!chart) {
+            log.warn("yahoo.malformed_response", { provider: "yahoo", attempt });
+            return { ok: false, error: "malformed_provider_response" };
+          }
+          return { ok: true, chart };
+        } catch {
+          // 200 with a non-JSON body (proxy/error page): malformed,
+          // not retryable — fail closed as unavailable.
+          log.warn("yahoo.malformed_response", { provider: "yahoo", attempt });
+          return { ok: false, error: "malformed_provider_response" };
+        }
+      }
+      lastError = `HTTP ${res.status}`;
+      if (!isTransientStatus(res.status)) break;
+      retryDelay = retryAfterMs(res);
+    } catch (e) {
+      lastError = providerErrorCode(e);
+    }
+    if (attempt === MAX_ATTEMPTS) break;
+    const backoff = retryDelay ?? BACKOFF_MS[attempt - 1] * (0.5 + random());
+    if (deadline - nowMs() <= backoff + 250) break; // no useful retry window left
+    log.warn("yahoo.retry", { provider: "yahoo", attempt, error: lastError, backoff_ms: Math.round(backoff) });
+    await sleep(backoff);
+  }
+  log.warn("yahoo.unavailable", { provider: "yahoo", error: lastError, attempts: attemptsUsed });
+  return { ok: false, error: lastError };
+}
+
+/** Coalesced + negative-cached chart fetch. The negative cache stores
+ *  only the error code and expiry — never bars — and expires after
+ *  NEGATIVE_TTL_MS so recovery is picked up without a restart. */
+function fetchChart(url: string, timeoutMs: number, deps: YahooDeps): Promise<ChartFetch> {
+  const scope = scopeFor(deps.fetchFn);
+  const now = (deps.now ?? Date.now)();
+  const neg = scope.negative.get(url);
+  if (neg) {
+    if (now < neg.expiresAt) return Promise.resolve({ ok: false, error: neg.error });
+    scope.negative.delete(url);
+  }
+  const pending = scope.inFlight.get(url);
+  if (pending) return pending;
+  const p = fetchChartOnce(url, timeoutMs, deps).then((r) => {
+    scope.inFlight.delete(url);
+    if (!r.ok) {
+      // Bound growth: expired entries are worthless, drop them first.
+      if (scope.negative.size >= 512) {
+        const t = (deps.now ?? Date.now)();
+        for (const [k, v] of scope.negative) if (t >= v.expiresAt) scope.negative.delete(k);
+        if (scope.negative.size >= 512) scope.negative.clear();
+      }
+      scope.negative.set(url, { error: r.error, expiresAt: (deps.now ?? Date.now)() + NEGATIVE_TTL_MS });
+    }
+    return r;
+  });
+  scope.inFlight.set(url, p);
+  return p;
+}
+
+// ARCH-11: validate the provider JSON shape at the boundary. Anything
+// that does not match the chart contract is unavailable (fail closed),
+// never cast-and-hoped. Null bars are legitimate Yahoo output and are
+// preserved here; per-bar filtering happens in the callers.
+export type YahooChart = {
+  timestamps: (number | null)[];
+  open: (number | null)[] | null;
+  high: (number | null)[] | null;
+  low: (number | null)[] | null;
+  close: (number | null)[];
+  volume: (number | null)[] | null;
+  adjclose: (number | null)[];
+  currency: string | null;
+};
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** Array of finite numbers / nulls, or null when the shape is wrong. */
+function numArray(v: unknown): (number | null)[] | null {
+  if (!Array.isArray(v)) return null;
+  for (const x of v)
+    if (x !== null && (typeof x !== "number" || !Number.isFinite(x))) return null;
+  return v as (number | null)[];
+}
+
+export function parseYahooChart(json: unknown): YahooChart | null {
+  if (!isRecord(json) || !isRecord(json.chart)) return null;
+  const { result, error } = json.chart;
+  if (error != null) return null; // Yahoo error payload, not data
+  if (!Array.isArray(result) || result.length === 0 || !isRecord(result[0])) return null;
+  const r = result[0];
+  const timestamps = numArray(r.timestamp);
+  if (!timestamps) return null;
+  if (!isRecord(r.indicators)) return null;
+  const quoteArr = r.indicators.quote;
+  if (!Array.isArray(quoteArr) || quoteArr.length === 0 || !isRecord(quoteArr[0])) return null;
+  const q = quoteArr[0];
+  const close = numArray(q.close);
+  if (!close) return null;
+  const optional = (v: unknown) => (v === undefined ? null : numArray(v));
+  const open = optional(q.open), high = optional(q.high), low = optional(q.low), volume = optional(q.volume);
+  if (open === null && q.open !== undefined) return null;
+  if (high === null && q.high !== undefined) return null;
+  if (low === null && q.low !== undefined) return null;
+  if (volume === null && q.volume !== undefined) return null;
+  let adjclose: (number | null)[] = [];
+  const adjArr = r.indicators.adjclose;
+  if (adjArr !== undefined) {
+    if (!Array.isArray(adjArr) || adjArr.length === 0 || !isRecord(adjArr[0])) return null;
+    const parsed = numArray(adjArr[0].adjclose);
+    if (!parsed) return null;
+    adjclose = parsed;
+  }
+  let currency: string | null = null;
+  if (r.meta !== undefined) {
+    if (!isRecord(r.meta)) return null;
+    if (r.meta.currency !== undefined && r.meta.currency !== null && typeof r.meta.currency !== "string")
+      return null;
+    currency = typeof r.meta.currency === "string" ? r.meta.currency : null;
+  }
+  return { timestamps, open, high, low, close, volume, adjclose, currency };
+}
+
 /** ScanRow plus per-row provenance / honesty flags (additive). */
 export type ScanRowEx = ScanRow & {
   currency: string | null;
@@ -56,43 +258,36 @@ export function rankByMomentum<T extends ScanRow & { momentum_excluded?: boolean
 
 export async function fetchCloses(
   ticker: string,
+  deps: YahooDeps = {},
 ): Promise<{
   closes: number[]; timestamps: number[]; error: string | null;
   currency: string | null; priceAsOf: string | null;
 }> {
   const empty = { closes: [], timestamps: [], currency: null, priceAsOf: null };
-  try {
-    const res = await fetch(
-      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=2y&interval=1d&events=div%2Csplit`,
-      { headers: UA, signal: AbortSignal.timeout(15000) },
-    );
-    if (!res.ok) return { ...empty, error: `HTTP ${res.status}` };
-    const j = await res.json();
-    const result = j?.chart?.result?.[0];
-    const rawQuote: unknown[] = result?.indicators?.quote?.[0]?.close ?? [];
-    const rawAdj: unknown[] = result?.indicators?.adjclose?.[0]?.adjclose ?? [];
-    // Adjusted close where available (dividends/splits), else close.
-    const rawCloses: unknown[] = rawQuote.map((c, i) =>
-      typeof rawAdj[i] === "number" && Number.isFinite(rawAdj[i]) && (rawAdj[i] as number) > 0 ? rawAdj[i] : c,
-    );
-    const rawTs: unknown[] = result?.timestamp ?? [];
-    // Filter close+timestamp TOGETHER: Yahoo returns null bars, and
-    // filtering closes alone shifts every later date against its value.
-    const closes: number[] = [], timestamps: number[] = [];
-    for (let i = 0; i < rawCloses.length; i++) {
-      const c = rawCloses[i], t = rawTs[i];
-      if (typeof c === "number" && Number.isFinite(c) && c > 0 && typeof t === "number" && Number.isFinite(t)) {
-        closes.push(c); timestamps.push(t);
-      }
+  const r = await fetchChart(
+    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=2y&interval=1d&events=div%2Csplit`,
+    15000, deps,
+  );
+  if (!r.ok) return { ...empty, error: r.error };
+  const { close: rawQuote, adjclose: rawAdj, timestamps: rawTs, currency } = r.chart;
+  // Adjusted close where available (dividends/splits), else close.
+  const rawCloses = rawQuote.map((c, i) => {
+    const a = rawAdj[i];
+    return typeof a === "number" && a > 0 ? a : c;
+  });
+  // Filter close+timestamp TOGETHER: Yahoo returns null bars, and
+  // filtering closes alone shifts every later date against its value.
+  const closes: number[] = [], timestamps: number[] = [];
+  for (let i = 0; i < rawCloses.length; i++) {
+    const c = rawCloses[i], t = rawTs[i];
+    if (typeof c === "number" && c > 0 && typeof t === "number") {
+      closes.push(c); timestamps.push(t);
     }
-    const currency = typeof result?.meta?.currency === "string" ? result.meta.currency : null;
-    const priceAsOf = timestamps.length
-      ? new Date(timestamps[timestamps.length - 1] * 1000).toISOString() : null;
-    if (closes.length < 30) return { closes, timestamps, currency, priceAsOf, error: "too few bars" };
-    return { closes, timestamps, currency, priceAsOf, error: null };
-  } catch (e) {
-    return { ...empty, error: String(e) };
   }
+  const priceAsOf = timestamps.length
+    ? new Date(timestamps[timestamps.length - 1] * 1000).toISOString() : null;
+  if (closes.length < 30) return { closes, timestamps, currency, priceAsOf, error: "too few bars" };
+  return { closes, timestamps, currency, priceAsOf, error: null };
 }
 
 export type MomentumResult = {
@@ -157,8 +352,10 @@ async function scanOne(inst: Instrument): Promise<ScanRowEx> {
     kind: inst.kind ?? null, momentum_excluded: Boolean(inst.momentumExcluded),
     bars: closes.length };
   if (error || closes.length === 0) {
-    // Failures are NOT cached: a transient Yahoo 429 must not stick for
-    // 5 minutes and masquerade as "this symbol has no data".
+    // Failures are NOT cached as scan rows: a transient Yahoo 429 must
+    // not stick for 5 minutes and masquerade as "this symbol has no
+    // data". (The fetch layer negative-caches the error code for 30s
+    // only, to avoid amplifying an outage; it stores no bars.)
     return { ...base, available: false, error: error ?? "no data",
       price: null, ret12mPct: null, ret1mPct: null, momentumPct: null, above200d: null };
   }
@@ -229,13 +426,13 @@ export async function scanAll(limit = 160): Promise<ScanRowEx[]> {
 
 export { searchUniverse };
 
-export async function historyFor(ticker: string): Promise<{
+export async function historyFor(ticker: string, deps: YahooDeps = {}): Promise<{
   points: HistoryPoint[];
   error: string | null;
   currency: string | null;
   price_as_of: string | null;
 }> {
-  const { closes, timestamps, error, currency, priceAsOf } = await fetchCloses(ticker);
+  const { closes, timestamps, error, currency, priceAsOf } = await fetchCloses(ticker, deps);
   if (error) return { points: [], error, currency, price_as_of: priceAsOf };
   const points: HistoryPoint[] = closes.map((v, i) => ({
     t: new Date(timestamps[i] * 1000).toISOString().slice(0, 10),
@@ -280,6 +477,7 @@ export type HistoryCoverage = {
 export async function ohlcvFor(
   ticker: string,
   timeframe = "1Y",
+  deps: YahooDeps = {},
 ): Promise<{
   candles: OhlcPoint[];
   error: string | null;
@@ -304,52 +502,44 @@ export async function ohlcvFor(
         ? "Daily bars from the earliest date Yahoo returns for this symbol (period1=0). First bar may post-date inception. Not TradingView data."
         : "History from Yahoo Finance. First/last bar and gaps are reported, not hidden.",
   });
-  try {
-    // range=max coarsens to monthly/quarterly; period1=0 keeps daily
-    // bars back to the earliest date Yahoo has (research 2026-12-13).
-    const query =
-      range === "max-daily"
-        ? `period1=0&period2=${Math.floor(Date.now() / 1000)}&interval=${interval}`
-        : `range=${range}&interval=${interval}`;
-    const res = await fetch(
-      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?${query}&events=div%2Csplit`,
-      { headers: UA, signal: AbortSignal.timeout(20000) },
-    );
-    if (!res.ok)
-      return { candles: [], error: `HTTP ${res.status}`, currency: null, price_as_of: null, coverage: coverage([], 0, false) };
-    const j = await res.json();
-    const result = j?.chart?.result?.[0];
-    const ts: number[] = result?.timestamp ?? [];
-    const q = result?.indicators?.quote?.[0] ?? {};
-    const adj: unknown[] = result?.indicators?.adjclose?.[0]?.adjclose ?? [];
-    const byTime = new Map<number, OhlcPoint>();
-    let gaps = 0;
-    let adjAvailable = false;
-    for (let i = 0; i < ts.length; i++) {
-      const [o, h, l, c] = [q.open?.[i], q.high?.[i], q.low?.[i], q.close?.[i]];
-      if (![o, h, l, c].every((v) => typeof v === "number" && Number.isFinite(v))) {
-        gaps++;
-        continue;
-      }
-      const v = q.volume?.[i];
-      const a = adj[i];
-      const adjustedClose = typeof a === "number" && Number.isFinite(a) ? a : null;
-      if (adjustedClose !== null) adjAvailable = true;
-      byTime.set(ts[i], {
-        time: ts[i],
-        open: o, high: h, low: l, close: c,
-        volume: typeof v === "number" && Number.isFinite(v) ? v : null,
-        adjustedClose,
-      });
+  // range=max coarsens to monthly/quarterly; period1=0 keeps daily
+  // bars back to the earliest date Yahoo has (research 2026-12-13).
+  const query =
+    range === "max-daily"
+      ? `period1=0&period2=${Math.floor((deps.now ?? Date.now)() / 1000)}&interval=${interval}`
+      : `range=${range}&interval=${interval}`;
+  const r = await fetchChart(
+    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?${query}&events=div%2Csplit`,
+    20000, deps,
+  );
+  if (!r.ok)
+    return { candles: [], error: r.error, currency: null, price_as_of: null, coverage: coverage([], 0, false) };
+  const { timestamps: ts, open, high, low, close, volume, adjclose: adj, currency } = r.chart;
+  const byTime = new Map<number, OhlcPoint>();
+  let gaps = 0;
+  let adjAvailable = false;
+  for (let i = 0; i < ts.length; i++) {
+    const t = ts[i];
+    const [o, h, l, c] = [open?.[i], high?.[i], low?.[i], close[i]];
+    if (typeof t !== "number" || ![o, h, l, c].every((v) => typeof v === "number")) {
+      gaps++;
+      continue;
     }
-    const candles = [...byTime.values()].sort((a, b) => a.time - b.time);
-    const currency = typeof result?.meta?.currency === "string" ? result.meta.currency : null;
-    const price_as_of = candles.length
-      ? new Date(candles[candles.length - 1].time * 1000).toISOString() : null;
-    const cov = coverage(candles, gaps, adjAvailable);
-    if (candles.length < 2) return { candles, error: "too few bars", currency, price_as_of, coverage: cov };
-    return { candles, error: null, currency, price_as_of, coverage: cov };
-  } catch (e) {
-    return { candles: [], error: String(e), currency: null, price_as_of: null, coverage: coverage([], 0, false) };
+    const v = volume?.[i];
+    const a = adj[i];
+    const adjustedClose = typeof a === "number" ? a : null;
+    if (adjustedClose !== null) adjAvailable = true;
+    byTime.set(t, {
+      time: t,
+      open: o as number, high: h as number, low: l as number, close: c as number,
+      volume: typeof v === "number" ? v : null,
+      adjustedClose,
+    });
   }
+  const candles = [...byTime.values()].sort((a, b) => a.time - b.time);
+  const price_as_of = candles.length
+    ? new Date(candles[candles.length - 1].time * 1000).toISOString() : null;
+  const cov = coverage(candles, gaps, adjAvailable);
+  if (candles.length < 2) return { candles, error: "too few bars", currency, price_as_of, coverage: cov };
+  return { candles, error: null, currency, price_as_of, coverage: cov };
 }

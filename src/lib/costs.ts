@@ -27,16 +27,18 @@ export const MEASUREMENT_NOTIONAL_EUR = 1000;
 
 export type CostBreakdown = {
   schedule_version: string;
-  /** Notional this breakdown was computed at. */
-  amount_eur: number;
+  /** Notional this breakdown was computed at. null = invalid amount
+   *  rejected (FIN-05) — never echo NaN/Infinity/negative as a notional. */
+  amount_eur: number | null;
   /** Fixed + percentage commission, round trip. null = unknown. */
   commission_eur: number | null;
   /** FX conversion round trip; 0 for EUR instruments, null if currency unknown. */
   fx_conversion_eur: number | null;
-  /** Assumed spread stress (Yahoo gives no bid/ask — labelled assumption). */
-  spread_stress_eur: number;
+  /** Assumed spread stress (Yahoo gives no bid/ask — labelled assumption).
+   *  null when the amount is invalid or the category is unknown. */
+  spread_stress_eur: number | null;
   /** Assumed slippage stress = half the spread bucket. */
-  slippage_stress_eur: number;
+  slippage_stress_eur: number | null;
   /** 0 for unleveraged spot; null = CFD overnight unknown. */
   overnight_eur: number | null;
   /** null if any required part is unknown. */
@@ -62,11 +64,25 @@ export type CostInput = {
   amountEur: number;
 };
 
-const round2 = (n: number) => Math.round(n * 100) / 100;
+// Cent-rounding only where cents are representable; Math.round(n*100)
+// overflows to Infinity for huge finite n (FIN-05).
+const round2 = (n: number) => (Math.abs(n) >= 1e13 ? n : Math.round(n * 100) / 100);
 
-/** Spread-stress bucket in bps (round trip). Labelled assumption. */
-function spreadStressBps(input: CostInput): number {
-  const { category, symbol } = input;
+const KNOWN_CATEGORIES = new Set([
+  "companies", "etfs", "crypto", "indices", "forex", "commodities", "bonds",
+]);
+/** Kinds the investability gate excludes from BUY. Their true cost
+ *  (decay, funding, rug/liquidity) is not in this schedule, so the
+ *  breakdown must be incomplete — a leveraged ETF must not price like
+ *  a plain ETF and pass the cost gate on its own (FIN-05). */
+const EXCLUDED_KINDS = new Set([
+  "meme-coin", "leveraged-inverse-vol-etf", "yield", "volatility-index",
+]);
+
+/** Spread-stress bucket in bps (round trip). Labelled assumption.
+ *  null for an unknown category: no bucket is invented for a class
+ *  this schedule does not know. */
+function spreadStressBps(category: string, symbol: string): number | null {
   if (category === "crypto") {
     return symbol === "BTC-USD" || symbol === "ETH-USD" ? 20 : 100;
   }
@@ -76,17 +92,54 @@ function spreadStressBps(input: CostInput): number {
     // Suffix exchanges (.PA/.DE/.L…) are treated as "other company".
     return /^[A-Z]{1,5}$/.test(symbol) ? 10 : 30;
   }
-  return 30;
+  if (KNOWN_CATEGORIES.has(category)) return 30;
+  return null;
 }
 
+/** A currency is only trusted as a 3-letter code. Anything else
+ *  (empty, "EURO", a number at runtime) is unknown, not "non-EUR":
+ *  charging FX on garbage would fabricate a complete breakdown. */
+function normaliseCurrency(currency: unknown): string | null {
+  if (typeof currency !== "string") return null;
+  const c = currency.trim().toUpperCase();
+  return /^[A-Z]{3}$/.test(c) ? c : null;
+}
+
+const finiteOrNull = (n: number | null): number | null =>
+  n != null && Number.isFinite(n) && n >= 0 ? round2(n) : null;
+
 export function estimateCosts(input: CostInput): CostBreakdown {
-  const { category, kind, currency, amountEur } = input;
+  // Runtime-defensive normalisation (FIN-05): callers are typed, but a
+  // mis-cased category or garbage currency must fail closed, not crash
+  // or silently price as a different class.
+  const category = typeof input.category === "string" ? input.category.trim().toLowerCase() : "";
+  const kind =
+    typeof input.kind === "string" && input.kind.trim() ? input.kind.trim().toLowerCase() : null;
+  const symbol = typeof input.symbol === "string" ? input.symbol.trim().toUpperCase() : "";
+  const amountEur = input.amountEur;
+  const amountValid = typeof amountEur === "number" && Number.isFinite(amountEur) && amountEur > 0;
+  const currency = normaliseCurrency(input.currency);
+  const knownCategory = KNOWN_CATEGORIES.has(category);
+  const excludedKind = kind != null && EXCLUDED_KINDS.has(kind);
+  const unknownKind = kind != null && !excludedKind;
+
   const assumptions: string[] = [
     "schedule_unverified_secondary_source",
     "eur_account_assumed",
     "spread_and_slippage_are_stress_assumptions_not_observed",
     "tax_excluded_applies_to_gains_only",
   ];
+  if (!amountValid) assumptions.push("amount_invalid");
+  if (!knownCategory) assumptions.push("category_unknown");
+  if (excludedKind) assumptions.push("kind_excluded_by_investability_gate");
+  if (unknownKind) assumptions.push("kind_unknown");
+  if (currency == null)
+    assumptions.push(input.currency == null ? "currency_unknown" : "currency_invalid");
+
+  // No component is computed from an invalid amount: a negative or
+  // NaN notional must not yield negative/NaN "costs" that serialise
+  // as nulls under a number type.
+  const at = (n: number | null): number | null => (amountValid ? n : null);
 
   // Commission (round trip). null = we do not know => incomplete.
   let commission: number | null;
@@ -96,87 +149,100 @@ export function estimateCosts(input: CostInput): CostBreakdown {
   } else if (category === "etfs") {
     commission = 0;
   } else if (category === "crypto") {
-    commission = amountEur * 0.02; // 1% open + 1% close (estimate)
+    commission = amountValid ? amountEur * 0.02 : null; // 1% open + 1% close (estimate)
   } else {
-    // indices / forex / commodities / bonds: CFD-style or not tradable as
-    // shown; commission + overnight unknown in this schedule.
+    // indices / forex / commodities / bonds / unknown: CFD-style or not
+    // tradable as shown; commission + overnight unknown in this schedule.
     commission = null;
-    assumptions.push("cfd_or_non_tradable_commission_unknown");
+    if (knownCategory) assumptions.push("cfd_or_non_tradable_commission_unknown");
   }
-  if (kind === "meme-coin" || kind === "leveraged-inverse-vol-etf") {
-    assumptions.push("kind_excluded_by_investability_gate");
-  }
+  commission = at(commission);
 
   // FX conversion: 0.75% each way when instrument currency != EUR
   // (estimate, EUR account assumed). Unknown currency => incomplete.
-  let fx: number | null;
-  if (currency == null) {
-    fx = null;
-    assumptions.push("currency_unknown");
-  } else if (currency.toUpperCase() === "EUR") {
-    fx = 0;
-  } else {
-    fx = amountEur * 0.015;
-  }
+  const fx: number | null = !amountValid || currency == null
+    ? null
+    : currency === "EUR"
+      ? 0
+      : amountEur * 0.015;
 
-  // Overnight: 0 for unleveraged spot categories; unknown for CFD ones.
-  const overnight: number | null =
-    category === "companies" || category === "etfs" || category === "crypto" ? 0 : null;
-  if (overnight == null) assumptions.push("overnight_unknown");
+  // Overnight: 0 for unleveraged spot categories; unknown for CFD
+  // categories and for excluded kinds (decay/funding not modelled).
+  const overnight: number | null = at(
+    !excludedKind && (category === "companies" || category === "etfs" || category === "crypto")
+      ? 0
+      : null,
+  );
+  if (overnight == null && amountValid) assumptions.push("overnight_unknown");
 
-  const spreadBps = spreadStressBps(input);
-  const spread = (amountEur * spreadBps) / 10_000;
-  const slippage = spread / 2;
+  const spreadBps = spreadStressBps(category, symbol);
+  const spread = amountValid && spreadBps != null ? amountEur * (spreadBps / 10_000) : null;
+  const slippage = spread == null ? null : spread / 2;
 
-  if (!Number.isFinite(amountEur) || amountEur <= 0) assumptions.push("amount_invalid");
+  const parts = [commission, fx, overnight, spread, slippage];
+  // Overflow (absurd notional) is incomplete, never Infinity-as-cost.
+  const overflow = parts.some((n) => n != null && !Number.isFinite(n));
+  if (overflow) assumptions.push("amount_overflow");
   const complete =
-    commission != null && fx != null && overnight != null &&
-    Number.isFinite(amountEur) && amountEur > 0;
-  const roundTrip = complete ? commission! + fx! + overnight! + spread + slippage : null;
+    amountValid && knownCategory && !excludedKind && !unknownKind && !overflow &&
+    parts.every((n) => n != null);
+  const roundTrip = complete ? parts.reduce((a, b) => a + (b as number), 0) : null;
+  const roundTripFinite = roundTrip != null && Number.isFinite(roundTrip) ? roundTrip : null;
 
   return {
     schedule_version: COST_SCHEDULE_VERSION,
-    amount_eur: amountEur,
-    commission_eur: commission == null ? null : round2(commission),
-    fx_conversion_eur: fx == null ? null : round2(fx),
-    spread_stress_eur: round2(spread),
-    slippage_stress_eur: round2(slippage),
-    overnight_eur: overnight,
-    round_trip_eur: roundTrip == null ? null : round2(roundTrip),
+    amount_eur: amountValid ? amountEur : null,
+    commission_eur: finiteOrNull(commission),
+    fx_conversion_eur: finiteOrNull(fx),
+    spread_stress_eur: finiteOrNull(spread),
+    slippage_stress_eur: finiteOrNull(slippage),
+    overnight_eur: finiteOrNull(overnight),
+    round_trip_eur: finiteOrNull(roundTripFinite),
     round_trip_bps:
-      roundTrip == null || amountEur <= 0 ? null : Math.round((roundTrip / amountEur) * 10_000),
+      roundTripFinite == null ? null : Math.round((roundTripFinite / amountEur) * 10_000),
     round_trip_bps_exact:
-      roundTrip == null || !(amountEur > 0) || !Number.isFinite(amountEur)
-        ? null
-        : (roundTrip / amountEur) * 10_000,
-    complete,
+      roundTripFinite == null ? null : (roundTripFinite / amountEur) * 10_000,
+    complete: complete && roundTripFinite != null,
     assumptions,
     label:
       "Estimated round-trip cost (unverified fee schedule + assumed spread stress; tax on gains not included)",
   };
 }
 
-/** Cost gate at the measurement notional. Incomplete => fail (closed). */
+/** Cost gate at the measurement notional. Incomplete => fail (closed).
+ *  A corrupt/forged breakdown (negative bps, missing round-trip total,
+ *  invalid notional) also fails: `complete: true` alone is not proof. */
 export function costGatePasses(cost: CostBreakdown): boolean {
   const bps = cost.round_trip_bps_exact ?? cost.round_trip_bps;
-  return cost.complete && bps != null && Number.isFinite(bps) && bps <= COST_GATE_MAX_BPS;
+  return (
+    cost.complete &&
+    cost.amount_eur != null && Number.isFinite(cost.amount_eur) && cost.amount_eur > 0 &&
+    cost.round_trip_eur != null && Number.isFinite(cost.round_trip_eur) && cost.round_trip_eur >= 0 &&
+    bps != null && Number.isFinite(bps) && bps >= 0 && bps <= COST_GATE_MAX_BPS
+  );
 }
 
-/** Jev probability floor given round-trip cost fraction (see header). */
+/** Jev probability floor given round-trip cost fraction (see header).
+ *  null (cost unknown) keeps the documented 0.55 floor — the cost gate
+ *  itself blocks BUY then. An *invalid* fraction (NaN/Infinity/
+ *  negative) is different: fail closed at 1, unreachable. */
 export function jevPMin(roundTripFrac: number | null): number {
-  if (roundTripFrac == null || !Number.isFinite(roundTripFrac) || roundTripFrac < 0) return 0.55;
+  if (roundTripFrac == null) return 0.55;
+  if (!Number.isFinite(roundTripFrac) || roundTripFrac < 0) return 1;
   // Clamp to 1: a floor above 1 is not a probability (FIN-05). At the
   // clamp the gate is effectively unreachable, which is the truth.
   return Math.min(1, Math.max(0.55, 0.5 + roundTripFrac / 0.1));
 }
 
 export function costPlainReason(cost: CostBreakdown, paperCost: CostBreakdown): string {
-  if (!cost.complete) {
+  const bps = cost.round_trip_bps_exact ?? cost.round_trip_bps;
+  if (!cost.complete || bps == null || !Number.isFinite(bps) || bps < 0 || cost.amount_eur == null) {
     return "We cannot estimate the full cost of trading this (some fees are unknown), so the bot will not suggest buying it.";
   }
-  const pct = ((cost.round_trip_bps ?? 0) / 100).toFixed(2);
+  const pct = (bps / 100).toFixed(2);
   const paper =
-    paperCost.round_trip_eur != null
+    paperCost.round_trip_eur != null && Number.isFinite(paperCost.round_trip_eur) &&
+    paperCost.round_trip_eur >= 0 && paperCost.amount_eur != null
       ? ` At your €${paperCost.amount_eur} paper amount that is about €${paperCost.round_trip_eur.toFixed(2)} estimated.`
       : "";
   if (costGatePasses(cost)) {

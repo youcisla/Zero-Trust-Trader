@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
-import { decisionsToCsv, getLedgerStore, isLedgerAuthorized } from "@/lib/ledger";
+import { decisionsToCsv, getLedgerStore, isLedgerAuthorized, readWindowMeta } from "@/lib/ledger";
 import { rateLimit, NO_STORE } from "@/lib/ratelimit";
 
 export const dynamic = "force-dynamic";
@@ -31,16 +31,24 @@ export async function GET(req: Request) {
   const format = new URL(req.url).searchParams.get("format") ?? "json";
   const store = getLedgerStore();
   try {
-    const [decisions, outcomes] = await Promise.all([
-      store.listDecisions(),
-      store.listOutcomes(),
+    const [decRead, outRead] = await Promise.all([
+      store.listDecisionsDetailed ? store.listDecisionsDetailed(5001) : store.listDecisions(5001).then((rows) => ({ rows, scanned: rows.length, corrupt: 0, duplicates: 0 })),
+      store.listOutcomesDetailed ? store.listOutcomesDetailed(20001) : store.listOutcomes(20001).then((rows) => ({ rows, scanned: rows.length, corrupt: 0, duplicates: 0 })),
     ]);
+    const decisions = decRead.rows.slice(0, 5000);
+    const outcomes = outRead.rows.slice(-20000); // oldest-first: keep newest
+    const readWindow = { decisions: readWindowMeta(decRead, 5000), outcomes: readWindowMeta(outRead, 20000) };
     if (format === "csv") {
       return new NextResponse(decisionsToCsv(decisions), {
         headers: {
           ...NO_STORE,
           "Content-Type": "text/csv; charset=utf-8",
           "Content-Disposition": 'attachment; filename="ztt-ledger-decisions.csv"',
+          "X-Ledger-Truncated": String(readWindow.decisions.truncated || store.health().dropped_decisions > 0),
+          "X-Ledger-Corrupt-Rows": String(readWindow.decisions.corrupt),
+          "X-Ledger-Duplicate-Rows": String(readWindow.decisions.duplicates),
+          "X-Ledger-Scanned-Rows": String(readWindow.decisions.scanned),
+          "X-Ledger-Dropped-Rows": String(store.health().dropped_decisions),
         },
       });
     }
@@ -54,6 +62,7 @@ export async function GET(req: Request) {
       {
         exported_at: new Date().toISOString(),
         store: store.health(),
+        read_window: readWindow,
         decisions,
         outcomes,
       },
@@ -64,9 +73,9 @@ export async function GET(req: Request) {
         },
       },
     );
-  } catch (e) {
+  } catch {
     return NextResponse.json(
-      { error: "ledger_read_failed", message: `Ledger could not be read: ${e instanceof Error ? e.message : String(e)}` },
+      { error: "ledger_read_failed", message: "Ledger could not be read. Raw provider errors are not exposed; check server logs." },
       { status: 502, headers: NO_STORE },
     );
   }

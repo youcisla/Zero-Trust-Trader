@@ -4,6 +4,8 @@ import { loadRiskState } from "@/lib/risk-store";
 import { appSecretConfigured, readSession } from "@/lib/crypto";
 import { NO_STORE } from "@/lib/ratelimit";
 import { accountLabel } from "@/lib/account";
+import { ledgerConfigBooleans } from "@/lib/ledger";
+import { buildReadiness } from "@/lib/log";
 
 export const dynamic = "force-dynamic";
 
@@ -12,6 +14,20 @@ export async function GET() {
   const session = readSession(jar.get("ztt_etoro")?.value);
   const account = session?.a ?? null;
   const riskLoad = await loadRiskState();
+  // OBS-03: health (this handler answering) vs readiness (durable
+  // paper/evidence operation). Booleans/codes only, no secret values,
+  // and no Yahoo probe — status is polled and price freshness stays
+  // per-symbol price_as_of, never claimed here.
+  const ledgerCfg = ledgerConfigBooleans();
+  const readiness = buildReadiness({
+    durableStoreConfigured: ledgerCfg.durable_configured,
+    cronSecretConfigured: ledgerCfg.cron_secret_configured,
+    appSecretConfigured: appSecretConfigured(),
+    riskDurability: riskLoad.durability,
+    deepseekConfigured: Boolean(process.env.DEEPSEEK_API_KEY),
+    jevConfigured: Boolean(process.env.OPENROUTER_API_KEY),
+    etoroConfigured: Boolean(process.env.ETORO_CLIENT_ID),
+  });
   return NextResponse.json(
     {
       app: "Zero-Trust Trader v6 (Next.js)",
@@ -37,7 +53,11 @@ export async function GET() {
         jev_openrouter: Boolean(process.env.OPENROUTER_API_KEY),
         owner_restriction: Boolean(process.env.OWNER_ETORO_SUB?.trim()),
         durable_store: riskLoad.durability === "durable",
+        ledger_durable_store: ledgerCfg.durable_configured,
+        cron_secret_configured: ledgerCfg.cron_secret_configured,
       },
+      health: { status: "ok", checked_at: new Date().toISOString() },
+      readiness,
       ai: {
         main: "DeepSeek — scout / skeptic / chief / jury (vote only)",
         premium: "Jev via OpenRouter, model typesafe/jev-1.14 — probability vote",

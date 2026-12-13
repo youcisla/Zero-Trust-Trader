@@ -4,14 +4,13 @@ Consolidated from the eight audit reports (product-architecture, ui-ux,
 finance-execution-risk, quant, ai-automations, security, reliability-perf,
 regulatory-docs), 2026-12-13. The audits name **176 finding IDs**
 (RSI-14 is an indicator name in quant.md, not a finding, and is
-excluded from the denominator). Status after the implementation
-sprint + P1 review fixes + G5 re-review doc fixes (PR #28; first
+excluded from the denominator). Status after Sprint 1 (PR #28, merged 15b816ea under G6) + Sprint 2 implementation (PR pending owner G6; first
 independent review BLOCKED the first head, re-review APPROVE WITH
 FIXES docs-only — it caught 12 reliability-perf IDs this register
 had omitted: PERF-07, OBS-01…05, TEST-01…06, now added below with
 evidence-based statuses; PERF-08 corrected deferred → partial
 because the AI spend cap shipped):
-**12 fixed, 68 partial, 96 deferred** of 176 findings.
+**13 fixed, 82 partial, 81 deferred** of 176 findings (Sprint 2, 2026-12-14; Sprint 1 was 12/68/96).
 "Partial" means a feasible slice shipped with a regression test and the
 remainder is named below / in the task graph. Deferred items are
 not silently dropped: they stay here until closed with evidence.
@@ -28,21 +27,37 @@ reconcile; legacy holes and unbounded list remain),
 REL-05 (staleness incl. future-dated gate; data provenance/licensing
 of the price source remains REG-03).
 
+Sprint 2 (2026-12-14, effective model Muse Spark): AI trust boundary
+(structured JSON output + strict schema, exact model pin, bounded
+retry authorised per-attempt against the spend cap + circuit breaker,
+headline delimiting/sanitising, DeepSeek raw text/provider errors no longer returned (Jev bounded reason remains) —
+AI-13 fixed; AI-03/04/07/08, SEC-07 partial pending Preview/live
+provider verification), finance/ledger integrity (FIN-02/03/05/08,
+FIN-07/REL-09 corrupt-row counting — partial, fee schedule and eToro
+payload semantics still unverified), G3 validation harness
+(QUANT-12/13/14 partial: CPCV/purged splits, DSR, PBO/CSCV, bootstrap,
+power/multiplicity — never run on real data, G3 not passed, strategy
+validity still 0), provider reliability/observability (AUTO-05/REL-04
+Yahoo retry/coalesce/negative-cache, ARCH-11 Yahoo boundary validation,
+OBS-01 structured redacting logs, OBS-03 health vs readiness,
+SEC-12 stable error codes — all partial, alerting/failover/routes
+adoption remain). Tests 94 → 157.
+
 | ID | Severity | Status | Finding | Source |
 |---|---|---|---|---|
 | AI-01 | High | fixed | DeepSeek verdict validation checks the word, not the content: bare or hallucinated BUY passes | ai-automations.md |
 | AI-02 | High | fixed | `parseJuryVerdict` uses the *last* "JURY" in the text: quoted headlines can flip HOLD→BUY | ai-automations.md |
 | AI-03 | High | partial | Untrusted headlines enter both prompts unsanitised, undated, unsourced | ai-automations.md |
-| AI-04 | Medium | deferred | No structured-output mode; Jev JSON is scraped from prose | ai-automations.md |
+| AI-04 | Medium | partial | No structured-output mode; Jev JSON is scraped from prose | ai-automations.md |
 | AI-05 | High | fixed | Jev calibration contract is unenforced: p=0.99/1.0 and invented base rates pass | ai-automations.md |
 | AI-06 | High | partial | No cost/latency accounting and no spend cap; public endpoint burns both models | ai-automations.md |
-| AI-07 | Medium | deferred | Single attempt, no retry/backoff/circuit-breaker/fallback: provider blips become missing votes | ai-automations.md |
-| AI-08 | Medium | deferred | Model identity is not pinned or verified | ai-automations.md |
+| AI-07 | Medium | partial | Single attempt, no retry/backoff/circuit-breaker/fallback: provider blips become missing votes | ai-automations.md |
+| AI-08 | Medium | partial | Model identity is not pinned or verified | ai-automations.md |
 | AI-09 | Medium | deferred | Ablation design is honest but the sampling can be gamed by repetition and self-selection | ai-automations.md |
 | AI-10 | Medium | deferred | "Multi-agent" surface overstates the system; dead agents and a non-durable kill-switch | ai-automations.md |
 | AI-11 | Medium | deferred | News gate/sentiment: stale, syndicated, substring-matched headlines can pass the gate and steer votes | ai-automations.md |
 | AI-12 | Medium | deferred | AI layer is effectively untestable as written; contract tests absent | ai-automations.md |
-| AI-13 | Low | deferred | Raw DeepSeek text and raw error strings are returned to anonymous callers | ai-automations.md |
+| AI-13 | Low | fixed | Raw DeepSeek text and raw error strings are returned to anonymous callers | ai-automations.md |
 | ARCH-01 | High | partial | One global mutable state object serves every visitor; risk/paper/strategy/activity are neither per-user nor durable | product-architecture.md |
 | ARCH-02 | High | partial | `/api/decision` is a public, side-effecting GET that spends AI budget and writes the evidence ledger | product-architecture.md |
 | ARCH-03 | High | deferred | Decision orchestration lives in a 442-line route handler; gate logic is duplicated in the agent trace | product-architecture.md |
@@ -53,7 +68,7 @@ of the price source remains REG-03).
 | ARCH-08 | Medium | partial | Freshness/provenance is inconsistent: `as_of` usually means "response time", caches are invisible | product-architecture.md |
 | ARCH-09 | Medium | deferred | Universe catalogue has no provenance, version, lifecycle, or eToro mapping; counts already drift across docs/code | product-architecture.md |
 | ARCH-10 | Medium | partial | API contracts are unversioned, inconsistently validated, and error/headers drift per route | product-architecture.md |
-| ARCH-11 | Medium | deferred | Type safety stops at the network boundary: unchecked casts for provider JSON, `Record<string,unknown>` AI verdicts, `api<T>` trust | product-architecture.md |
+| ARCH-11 | Medium | partial | Type safety stops at the network boundary: unchecked casts for provider JSON, `Record<string,unknown>` AI verdicts, `api<T>` trust | product-architecture.md |
 | ARCH-12 | Medium | partial | Config is scattered `process.env` reads with three overlapping status reporters and dead env vars | product-architecture.md |
 | ARCH-13 | Medium | deferred | Frontend state is fragmented across Zustand, React Query, localStorage, URL, and server globals; polling is the sync mechanism | product-architecture.md |
 | ARCH-14 | Medium | deferred | Dead code and duplicate logic inventory | product-architecture.md |
@@ -65,7 +80,7 @@ of the price source remains REG-03).
 | AUTO-02 | Medium | partial | Cron auth on `/api/scan` is opt-in theatre; expensive routes are public | ai-automations.md |
 | AUTO-03 | High | partial | Worst-case latency exceeds `maxDuration=60` in decision, scan, and marking | ai-automations.md |
 | AUTO-04 | High | partial | Redis append is non-atomic: crash/timeout can leave a permanent hole or a duplicate | ai-automations.md |
-| AUTO-05 | Medium | deferred | Yahoo is a single point of failure with no retry, failover, coalescing, or negative cache | ai-automations.md |
+| AUTO-05 | Medium | partial | Yahoo is a single point of failure. Sprint 2: bounded retry/backoff, in-flight coalescing, negative cache shipped; no failover provider or circuit breaker yet | ai-automations.md |
 | AUTO-06 | Medium | partial | Marking run: newest-first 40-symbol slice can starve old pending outcomes; no dead-letter | ai-automations.md |
 | AUTO-07 | Low | deferred | No overlap protection on marking/scan/decision (idempotency saves correctness, not cost) | ai-automations.md |
 | AUTO-08 | Medium | deferred | SEC integration: placeholder contact UA, forever caches, uncached unknowns | ai-automations.md |
@@ -111,9 +126,9 @@ of the price source remains REG-03).
 | QUANT-09 | — | partial | Jev hurdle derivation and event marking can silently lose calibration rows | quant.md |
 | QUANT-10 | — | partial | Ledger design vs implementation gaps bias the cohort | quant.md |
 | QUANT-11 | — | deferred | Outcome marking: basis, benchmark, and attrition risks | quant.md |
-| QUANT-12 | — | deferred | n≥50 evidence bar is underpowered; overlap and multiplicity unhandled | quant.md |
-| QUANT-13 | — | deferred | Multiple testing is uncounted in the new system (877-symbol selection included) | quant.md |
-| QUANT-14 | — | deferred | No offline validation harness; CPCV/DSR/PBO/bootstrap/regime claims would be fiction today | quant.md |
+| QUANT-12 | — | partial | n≥50 evidence bar is underpowered; overlap and multiplicity unhandled | quant.md |
+| QUANT-13 | — | partial | Multiple testing is uncounted in the new system (877-symbol selection included) | quant.md |
+| QUANT-14 | — | partial | No offline validation harness; CPCV/DSR/PBO/bootstrap/regime claims would be fiction today | quant.md |
 | QUANT-15 | — | deferred | No portfolio, exit, sizing, or kill criteria; evolutionCheck is unsafe if wired | quant.md |
 | QUANT-16 | — | deferred | Universe/data provenance: survivorship, duplicates, stale/dead symbols | quant.md |
 | QUANT-17 | — | deferred | Research claims lack in-repo provenance; missing spec docs | quant.md |
@@ -145,12 +160,12 @@ of the price source remains REG-03).
 | SEC-04 | High | partial | Unauthenticated evidence poisoning + duplicate financial-effect records | security.md |
 | SEC-05 | Medium | partial | Rate limiting is partial, per-instance and IP-spoofable; expensive routes unlimited | security.md |
 | SEC-06 | Medium | fixed | CSRF defence is SameSite=Lax alone; no Origin/token/content-type check | security.md |
-| SEC-07 | Medium | deferred | Prompt injection via headlines; Jev instructions in user role; unbounded untrusted context | security.md |
+| SEC-07 | Medium | partial | Prompt injection via headlines; Jev instructions in user role; unbounded untrusted context | security.md |
 | SEC-08 | Medium | partial | Public information disclosure: activity, paper trades, risk, config, instance metadata; cacheable sensitive GETs. **Explicitly accepted exposure:** `GET /api/status` and `GET /api/risk` publicly expose kill-switch state/reason, limits and risk durability (read-only, no account data; the guest UI polls them) — accepted 2026-12-13, revisit if the owner wants them operator-gated (that would change the guest Risk page). Activity/stream/paper detail are operator-gated | security.md |
 | SEC-09 | Medium | deferred | Raw eToro portfolio returned to browser and rendered | security.md |
 | SEC-10 | Low | deferred | Session/OIDC hardening gaps (nonce, cookie prefix, key management, revocation) | security.md |
 | SEC-11 | Low | deferred | CSP enforced policy is minimal; Report-Only has `unsafe-inline` and no reporting endpoint | security.md |
-| SEC-12 | Low | deferred | Error/observability hygiene: `String(e)` to clients, no durable audit, sensitive-ish global state | security.md |
+| SEC-12 | Low | partial | Error/observability hygiene: `String(e)` to clients, no durable audit, sensitive-ish global state | security.md |
 | SEC-13 | Low | deferred | Input validation / injection residuals (mostly sound) | security.md |
 | SEC-14 | Medium | deferred | Supply chain: lockfile present, but no CI/audit/SBOM/provenance in staging | security.md |
 | UX-01 | — | fixed | Orb shows hardcoded catalogue counts before data loads and on scan error | ui-ux.md |
@@ -180,12 +195,12 @@ of the price source remains REG-03).
 | REL-01 | Critical | deferred | Ephemeral ledger is the live evidence store | reliability-perf.md |
 | REL-02 | Critical | partial | Safety state (kill-switch, max position) is per-instance memory | reliability-perf.md |
 | REL-03 | High | partial | No idempotency on decision or paper-trade writes | reliability-perf.md |
-| REL-04 | High | deferred | Provider failure handling is fail-closed but has no backoff/circuit-breaker, and uncached failures amplify load | reliability-perf.md |
+| REL-04 | High | partial | Provider failure handling is fail-closed but has no backoff/circuit-breaker, and uncached failures amplify load | reliability-perf.md |
 | REL-05 | High | partial | No price-staleness gate | reliability-perf.md |
 | REL-06 | High | deferred | Backup/restore is manual export only; no restore path | reliability-perf.md |
 | REL-07 | High | partial | Cron surface is unauthenticated-by-default and unmonitored | reliability-perf.md |
 | REL-08 | Medium | deferred | Restart recovery is "start empty" for everything except (future) ledger | reliability-perf.md |
-| REL-09 | Medium | deferred | Corrupt-row skipping in Redis reads hides evidence loss | reliability-perf.md |
+| REL-09 | Medium | partial | Corrupt-row skipping in Redis reads hides evidence loss | reliability-perf.md |
 | REL-10 | Medium | deferred | Single points of failure inventory | reliability-perf.md |
 | PERF-01 | Medium | deferred | Polling cadence multiplies platform latency and function invocations | reliability-perf.md |
 | PERF-02 | Medium | deferred | History MAX payload is 401 KB gz and duplicates series | reliability-perf.md |
@@ -195,9 +210,9 @@ of the price source remains REG-03).
 | PERF-06 | Medium | deferred | No field performance data | reliability-perf.md |
 | PERF-07 | High | partial | Cost gate structurally excludes most of the universe (≈35 bps EUR company passes, ≈185 bps USD company / ≈380 bps crypto fail at €1,000): fee schedule unverified, BUY-eligible subset unpublished. Shipped slice: €1,000 measurement vs paper amount shown side by side, schedule versioned and labelled unverified everywhere; remainder: verify schedule against eToro FR, publish eligible-universe count | reliability-perf.md |
 | PERF-08 | Medium | partial | No spend guardrails. Shipped slice: per-instance `AI_DAILY_CALL_CAP` (unset 200, `0` = none, invalid fails closed, 2-call headroom enforced); remainder: durable cross-instance budget + 80% alert | reliability-perf.md |
-| OBS-01 | High | deferred | No structured logs / correlation IDs: a user-reported failure cannot be traced across provider legs | reliability-perf.md |
+| OBS-01 | High | partial | No structured logs / correlation IDs: a user-reported failure cannot be traced across provider legs | reliability-perf.md |
 | OBS-02 | Medium | partial | Decision reconstruction good in the ledger, incomplete outside it. Shipped slice: provider `ai_usage` recorded per row alongside model/prompt versions and hashes; remainder: app version/commit, leg latencies/statuses, request id, replay limits for hash-only context | reliability-perf.md |
-| OBS-03 | High | deferred | Health ≠ readiness; no freshness/alerting (ephemeral ledger, cron miss, provider 429, stale prices, spend page nobody). `/api/status` exposes risk durability, but nothing alerts on it | reliability-perf.md |
+| OBS-03 | High | partial | Health ≠ readiness; no freshness/alerting (ephemeral ledger, cron miss, provider 429, stale prices, spend page nobody). `/api/status` exposes risk durability, but nothing alerts on it | reliability-perf.md |
 | OBS-04 | Medium | partial | No runbooks. Shipped slice: `experiments-adrs-runbooks.md` (kill-switch/risk unavailable, ledger ephemeral, AI spend spike, secret rotation, provider outage, rollback); remainder: provider-outage matrix, eToro scope/token incident, game-day walkthrough | reliability-perf.md |
 | OBS-05 | Medium | deferred | Client errors invisible: error boundaries exist, no reporting/beacon | reliability-perf.md |
 | TEST-01 | High | partial | No coverage measurement; route handlers and components untested. Shipped slice: `scripts/ztt20.test.ts` regression tests over guards/risk-store/ledger with fake fetch/store; remainder: coverage floor, true route-handler and component tests | reliability-perf.md |

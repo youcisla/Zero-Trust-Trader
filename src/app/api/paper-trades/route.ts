@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { state, logActivity } from "@/lib/state";
-import { loadRiskState } from "@/lib/risk-store";
+import { loadRiskState, riskRecheckVeto } from "@/lib/risk-store";
 import { originAllowed } from "@/lib/guards";
 import { readSession } from "@/lib/crypto";
 import { rateLimit, NO_STORE } from "@/lib/ratelimit";
@@ -160,6 +160,15 @@ export async function POST(req: Request) {
     idempotencyKey: idemKey || undefined,
     note: String(body.note ?? "").slice(0, MAX_NOTE_CHARS),
   };
+  // P2 TOCTOU: kill-switch flipped during price fetch must veto.
+  if (side === "buy") {
+    const fresh = await loadRiskState();
+    // Paper buys do not require durable risk state (existing policy);
+    // veto only on kill-switch / lowered limit, via buyAllowed=true shim.
+    const recheck = riskRecheckVeto(amount, { ...fresh, buyAllowed: true });
+    if (recheck.vetoed)
+      return NextResponse.json({ error: "kill_switch_on", message: recheck.detail }, { status: 403, headers: NO_STORE });
+  }
   state.paperTrades.push(trade);
   logActivity("paper_trade", `PAPER ${side.toUpperCase()} ${ticker} €${amount.toFixed(2)}`, {
     id: trade.id, ticker, side, amount_eur: trade.amountEur, anonymous: !session,

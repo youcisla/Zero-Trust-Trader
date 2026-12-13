@@ -64,8 +64,7 @@ Scale **0–100 per domain; target ≥95 per applicable domain** (mission
 25–31). No points for unavailable evidence: **Current is not credited
 for an unverified Preview** — until Preview verification and
 independent re-review pass, Current reflects local tests/code only and
-is capped accordingly. Baseline = PR #26. Current = PR #28 after P1
-review fixes (local verification only). Target = the ≥95 gate bar;
+is capped accordingly. Baseline = PR #26. Current = Sprint 2 local verification (PR pending G6; Sprint 1 PR #28 merged 15b816ea). Target = the ≥95 gate bar;
 reaching it is a claim that needs production evidence over time, not a
 sprint. **Engineering quality and strategy validity are scored
 separately** — a well-built bot with no measured edge is still a bot
@@ -77,21 +76,21 @@ with no measured edge.
 |---|---|---|---|
 | Safety / fail-closed | 55 | 70 | ≥95 |
 | Risk-state durability | 20 | 55 | ≥95 |
-| AI verdict validation | 35 | 65 | ≥95 |
-| Evidence integrity (ledger) | 50 | 65 | ≥95 |
-| Finance/cost truth | 50 | 60 | ≥95 |
-| Scan/quant honesty (engineering) | 35 | 55 | ≥95 |
-| Security / authorization | 35 | 55 | ≥95 |
+| AI verdict validation | 35 | 70 | ≥95 |
+| Evidence integrity (ledger) | 50 | 68 | ≥95 |
+| Finance/cost truth | 50 | 65 | ≥95 |
+| Scan/quant honesty (engineering) | 35 | 60 | ≥95 |
+| Security / authorization | 35 | 60 | ≥95 |
 | Automations | 20 | 50 | ≥95 |
 | UI provenance / a11y | 50 | 55 | ≥95 |
 | Docs / regulatory readiness | 20 | 40 | ≥95 |
-| Tests / CI | 45 | 55 | ≥95 |
-| Reliability / observability | 25 | 40 | ≥95 |
+| Tests / CI | 45 | 62 | ≥95 |
+| Reliability / observability | 25 | 50 | ≥95 |
 
 Why Current is not higher: durable storage is not yet provisioned in
 production (BUY fail-closed until then), Preview/re-review are pending,
 there is no Next.js CI job, legal/licensing questions (REG-01/03/04)
-are unresolved, and 96 of 176 findings remain deferred (176 = every
+are unresolved, and 81 of 176 findings remain deferred (176 = every
 finding ID in the eight audits, RSI-14 excluded as an indicator name). Scores move
 only with evidence: Preview verification, re-review pass, production
 observation.
@@ -114,7 +113,7 @@ read as strategy validity.
 
 - **G0 Evidence** — baseline, inventory, findings register, frozen
   rubrics. IN PROGRESS: register complete against the audits
-  (12 fixed / 68 partial / 96 deferred of 176; G5 re-review caught
+  (13 fixed / 82 partial / 81 deferred of 176 after Sprint 2; G5 re-review caught
   12 omitted reliability-perf IDs, now added); before/after
   screenshots and full evidence pack still outstanding.
 - **G1 Engineering** — critical/high fixes with regression tests, local
@@ -124,7 +123,9 @@ read as strategy validity.
 - **G2 Quant** — strategy validity evidence (edge after costs,
   calibration). NOT PASSED: no measured edge; research mode.
 - **G3 Replay** — offline replay / CPCV-DSR-PBO harness on historical
-  data. NOT DONE: no harness exists; claims would be fiction today.
+  data. HARNESS BUILT Sprint 2 (`src/lib/validation.ts`, 17 fixture
+  tests) but NOT PASSED: never run on real point-in-time data, no trial
+  registry, costs unmeasured; claims would still be fiction today.
 - **G4 Shadow/paper** — shadow/paper observation over real elapsed
   time. **BLOCKED_PENDING_OBSERVATION**: cannot be passed by code;
   needs the durable ledger running and outcomes resolving over time.
@@ -137,7 +138,8 @@ read as strategy validity.
   SEC-08 accepted exposure). Final confirmation on the new head
   pending; G5 not passed until then.
 - **G6 Owner authorization** — explicit owner yes to merge/deploy.
-  **NOT GRANTED**: do not merge PR #28. Production-affecting merge
+  Granted for Sprint 1 PR #28 (merged 15b816ea, live verified).
+  **NOT GRANTED for Sprint 2**: do not merge the Sprint 2 PR. Production-affecting merge
   needs implementation → independent review → tests → PR → isolated
   Preview → Preview verification → owner approval → merge → live
   verification, in that order.
@@ -186,28 +188,40 @@ knowingly:
 
 ## Task graph (next, in order)
 
-1. G5 final confirmation of PR #28 after the doc fixes; fix blockers.
-2. Preview verification on the PR head (G1).
-3. Owner: pre-merge checklist above; merge decision (G6). Then verify
-   production risk durability + cron marking.
-4. G4 shadow/paper observation once durable ledger runs
-   (BLOCKED_PENDING_OBSERVATION until then); G2/G3 quant/replay work.
-5. Deferred findings by severity — see `findings-register.md`
-   (structured AI output, provider retries/circuit-breaker, per-user
-   state or Postgres, backup/restore, CI/SBOM when `workflows`
-   permission exists, legal review REG-01/03/04/06/08).
-6. Evidence accumulation; no edge claim before the pre-registered bar.
+Sprint 2 metrics (2026-12-14): scope = AI trust boundary, finance/
+ledger integrity, G3 validation harness, provider reliability/
+observability. Findings 12/68/96 → 13 fixed / 82 partial / 81 deferred
+(15 deferred findings advanced, 1 fixed). Tests 94 → 157 (+63),
+typecheck/lint/build green locally (1 pre-existing lint warning).
+Blocked unchanged: Upstash/KV + `CRON_SECRET` + `OWNER_ETORO_SUB`
+(owner), eToro scope narrowing/rotation (owner), legal/licensing
+REG-01/03/04, paid data, G4 observation time, Next CI `workflows`
+permission. Effective model Muse Spark (free plan; Wonder
+compliance UNVERIFIED/NON-COMPLIANT, owner-approved continuation).
 
-## Execution state (resume point)
+Execution method (2026-12-14): XQC-SWARM was applied to Sprint 2
+execution — 4 implementer slices in parallel with distinct file
+ownership, then adversarial review, then re-review, with the
+coordinator integrating and verifying — and a standing rule
+"Coding work — XQC-SWARM, always" was added to `AGENTS.md`,
+subordinate to gates G0–G6, the safety rules, the Frontier Model
+Policy, and unslop. Original summary vendored at
+`.agents/skills/xqc-swarm/` and `.claude/skills/xqc-swarm/`;
+upstream https://github.com/malonehedges/XQC-SWARM/blob/main/SKILL.md
+(no licence found upstream, so summary + attribution/link only,
+no verbatim copy). This note changes no finding counts or scores.
 
-Sprint implemented on staging `~/workspace/ztt-next` from main `a10b8b42`;
-PR #28 (`fix/ztt-2.0-sprint`, first head `be4b6042`) opened, independent
-review BLOCKED it with P1-1…P1-7; P1 fixes applied (`0a570e63`);
-G5 re-review APPROVE WITH FIXES docs-only; register completed to
-176 IDs + canonical `AGENTS.md` ZTT 2.0 section + cheap P2s applied
-on the same branch (see PR body). Effective model for the P1-fix and
-doc-fix tasks: Muse Spark (`meta/muse-spark`) under the owner
-decision recorded above; re-verify next session. Stop at
-ready-for-owner-approval — **no merge without G6**. If resuming:
-check the PR, Preview status, G5 final confirmation, and
-`findings-register.md` statuses before touching code.
+1. Independent adversarial review of Sprint 2; fix blockers.
+2. PR + Preview verification (no credit for unverified Preview);
+   confirm DeepSeek/Jev return pinned model ids + JSON mode on first
+   live decision, else votes fail closed by design.
+3. Owner G6 decision on Sprint 2 PR; then live verification.
+4. Owner: pre-merge checklist above (still open from Sprint 1).
+5. G4 shadow/paper observation once durable ledger runs
+   (BLOCKED_PENDING_OBSERVATION until then); pre-register evidence bar
+   using validation.ts power helpers (n=50 detects only ~0.40R at sd 1R;
+   0.1R needs n≈785, ≈2,369 Bonferroni over 877) before any claim.
+6. Deferred findings by severity — per-user state/Postgres, backup/
+   restore, alerting, route correlation IDs, structured-output live
+   proof, CI/SBOM when `workflows` permission exists, legal review.
+7. Evidence accumulation; no edge claim before the pre-registered bar.

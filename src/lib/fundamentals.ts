@@ -195,8 +195,8 @@ async function secFundamentals(ticker: string): Promise<FundamentalsResult> {
       applicable: true,
       period,
     };
-  } catch (e) {
-    return { ...base, reason: String(e) };
+  } catch {
+    return { ...base, reason: "fundamentals provider unavailable (raw error not exposed)" };
   }
 }
 

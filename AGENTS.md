@@ -218,6 +218,58 @@ credible edge after costs, say so and keep research mode. Scores
 are 0–100 per domain, target ≥95, no points for unavailable
 evidence, engineering scored separately from strategy validity.
 
+## Coding work — XQC-SWARM, always
+
+Every coding task runs the **XQC-SWARM** method (owner instruction,
+2026-12-14): split the work into parallel slices, each owned by a
+distinct agent with distinct files (no two agents editing the same
+file at once), and a coordinator who integrates the slices,
+resolves conflicts, and owns final verification. Independent
+review stays separate from implementation (G5). A bare "swarm"
+instruction with no new task means: continue the last unfinished
+task this way — resume from recorded state, do not restart or
+re-ask what was already decided.
+
+Standard of finish: **cook / giga-cook** — complete, integrated,
+verified work, not half-done slices left for the owner to assemble.
+The opposite failure is **overcooked**: scope, abstraction, or
+ceremony beyond what the task earns. When work turns overcooked,
+cancel or simplify that slice rather than pushing it through;
+simplicity rules above still apply.
+
+**Astra'd — never silently substitute.** If a step calls for Astra
+and Astra is unavailable, say so plainly and stop or hand off;
+never quietly swap in another model and present the result as
+Astra's. In this runtime Astra is unavailable and the effective
+model is Muse Spark, which the owner has approved continuing
+with (see the Frontier Model Policy above). Only if the owner
+explicitly requires Astra for a task: leave a short handoff
+(state, files, next step) and stop that task instead of
+substituting. The same honesty applies to any model switch:
+record the effective model per task, and when the model changes
+mid-task, leave a short handoff — what is done, what is verified,
+what remains — so the next model resumes without repeating work.
+
+**Proof updates:** report evidence, not claims — diff summary,
+tests/typecheck/lint/build results, Preview/live verification,
+and what is still unverified — as slices land and at handoff.
+
+This rule is **subordinate** to the ZTT 2.0 gates G0–G6, the hard
+safety rules above, the Universal Frontier Model Policy, and
+unslop for UI work: XQC-SWARM decides how coding work is split
+and finished, never whether a gate, safety rule, model rule, or
+UI rule applies. In particular it never authorises merging or
+deploying without G6 owner approval.
+
+An original summary of the method is vendored at
+`.agents/skills/xqc-swarm/` and `.claude/skills/xqc-swarm/`.
+Upstream: XQC-SWARM by malonehedges,
+https://github.com/malonehedges/XQC-SWARM/blob/main/SKILL.md —
+no licence was found in the upstream repo (checked
+`LICENSE`/`LICENSE.md`/`COPYING`, 2026-12-14), so the vendored
+copy is an original summary with attribution and link only;
+never copy upstream text verbatim into this repo.
+
 ## Where things live
 
 - `src/app/` — App Router pages (`/` Overview, `/markets`,
