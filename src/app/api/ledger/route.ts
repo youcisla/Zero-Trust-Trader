@@ -29,7 +29,7 @@ export async function GET(req: Request) {
         // which env pair matched) without exposing anything.
         configured: ledgerConfigBooleans(),
         evidence: evidenceSummary(decisions, outcomes),
-        note: "Demo/paper measurement ledger. Every decision incl. NO_TRADE is recorded; no order is placed from it. Fees in cost estimates are unverified.",
+        note: "paper trading measurement ledger. Every decision incl. NO_TRADE is recorded; no order is placed from it. Fees in cost estimates are unverified.",
         as_of: new Date().toISOString(),
       },
       { headers: NO_STORE },

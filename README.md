@@ -4,7 +4,8 @@
 **Repo:** https://github.com/youcisla/Zero-Trust-Trader
 **Sign in:** https://youcisla-trade-bot.vercel.app/login
 
-> **Not financial advice. Demo / paper only. You can lose money. No profit
+> **Not financial advice. Real account read-only by default, Demo optional;
+> paper trading places no real orders. You can lose money. No profit
 > is promised — anywhere in this app, this README, or its docs. Nothing here
 > places a Real order; live trading is disabled (`live_trading_enabled: false`
 > in `/api/status`).**
@@ -28,9 +29,9 @@ with the evidence shown for every claim.
   eToro OAuth SSO + PKCE, JWKS-validated ID token, access token only in an
   encrypted httpOnly cookie. After connecting you land on `/portfolio?connected=1`
   with your balance, positions and trades — never on raw JSON; errors
-  land on `/login?error=<code>`. Demo is the
-  default; Real is **read-only** too. This app cannot place orders or create
-  eToro accounts.
+  land on `/login?error=<code>`. Your **Real account is the default view,
+  read-only**; Demo is an optional toggle. This app cannot place orders
+  or create eToro accounts.
 - **AI decisions** — DeepSeek and Jev (via OpenRouter) are **votes only**.
   Deterministic gates plus a Risk veto decide; both AIs fail closed
   (`not_run` = NO_TRADE) when their keys are missing.
@@ -76,7 +77,7 @@ not the live app. Do not add new features to it.
 | `GET /portfolio` | eToro balance/positions/trades (OAuth success lands here: `/portfolio?connected=1`) |
 | `GET /evidence` | Measurement-ledger evidence (honest n / empty state until outcomes resolve) |
 | `GET /risk` | Risk limits, kill-switch, activity, setup checklist |
-| `GET /login` | Dedicated eToro sign-in portal (Demo / Real read-only choice; OAuth errors land here: `/login?error=<code>`) |
+| `GET /login` | Dedicated eToro sign-in portal (Real read-only by default, Demo optional; OAuth errors land here: `/login?error=<code>`) |
 | `GET /api/universe?q=&category=&page=` | Searchable 877-symbol catalogue + counts; `withPrices=1` adds Yahoo prices for the page |
 | `GET /api/scan` | Cross-asset momentum scan (batched sample, honestly reported as scanned N of M), paper-only |
 | `GET /api/status` | Mode, configured flags, risk limits (never secret values) |
@@ -140,10 +141,19 @@ in Vercel → Settings → Environment Variables; never commit values.
 - Never merge to `main` anything touching live trading, real money or
   broker keys without a separate explicit owner yes each time, and never
   merge with red CI or an unresolvable conflict.
-- Hard rules: Demo/paper labels stay; no profit claims; no secrets in the
+- Hard rules: account/paper labels stay honest; no profit claims; no secrets in the
   repo; fail closed; no live broker order endpoint. See `AGENTS.md`.
 
+## Design rule
+
+UI work always runs the unslop audit → direction → passes method.
+See [docs/unslop.md](docs/unslop.md).
+
 ## Third-party notices
+
+- **unslop** — UI design skill/method by Damir Sokolovsky
+  ([@heydamir](https://x.com/heydamir)), licensed **CC BY 4.0**:
+  https://github.com/heydamir/unslop
 
 - **TradingView Lightweight Charts** — Copyright TradingView, Inc., licensed
   under the **Apache License 2.0**. The chart attribution logo stays enabled.

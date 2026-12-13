@@ -40,8 +40,8 @@ try {
   const home = await get("/");
   check("GET / is 200", home.status === 200, `HTTP ${home.status}`);
   check(
-    "GET / carries Demo/Paper labelling",
-    /demo/i.test(home.text) && /paper/i.test(home.text),
+    "GET / carries Real read-only + paper labelling",
+    /real account/i.test(home.text) && /paper/i.test(home.text),
   );
 
   const login = await get("/login");
@@ -54,6 +54,11 @@ try {
     "/api/status is paper-only with live trading disabled",
     status.json?.live_trading_enabled === false && status.json?.trading_mode === "paper-only",
     `live_trading_enabled=${status.json?.live_trading_enabled} trading_mode=${status.json?.trading_mode}`,
+  );
+  check(
+    "/api/status defaults to the Real account view",
+    status.json?.account_default === "real",
+    `account=${status.json?.account} account_default=${status.json?.account_default}`,
   );
 
   const universe = await get("/api/universe?q=apple");

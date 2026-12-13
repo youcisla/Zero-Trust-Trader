@@ -21,11 +21,11 @@ export function MarketsClient() {
   return (
     <>
       <div>
-        <h1 className="text-2xl font-bold">Markets</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Markets</h1>
         <p className="text-sm text-muted-foreground">
-          Every market you can search — forex, crypto, companies, ETFs, indices, commodities and
-          bonds. Pick one to open its decision page. Demo / paper only; a listing here is a
-          catalogue entry, not a recommendation.
+          The catalogued symbols — forex, crypto, companies, ETFs, indices, commodities and
+          bonds. Pick one to open its decision page. A listing here is a catalogue entry, not a
+          recommendation.
         </p>
       </div>
       <UniverseBrowser />

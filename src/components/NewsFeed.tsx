@@ -24,7 +24,7 @@ export function NewsFeed({ symbol }: { symbol?: string } = {}) {
           <Newspaper className="size-5" /> News{symbol ? ` for ${symbol}` : ""} — with sources
         </CardTitle>
         <CardDescription>
-          Real-time RSS (Google News + Yahoo Finance). Sentiment is a crude keyword count — noisy, not a fact.
+          News with sources (Google News + Yahoo Finance RSS). Sentiment is a crude keyword count — noisy, not a fact.
           {data ? ` ${data.total} headlines · sentiment ${data.sentimentScore ?? data.sentiment_score ?? "unknown"} (+${data.pos}/−${data.neg}).` : ""}
         </CardDescription>
       </CardHeader>

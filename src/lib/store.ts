@@ -1,16 +1,20 @@
 import { create } from "zustand";
 
-export type Account = "demo" | "real";
+import { DEFAULT_ACCOUNT, isAccount, type Account } from "./account";
+
+export type { Account };
 export type Timeframe = "1D" | "1W" | "1M" | "1Y" | "ALL";
 
-const ACCOUNT_KEY = "ztt-account";
+// v2 key: the old key stored the former Demo default, so it is ignored.
+// A fresh connection defaults to Real (read-only); Demo is opt-in.
+const ACCOUNT_KEY = "ztt-account-v2";
 
 type UiState = {
   theme: "dark" | "light";
   setTheme: (t: "dark" | "light") => void;
   account: Account;
   setAccount: (a: Account) => void;
-  /** Restore the persisted Demo/Real choice (call from an effect, post-hydration). */
+  /** Restore the persisted Real/Demo choice (call from an effect, post-hydration). */
   hydrateAccount: () => void;
   ticker: string;
   setTicker: (t: string) => void;
@@ -38,9 +42,9 @@ export const useUi = create<UiState>()((set) => ({
     }
     set({ theme });
   },
-  account: "demo",
+  account: DEFAULT_ACCOUNT,
   setAccount: (account) => {
-    // Persist so the Demo/Real choice survives the eToro OAuth redirect.
+    // Persist so the Real/Demo choice survives the eToro OAuth redirect.
     try {
       window.localStorage.setItem(ACCOUNT_KEY, account);
     } catch {
@@ -51,9 +55,9 @@ export const useUi = create<UiState>()((set) => ({
   hydrateAccount: () => {
     try {
       const saved = window.localStorage.getItem(ACCOUNT_KEY);
-      if (saved === "demo" || saved === "real") set({ account: saved });
+      if (isAccount(saved)) set({ account: saved });
     } catch {
-      /* keep the Demo default */
+      /* keep the Real default */
     }
   },
   ticker: "USO",

@@ -15,12 +15,12 @@ export function SetupChecklist({ status }: { status: StatusResponse | undefined 
       hint: "Not configured yet — the site owner needs to finish the eToro app setup before sign-in can start.",
     },
     {
-      label: "DeepSeek — main AI (Free)",
+      label: "DeepSeek — AI vote 1",
       ok: status?.configured.deepseek,
       hint: "Not configured — AI decisions will say NO_TRADE until it is set up.",
     },
     {
-      label: "Jev — Premium probability vote",
+      label: "Jev — AI vote 2, probability",
       ok: status?.configured.jev_openrouter,
       hint: "Not configured — AI decisions will say NO_TRADE until it is set up.",
     },

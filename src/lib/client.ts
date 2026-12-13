@@ -11,6 +11,9 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 export type StatusResponse = {
   app: string;
   mode: string;
+  account?: string;
+  account_default?: string;
+  account_label?: string;
   trading_mode: string;
   live_trading_enabled: boolean;
   connected: boolean;

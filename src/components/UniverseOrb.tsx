@@ -33,11 +33,11 @@ export type OrbEntry = {
  *  category only — deliberately no red/green performance coding. */
 export const ORB_CATEGORIES: Omit<OrbEntry, "count">[] = [
   { id: "forex", label: "Forex", colorDark: "#38bdf8", colorLight: "#0369a1" },
-  { id: "crypto", label: "Crypto", colorDark: "#a78bfa", colorLight: "#6d28d9" },
+  { id: "crypto", label: "Crypto", colorDark: "#7dd3fc", colorLight: "#075985" },
   { id: "companies", label: "Companies / shares", colorDark: "#2dd4bf", colorLight: "#0f766e" },
   { id: "etfs", label: "ETFs", colorDark: "#fbbf24", colorLight: "#b45309" },
-  { id: "indices", label: "Indices", colorDark: "#f472b6", colorLight: "#be185d" },
-  { id: "commodities", label: "Commodities", colorDark: "#fb923c", colorLight: "#c2410c" },
+  { id: "indices", label: "Indices", colorDark: "#cbd5e1", colorLight: "#64748b" },
+  { id: "commodities", label: "Commodities", colorDark: "#d6a35c", colorLight: "#92400e" },
   { id: "bonds", label: "Bonds / rates", colorDark: "#94a3b8", colorLight: "#475569" },
 ];
 
@@ -57,7 +57,7 @@ export const DEFAULT_ORB_COUNTS: Record<string, number> = {
 const EXTRA_COLORS = [
   { colorDark: "#facc15", colorLight: "#a16207" },
   { colorDark: "#60a5fa", colorLight: "#1d4ed8" },
-  { colorDark: "#e879f9", colorLight: "#a21caf" },
+  { colorDark: "#94a3b8", colorLight: "#475569" },
 ];
 
 function cleanCount(value: unknown): number {
@@ -472,7 +472,7 @@ export default function UniverseOrb({ counts, total, universeTotal, scanned, ava
 
       <div className="min-w-0">
         <h2 className="text-base font-semibold">
-          Every market, one catalogue
+          Catalogue coverage
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
           {catalogueTotal.toLocaleString()} symbols across {classCount} asset{" "}

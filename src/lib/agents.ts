@@ -19,7 +19,7 @@ export const AGENT_LIST = [
   { id: "chief", job: "Weigh scout vs skeptic, with costs + French tax", mayNot: "Place or size an order" },
   { id: "risk", job: "Position size, stop, daily loss, kill-switch — veto power", mayNot: "Be overridden by any other agent" },
   { id: "jury", job: "Final verdict BUY/HOLD/SELL, with citations", mayNot: "Place or size an order" },
-  { id: "portfolio", job: "Read the eToro Demo portfolio (read-only)", mayNot: "Trade or withdraw" },
+  { id: "portfolio", job: "Read the eToro Real portfolio by default, Demo optional (read-only)", mayNot: "Trade or withdraw" },
   { id: "execution", job: "Paper trades only; live = manual ticket", mayNot: "Send a live order" },
   { id: "monitor", job: "Watch the audit log; trip the kill-switch on a limit breach", mayNot: "Trade" },
   { id: "evolution", job: "Champion-challenger, purged walk-forward, frozen rules", mayNot: "Re-tune on the same data that killed the champion" },

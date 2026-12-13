@@ -16,10 +16,23 @@ const deps = {
   hashSubject: (sub: string) => `hash:${sub}`,
 };
 
+// No account in the signed payload (older flow) defaults to Real.
 const rawCookie = `${encodeURIComponent("state1.verifier1")}.sig`;
 const ok = await processCallback({ code: "auth-code", state: "state1", rawCookie }, deps);
-assert.equal(ok.location, "/portfolio?connected=1", "success must 302 to portfolio");
+assert.equal(ok.location, "/portfolio?connected=1&account=real", "success must 302 to portfolio, Real by default");
 assert.ok(ok.sessionCookie?.includes("tok123"), "session cookie must be set");
+assert.ok(decodeURIComponent(ok.sessionCookie ?? "").includes('"a":"real"'), "session must store the Real default");
+
+// Explicit Demo choice survives the OAuth redirect, labelled Demo.
+const demoCookie = `${encodeURIComponent("state1.verifier1.demo")}.sig`;
+const demo = await processCallback({ code: "auth-code", state: "state1", rawCookie: demoCookie }, deps);
+assert.equal(demo.location, "/portfolio?connected=1&account=demo");
+assert.ok(decodeURIComponent(demo.sessionCookie ?? "").includes('"a":"demo"'), "session must store the explicit Demo choice");
+
+// Garbage account in the payload falls back to Real, never silent Demo.
+const junkCookie = `${encodeURIComponent("state1.verifier1.junk")}.sig`;
+const junk = await processCallback({ code: "auth-code", state: "state1", rawCookie: junkCookie }, deps);
+assert.equal(junk.location, "/portfolio?connected=1&account=real");
 
 const bad = await processCallback({ code: "auth-code", state: "wrong", rawCookie }, deps);
 assert.equal(bad.location, "/login?error=invalid_state");
@@ -31,4 +44,4 @@ const denied = await processCallback(
 );
 assert.equal(denied.location, "/login?error=etoro_denied");
 
-console.log("test-callback: PASS (success -> /portfolio?connected=1 + cookie; failures -> /login?error=…)");
+console.log("test-callback: PASS (success -> /portfolio?connected=1&account=real|demo + cookie; failures -> /login?error=…)");

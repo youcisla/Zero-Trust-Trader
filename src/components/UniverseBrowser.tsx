@@ -50,7 +50,7 @@ export function UniverseBrowser() {
   return (
     <Card id="universe">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><Search className="size-5" /> Every market — search the full universe</CardTitle>
+        <CardTitle className="flex items-center gap-2"><Search className="size-5" /> Search the catalogue</CardTitle>
         <CardDescription>
           {data
             ? `${data.universe_total.toLocaleString()} symbols catalogued (${Object.entries(data.counts).filter(([k]) => k !== "all").map(([k, v]) => `${k} ${v}`).join(" · ")}). Prices from Yahoo Finance, fetched in batches — this page scanned ${data.scanned} of ${data.scanned_of} shown, as of ${new Date(data.as_of).toLocaleTimeString()}. Click a row to open its decision page (chart, safety checks, AI votes, paper ticket).`
@@ -61,7 +61,7 @@ export function UniverseBrowser() {
         <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); setQ(input.trim()); setPage(1); }}>
           <label htmlFor="universe-q" className="sr-only">Search symbols</label>
           <input id="universe-q" value={input} onChange={(e) => setInput(e.target.value)}
-            placeholder="Search everything: Apple, EUR/USD, Bitcoin, CAC, gold…"
+            placeholder="Search symbols: Apple, EUR/USD, Bitcoin, CAC, gold…"
             className="h-10 min-w-0 flex-1 rounded-md border border-input bg-transparent px-3 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
           <Button type="submit">Search</Button>
           {q && <Button type="button" variant="outline" onClick={() => { setQ(""); setInput(""); setPage(1); }}>Clear</Button>}

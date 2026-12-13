@@ -7,24 +7,24 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
 export const metadata: Metadata = {
   metadataBase: new URL("https://youcisla-trade-bot.vercel.app"),
-  title: "Zero-Trust Trader — Demo / Paper Trading Dashboard",
+  title: "Zero-Trust Trader — markets, decisions and evidence",
   description:
-    "A decision-first dashboard for markets, AI decisions and your eToro Demo portfolio — in plain language, with the evidence shown for every claim. Demo / paper only. Not financial advice. You can lose money.",
-  keywords: ["trading", "eToro", "Demo", "paper trading", "DeepSeek", "Jev", "dashboard"],
+    "Markets, AI decisions with the evidence shown, and your eToro Real portfolio read-only by default (Demo optional). Paper trading — no real orders are placed. Not financial advice. You can lose money.",
+  keywords: ["trading", "eToro", "Real account read-only", "Demo optional", "paper trading", "DeepSeek", "Jev", "dashboard"],
   authors: [{ name: "Zero-Trust Trader" }],
   openGraph: {
-    title: "Zero-Trust Trader — Demo / Paper Trading Dashboard",
+    title: "Zero-Trust Trader — markets, decisions and evidence",
     description:
-      "Decision-first dashboard: market scan, ranked strategies, DeepSeek + Jev AI decisions, real-time news with sources. Demo / paper only.",
+      "Market scan, ranked strategies, DeepSeek + Jev decisions, news with sources. Real account read-only by default, Demo optional. Paper trading — no real orders.",
     url: "https://youcisla-trade-bot.vercel.app",
     siteName: "Zero-Trust Trader",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "Zero-Trust Trader — Demo / Paper Trading Dashboard",
+    title: "Zero-Trust Trader — markets, decisions and evidence",
     description:
-      "Market scan, ranked strategies, DeepSeek + Jev decisions, news with sources. Demo / paper only. Not financial advice.",
+      "Market scan, ranked strategies, DeepSeek + Jev decisions, news with sources. Paper trading — no real orders. Not financial advice.",
   },
   icons: { icon: "/logo.svg" },
   robots: { index: true, follow: true },

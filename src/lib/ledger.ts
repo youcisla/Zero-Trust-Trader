@@ -1,7 +1,7 @@
 // Measurement ledger core (Swarm 2, bot-logic.md + ledger design).
 //
 // Records EVERY decision, including NO_TRADE, so the bot can prove or
-// disprove an edge instead of asserting one. Paper/Demo only: a ledger
+// disprove an edge instead of asserting one. Paper trading only: a ledger
 // row never places an order. No secrets, no eToro account identifiers,
 // no session data, no raw AI text / headlines (hashes only) in rows.
 //

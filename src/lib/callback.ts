@@ -3,6 +3,7 @@
 // The browser must NEVER land on raw JSON after connecting: success and
 // failure both redirect to a human page (/portfolio on success,
 // /login on failure), which shows a human message.
+import { parseAccount } from "./account";
 
 export type CallbackDeps = {
   exchangeCode: (code: string, verifier: string) => Promise<{ access_token?: string; id_token?: string }>;
@@ -31,7 +32,10 @@ export async function processCallback(
     const raw = input.rawCookie;
     const sig = raw.split(".").slice(-1)[0] ?? "";
     const payload = decodeURIComponent(raw.slice(0, raw.length - sig.length - 1));
-    const [savedState, verifier] = payload.split(".", 2);
+    const [savedState, verifier, savedAccount] = payload.split(".", 3);
+    // Chosen account travels in the signed OAuth payload so it survives
+    // the redirect. Missing/invalid = Real, the default on connection.
+    const account = parseAccount(savedAccount);
     if (!raw || !deps.verifySigned(payload, sig) || savedState !== input.state || !input.code || !verifier) {
       return fail("invalid_state");
     }
@@ -47,10 +51,10 @@ export async function processCallback(
     }
     const nowSec = Math.floor(Date.now() / 1000);
     return {
-      location: "/portfolio?connected=1",
+      location: `/portfolio?connected=1&account=${account}`,
       sessionCookie: encodeURIComponent(
         deps.encryptSession(
-          JSON.stringify({ t: tok.access_token, u: subHash, iat: nowSec, exp: nowSec + 3600 }),
+          JSON.stringify({ t: tok.access_token, u: subHash, iat: nowSec, exp: nowSec + 3600, a: account }),
         ),
       ),
     };

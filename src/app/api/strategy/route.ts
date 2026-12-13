@@ -13,7 +13,7 @@ export async function GET() {
     selected_id: sid,
     strategy: getStrategy(sid),
     all: rankedStrategies(),
-    note: "Auto runs Demo/paper only. Choosing a strategy never enables live trading.",
+    note: "Auto runs Paper trading, no real orders. Choosing a strategy never enables live trading.",
   });
 }
 
@@ -40,7 +40,7 @@ export async function POST(req: Request) {
       );
     }
     state.selectedStrategyId = sid;
-    logActivity("strategy", `Strategy selected: ${s.name} (score ${s.total}/100) — Demo/paper only`);
+    logActivity("strategy", `Strategy selected: ${s.name} (score ${s.total}/100) — Paper trading, no real orders`);
     return NextResponse.json({ selected_id: sid, strategy: s }, { headers: NO_STORE });
   } catch (e) {
     return NextResponse.json({ error: "strategy_unavailable", message: String(e) }, { status: 502 });

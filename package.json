@@ -11,7 +11,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node --import ./scripts/test-register.mjs --test scripts/*.test.ts && node scripts/test-callback.ts",
+    "test": "node --import ./scripts/test-register.mjs --test scripts/*.test.ts && node --import ./scripts/test-register.mjs scripts/test-callback.ts",
     "smoke": "node scripts/smoke.mjs"
   },
   "dependencies": {

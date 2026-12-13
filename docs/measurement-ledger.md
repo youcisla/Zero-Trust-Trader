@@ -2,7 +2,7 @@
 
 The measurement ledger records every decision, including `NO_TRADE`,
 so the bot can prove or disprove an edge instead of asserting one.
-Demo/paper only: a ledger row never places an order, and no evidence
+Paper trading only: a ledger row never places an order, and no evidence
 claim is made until enough outcomes resolve (n ≥ 50).
 
 By default the ledger is **ephemeral**: in-memory on one server

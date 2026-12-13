@@ -3,20 +3,28 @@ import { cookies } from "next/headers";
 import { state } from "@/lib/state";
 import { appSecretConfigured, readSession } from "@/lib/crypto";
 import { NO_STORE } from "@/lib/ratelimit";
+import { accountLabel } from "@/lib/account";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
   const jar = await cookies();
+  const session = readSession(jar.get("ztt_etoro")?.value);
+  const account = session?.a ?? "real";
   return NextResponse.json(
     {
       app: "Zero-Trust Trader v6 (Next.js)",
-      mode: "demo",
+      // Real account is the default view on connection (read-only);
+      // Demo is optional. Trading itself stays paper-only.
+      mode: `${account}-read-only`,
+      account,
+      account_default: "real",
+      account_label: accountLabel(account),
       trading_mode: "paper-only",
       live_trading_enabled: false,
       live_trading_note:
         "Live/Real trading is NOT enabled. Live orders are manual tickets only — nothing here places a Real order.",
-      connected: readSession(jar.get("ztt_etoro")?.value) != null,
+      connected: session != null,
       configured: {
         etoro_client: Boolean(process.env.ETORO_CLIENT_ID),
         etoro_redirect_uri: Boolean(process.env.ETORO_REDIRECT_URI),
