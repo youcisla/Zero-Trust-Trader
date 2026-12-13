@@ -132,21 +132,39 @@ export const UNIVERSE_COUNTS: Record<string, number> = UNIVERSE.reduce(
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 
+// fast-anything profile (2026-12-13): searchUniverse was 31.8% of the
+// representative CPU workload, almost all of it re-normalising every
+// symbol/name/alias/tag and rebuilding haystacks on every query. The
+// catalogue is static, so normalise once at module load. Behaviour is
+// identical (same scoring, same stable order); a Rust napi port was
+// also verified (629/629 replayed calls, 1.5x) but stays optional and
+// disabled in production because native bindings do not deploy reliably
+// on Vercel serverless — see docs/fast-anything.md.
+type SearchEntry = {
+  i: Instrument; symbol: string; name: string; aliases: string[]; haystack: string;
+};
+const SEARCH_INDEX: SearchEntry[] = UNIVERSE.map((i) => {
+  const symbol = norm(i.symbol), name = norm(i.name);
+  const aliases = (i.aliases ?? []).map(norm);
+  return {
+    i, symbol, name, aliases,
+    haystack: [symbol, name, ...aliases, ...i.tags.map(norm)].join(" "),
+  };
+});
+
 /** Ranked search: exact symbol/alias/name first, then prefix, then substring. */
 export function searchUniverse(q = "", category = "all"): Instrument[] {
   const needle = norm(q);
-  const pool = UNIVERSE.filter((i) => category === "all" || i.category === category);
-  if (!needle) return pool;
+  const pool = SEARCH_INDEX.filter((e) => category === "all" || e.i.category === category);
+  if (!needle) return pool.map((e) => e.i);
   const tokens = needle.split(" ");
+  const qLower = q.trim().toLowerCase();
   const scored: { i: Instrument; score: number }[] = [];
-  for (const i of pool) {
-    const symbol = norm(i.symbol), name = norm(i.name);
-    const aliases = (i.aliases ?? []).map(norm);
-    const haystack = [symbol, name, ...aliases, ...i.tags.map(norm)].join(" ");
+  for (const { i, symbol, name, aliases, haystack } of pool) {
     // Every token must appear somewhere (so "france cac" narrows, not widens).
     if (!tokens.every((t) => haystack.includes(t))) continue;
     let score = 0;
-    if (symbol === needle || i.symbol.toLowerCase() === q.trim().toLowerCase()) score += 100;
+    if (symbol === needle || i.symbol.toLowerCase() === qLower) score += 100;
     if (aliases.includes(needle)) score += 90;
     if (i.category === "indices" && aliases.includes(needle)) score += 5; // "france" -> CAC 40 first
     if (name === needle) score += 80;

@@ -95,3 +95,23 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+# >>> fast-anything: bot.news_scan.score >>>
+# Uses the verified Rust port. FAST_ANYTHING_DISABLE=1 runs the Python above instead.
+# Undo with:  fast-anything disable bot.news_scan.score
+def _fast_anything_load():
+    import os, sys
+    if os.environ.get("FAST_ANYTHING_DISABLE"):
+        return None
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    for lib in (os.path.join(root, ".fast", "lib"), os.path.join(root, "fast-anything", "lib")):
+        if os.path.isdir(lib) and lib not in sys.path:
+            sys.path.append(lib)
+    try:
+        from fa_bot_news_scan_score import score
+    except ImportError:
+        return None
+    return score
+score = _fast_anything_load() or score
+del _fast_anything_load
+# <<< fast-anything: bot.news_scan.score <<<

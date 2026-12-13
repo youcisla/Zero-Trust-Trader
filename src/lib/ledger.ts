@@ -545,69 +545,92 @@ export type EvidenceSummary = {
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
 export function evidenceSummary(decisions: DecisionRow[], outcomes: OutcomeRow[]): EvidenceSummary {
+  // fast-anything profile (2026-12-13): this was 21.6% of the workload,
+  // mostly repeated filter/map passes over every decision. One pass now
+  // accumulates the same counts and sums in the same order, so floating
+  // point results are identical. See docs/fast-anything.md.
   const byCategory: EvidenceSummary["by_category"] = {};
   const failed = new Map<string, number>();
+  const outcome21 = new Map<string, OutcomeRow>();
+  for (const o of outcomes) if (o.horizon_bars === 21) outcome21.set(o.decision_id, o);
+
+  let nBuy = 0, nNoTrade = 0, nDetPass = 0;
+  let gatesOnlyBuy = 0, gatesDeepseekBuy = 0, gatesJevBuy = 0;
+  let resolvedN = 0, resolvedDetPass = 0;
+  const cohorts = {
+    gates_only: { n: 0, hits: 0, sum: 0 },
+    gates_deepseek: { n: 0, hits: 0, sum: 0 },
+    gates_jev: { n: 0, hits: 0, sum: 0 },
+    full: { n: 0, hits: 0, sum: 0 },
+  };
+  const bucketDefs: [string, number, number][] = [
+    ["0–50%", 0, 0.5], ["50–55%", 0.5, 0.55], ["55–65%", 0.55, 0.65],
+    ["65–80%", 0.65, 0.8], ["80–100%", 0.8, 1.0001],
+  ];
+  const bucketAcc = bucketDefs.map(() => ({ n: 0, pSum: 0, eventSum: 0 }));
+  let jevN = 0, eventSum = 0, brierSum = 0;
+  const events: number[] = [];
+
   for (const d of decisions) {
     byCategory[d.category] ??= { n: 0, buy: 0 };
     byCategory[d.category].n++;
-    if (d.verdict === "BUY") byCategory[d.category].buy++;
+    if (d.verdict === "BUY") { byCategory[d.category].buy++; nBuy++; }
+    if (d.verdict === "NO_TRADE") nNoTrade++;
+    if (d.deterministic_pass) nDetPass++;
+    if (d.verdict_gates_only === "BUY") gatesOnlyBuy++;
+    if (d.verdict_gates_deepseek === "BUY") gatesDeepseekBuy++;
+    if (d.verdict_gates_jev === "BUY") gatesJevBuy++;
     for (const r of d.reasons) failed.set(r, (failed.get(r) ?? 0) + 1);
+
+    const o = outcome21.get(d.id);
+    if (o?.net_excess_return != null) {
+      resolvedN++;
+      if (d.deterministic_pass) resolvedDetPass++;
+      const net = o.net_excess_return;
+      const add = (c: { n: number; hits: number; sum: number }, v: Verdict) => {
+        if (v === "BUY") { c.n++; if (net > 0) c.hits++; c.sum += net; }
+      };
+      add(cohorts.gates_only, d.verdict_gates_only);
+      add(cohorts.gates_deepseek, d.verdict_gates_deepseek);
+      add(cohorts.gates_jev, d.verdict_gates_jev);
+      add(cohorts.full, d.verdict);
+    }
+    // Jev calibration: only rows where Jev ran and the event resolved.
+    if (d.jev.p != null && o?.jev_event != null) {
+      const event = o.jev_event ? 1 : 0;
+      events.push(event);
+      jevN++; eventSum += event; brierSum += (d.jev.p - event) ** 2;
+      for (let b = 0; b < bucketDefs.length; b++) {
+        if (d.jev.p >= bucketDefs[b][1] && d.jev.p < bucketDefs[b][2]) {
+          bucketAcc[b].n++; bucketAcc[b].pSum += d.jev.p; bucketAcc[b].eventSum += event;
+          break;
+        }
+      }
+    }
   }
 
-  const outcome21 = new Map(
-    outcomes.filter((o) => o.horizon_bars === 21).map((o) => [o.decision_id, o]),
-  );
-  const resolved = decisions.filter(
-    (d) => outcome21.get(d.id)?.net_excess_return != null,
-  );
-  const cohort = (pick: (d: DecisionRow) => Verdict) => {
-    const rows = resolved.filter((d) => pick(d) === "BUY");
-    const nets = rows.map((d) => outcome21.get(d.id)!.net_excess_return!);
-    return {
-      n: rows.length,
-      hit_rate: nets.length ? nets.filter((x) => x > 0).length / nets.length : null,
-      mean_net_excess: mean(nets),
-    };
-  };
-
-  // Jev calibration: only rows where Jev ran and the event resolved.
-  const jevRows = decisions.filter(
-    (d) => d.jev.p != null && outcome21.get(d.id)?.jev_event != null,
-  );
-  const events = jevRows.map((d) => (outcome21.get(d.id)!.jev_event ? 1 : 0));
-  const baseRate = mean(events);
-  const brier = jevRows.length
-    ? mean(jevRows.map((d, i) => (d.jev.p! - events[i]) ** 2))
-    : null;
-  const baseBrier =
-    baseRate != null && jevRows.length
-      ? mean(events.map((e) => (baseRate - e) ** 2))
-      : null;
-  const bucketDefs: [string, number, number][] = [
-    ["0–50%", 0, 0.5],
-    ["50–55%", 0.5, 0.55],
-    ["55–65%", 0.55, 0.65],
-    ["65–80%", 0.65, 0.8],
-    ["80–100%", 0.8, 1.0001],
-  ];
-  const buckets = bucketDefs.map(([range, lo, hi]) => {
-    const rows = jevRows.filter((d) => d.jev.p! >= lo && d.jev.p! < hi);
-    return {
-      range,
-      n: rows.length,
-      mean_p: mean(rows.map((d) => d.jev.p!)),
-      event_rate: mean(rows.map((d) => (outcome21.get(d.id)!.jev_event ? 1 : 0))),
-      too_few: rows.length < 10,
-    };
+  const cohortOut = (c: { n: number; hits: number; sum: number }) => ({
+    n: c.n,
+    hit_rate: c.n ? c.hits / c.n : null,
+    mean_net_excess: c.n ? c.sum / c.n : null,
   });
-
-  const resolvedDetPass = resolved.filter((d) => d.deterministic_pass).length;
-  const enough = resolvedDetPass >= EVIDENCE_MIN_N && jevRows.length >= EVIDENCE_MIN_N;
+  const baseRate = jevN ? eventSum / jevN : null;
+  const brier = jevN ? brierSum / jevN : null;
+  const baseBrier = baseRate != null && jevN
+    ? mean(events.map((e) => (baseRate - e) ** 2)) : null;
+  const buckets = bucketDefs.map(([range], b) => ({
+    range,
+    n: bucketAcc[b].n,
+    mean_p: bucketAcc[b].n ? bucketAcc[b].pSum / bucketAcc[b].n : null,
+    event_rate: bucketAcc[b].n ? bucketAcc[b].eventSum / bucketAcc[b].n : null,
+    too_few: bucketAcc[b].n < 10,
+  }));
+  const enough = resolvedDetPass >= EVIDENCE_MIN_N && jevN >= EVIDENCE_MIN_N;
   return {
     n_decisions: decisions.length,
-    n_buy: decisions.filter((d) => d.verdict === "BUY").length,
-    n_no_trade: decisions.filter((d) => d.verdict === "NO_TRADE").length,
-    n_deterministic_pass: decisions.filter((d) => d.deterministic_pass).length,
+    n_buy: nBuy,
+    n_no_trade: nNoTrade,
+    n_deterministic_pass: nDetPass,
     n_outcomes: outcomes.length,
     by_category: byCategory,
     top_failed_gates: [...failed.entries()]
@@ -617,23 +640,23 @@ export function evidenceSummary(decisions: DecisionRow[], outcomes: OutcomeRow[]
     ablation: {
       note: "Conditional ablation: AI votes only run when deterministic gates pass, so this measures whether AI vetoes helped among deterministic passers — not whether AI is good in general. Primary horizon 21 bar-days, net of estimated costs, vs benchmark.",
       counts: {
-        gates_only_buy: decisions.filter((d) => d.verdict_gates_only === "BUY").length,
-        gates_deepseek_buy: decisions.filter((d) => d.verdict_gates_deepseek === "BUY").length,
-        gates_jev_buy: decisions.filter((d) => d.verdict_gates_jev === "BUY").length,
-        full_buy: decisions.filter((d) => d.verdict === "BUY").length,
+        gates_only_buy: gatesOnlyBuy,
+        gates_deepseek_buy: gatesDeepseekBuy,
+        gates_jev_buy: gatesJevBuy,
+        full_buy: nBuy,
       },
       resolved_21d: {
-        n: resolved.length,
+        n: resolvedN,
         cohorts: {
-          gates_only: cohort((d) => d.verdict_gates_only),
-          gates_deepseek: cohort((d) => d.verdict_gates_deepseek),
-          gates_jev: cohort((d) => d.verdict_gates_jev),
-          full: cohort((d) => d.verdict),
+          gates_only: cohortOut(cohorts.gates_only),
+          gates_deepseek: cohortOut(cohorts.gates_deepseek),
+          gates_jev: cohortOut(cohorts.gates_jev),
+          full: cohortOut(cohorts.full),
         },
       },
     },
     jev: {
-      n_resolved: jevRows.length,
+      n_resolved: jevN,
       brier,
       base_rate: baseRate,
       brier_skill_vs_base_rate:
@@ -643,7 +666,7 @@ export function evidenceSummary(decisions: DecisionRow[], outcomes: OutcomeRow[]
     enough_evidence: enough,
     claim: enough
       ? "Enough resolved rows for descriptive comparison (still not proof of a profitable edge)."
-      : `n too small, no claim: ${resolvedDetPass} resolved deterministic passers and ${jevRows.length} resolved Jev forecasts; need ${EVIDENCE_MIN_N} of each before any lift or calibration claim. Counts only until then.`,
+      : `n too small, no claim: ${resolvedDetPass} resolved deterministic passers and ${jevN} resolved Jev forecasts; need ${EVIDENCE_MIN_N} of each before any lift or calibration claim. Counts only until then.`,
   };
 }
 
@@ -651,7 +674,8 @@ export function evidenceSummary(decisions: DecisionRow[], outcomes: OutcomeRow[]
 
 const csvCell = (v: unknown) => {
   const s = v == null ? "" : String(v);
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  return s.includes(",") || s.includes('"') || s.includes("\n")
+    ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
 export function decisionsToCsv(decisions: DecisionRow[]): string {
