@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Lock, LogOut, ShieldCheck, TriangleAlert } from "lucide-react";
 import { api, type StatusResponse } from "@/lib/client";
@@ -10,8 +10,10 @@ import { Logo } from "./Logo";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { friendlyError } from "./format";
+import { CanCannot, JourneySteps } from "./AuthJourney";
+import { validateReturnTo } from "@/lib/auth-journey";
 
-export function useEtoroConnect() {
+export function useEtoroConnect(returnTo = "/portfolio") {
   const qc = useQueryClient();
   const account = useUi((s) => s.account);
   const { data: status } = useQuery({
@@ -21,7 +23,7 @@ export function useEtoroConnect() {
     mutationFn: async () => {
       // Pass the chosen account so the server knows which portfolio to read
       // after the OAuth redirect; the choice also persists in localStorage.
-      const r = await api<{ redirect_to?: string }>(`/api/connect?action=start&account=${account}`);
+      const r = await api<{ redirect_to?: string }>(`/api/connect?action=start&account=${account}&returnTo=${encodeURIComponent(validateReturnTo(returnTo))}`);
       if (r.redirect_to) window.location.href = r.redirect_to;
       else throw new Error("Could not start eToro sign-in. Please try again.");
     },
@@ -46,17 +48,24 @@ export function LoginPortal() {
   const account = useUi((s) => s.account);
   const setAccount = useUi((s) => s.setAccount);
   const hydrateAccount = useUi((s) => s.hydrateAccount);
-  useEffect(() => { hydrateAccount(); }, [hydrateAccount]);
-  const { status, connect, disconnect, connected } = useEtoroConnect();
+  const [returnTo, setReturnTo] = useState("/portfolio");
+  useEffect(() => {
+    hydrateAccount();
+    const q = new URLSearchParams(window.location.search);
+    const wanted = q.get("account");
+    if (wanted === "real" || wanted === "demo") setAccount(wanted);
+    setReturnTo(validateReturnTo(q.get("returnTo")));
+  }, [hydrateAccount, setAccount]);
+  const { status, connect, disconnect, connected } = useEtoroConnect(returnTo);
   const needsSetup: boolean | undefined = status
     ? !status.configured.etoro_client || !status.configured.app_secret
     : undefined;
 
   return (
-    <div className="mx-auto w-full max-w-md space-y-5 rounded-xl border bg-card p-6 shadow-sm sm:p-8">
+    <div className="mx-auto w-full w-full space-y-5 rounded-xl border bg-card p-6 shadow-sm sm:p-8">
       <div className="space-y-2 text-center">
         <div className="flex justify-center"><Logo /></div>
-        <h1 className="text-2xl font-semibold tracking-tight">Sign in to Zero-Trust Trader</h1>
+        <h2 className="text-2xl font-semibold tracking-tight">Sign in to Zero-Trust Trader</h2>
         <p className="text-sm text-muted-foreground">
           Connect eToro to see your Real balance, positions and trades here, read-only.
           Demo is optional. Paper trading in this app — no real orders are placed.
@@ -66,8 +75,9 @@ export function LoginPortal() {
         <Badge variant={connected ? "up" : "secondary"}>{connected === undefined ? "Checking…" : connected ? "Connected to eToro" : "Not connected"}</Badge>
       </div>
 
+      <JourneySteps current={connected ? 2 : 0} />
       <div>
-        <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Which eToro account do you want to view?</div>
+        <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Step 1 — which eToro account do you want to view?</div>
         <div className="grid grid-cols-2 gap-2" role="group" aria-label="eToro account type">
           {(["real", "demo"] as Account[]).map((a) => (
             <Button key={a} aria-pressed={account === a} variant={account === a ? "default" : "outline"} onClick={() => setAccount(a)} className="h-12">
@@ -88,7 +98,7 @@ export function LoginPortal() {
 
       {connected ? (
         <div className="space-y-2">
-          <Button className="h-12 w-full text-base" asChild><Link href="/portfolio">Go to my dashboard — balance &amp; trades</Link></Button>
+          <Button className="h-12 w-full text-base" asChild><Link href={returnTo}>Continue — balance &amp; trades</Link></Button>
           <Button variant="outline" className="w-full" disabled={disconnect.isPending} onClick={() => disconnect.mutate()}>
             <LogOut /> Disconnect &amp; revoke token at eToro
           </Button>
@@ -108,6 +118,7 @@ export function LoginPortal() {
         </p>
       )}
 
+      <CanCannot />
       <div className="space-y-2 rounded-lg bg-secondary/60 p-4 text-sm">
         <div className="flex items-center gap-2 font-medium"><ShieldCheck className="size-4" /> What you are approving</div>
         <ul className="space-y-1.5 text-muted-foreground">
@@ -115,6 +126,7 @@ export function LoginPortal() {
             "You sign in on eToro's own page — we never see or store your password.",
             "Permission requested: openid sign-in; your Real portfolio is read by default, Demo only if you choose it. No trading, withdrawal or account-creation permission is used by this app.",
             "The access token lives only in an encrypted, httpOnly cookie in your browser (1 hour). No token in a database, log or repo.",
+            "Session lasts about 1 hour. When it expires, reconnecting returns you to the page you were on; your positions do not change.",
             "Disconnect revokes the token at eToro and deletes the cookie. You can also revoke the app in eToro at any time.",
             "If you created the eToro app behind this deployment, narrow its scopes in the eToro Builders Portal to Real read + Demo read. Remove write, trading and withdrawal scopes — this app never uses them.",
           ].map((t) => (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownRight, ArrowUpRight, Search, TriangleAlert } from "lucide-react";
@@ -34,12 +34,17 @@ export function UniverseBrowser() {
   const [category, setCategory] = useState<string>("all");
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState("catalogue");
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("category");
+    if (wanted && TABS.some(([id]) => id === wanted)) setCategory(wanted);
+  }, []);
 
   const { data, isLoading, error } = useQuery({
     queryKey: ["universe", q, category, page, sort],
     queryFn: () => api<UniverseResponse>(
       `/api/universe?q=${encodeURIComponent(q)}&category=${category}&page=${page}&pageSize=25&withPrices=1&sort=${sort}`),
-    staleTime: 60_000,
+    staleTime: 30_000,
+    refetchInterval: 60_000,
   });
 
   const pick = (symbol: string) => {
@@ -53,7 +58,7 @@ export function UniverseBrowser() {
         <CardTitle className="flex items-center gap-2"><Search className="size-5" /> Search the catalogue</CardTitle>
         <CardDescription>
           {data
-            ? `${data.universe_total.toLocaleString()} symbols catalogued (${Object.entries(data.counts).filter(([k]) => k !== "all").map(([k, v]) => `${k} ${v}`).join(" · ")}). Prices from Yahoo Finance, fetched in batches — this page scanned ${data.scanned} of ${data.scanned_of} shown, as of ${new Date(data.as_of).toLocaleTimeString()}. Click a row to open its decision page (chart, safety checks, AI votes, paper ticket).`
+            ? `${data.universe_total.toLocaleString()} symbols catalogued (${Object.entries(data.counts).filter(([k]) => k !== "all").map(([k, v]) => `${k} ${v}`).join(" · ")}). Prices from Yahoo Finance, fetched in batches — this page scanned ${data.scanned} of ${data.scanned_of} shown, fetched ${new Date(data.as_of).toLocaleTimeString()} — prices are delayed closes, refreshed every 60s. Click a row to open its decision page (chart, safety checks, AI votes, paper ticket).`
             : "Forex, crypto, companies, ETFs, indices, commodities and bonds — search by name or ticker."}
         </CardDescription>
       </CardHeader>

@@ -159,4 +159,6 @@ export type OhlcPoint = {
   low: number;
   close: number;
   volume: number | null;
+  /** Split/dividend-adjusted close when the source returns it, else null. */
+  adjustedClose?: number | null;
 };

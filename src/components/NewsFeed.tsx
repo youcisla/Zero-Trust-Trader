@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, Newspaper } from "lucide-react";
 import { api, type NewsResponse } from "@/lib/client";
@@ -7,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/
 import { Skeleton } from "./ui/skeleton";
 import { EmptyState, ErrorBanner } from "./ui/states";
 import { friendlyError } from "./format";
+import { freshnessLabel } from "@/lib/auth-journey";
 
 /** Headlines with sources. Pass `symbol` on /decide/[symbol] so news is
  *  scoped to the symbol being decided; without it, general market news. */
@@ -15,8 +17,15 @@ export function NewsFeed({ symbol }: { symbol?: string } = {}) {
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["news", q],
     queryFn: () => api<NewsResponse>(`/api/news?q=${encodeURIComponent(q)}`),
-    refetchInterval: 60_000,
+    refetchInterval: 30_000,
   });
+  // Tick so the freshness age stays truthful even when a refetch fails
+  // and React Query keeps the previous headlines.
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setTick((t) => t + 1), 15_000);
+    return () => clearInterval(id);
+  }, []);
   return (
     <Card id="news">
       <CardHeader>
@@ -25,7 +34,7 @@ export function NewsFeed({ symbol }: { symbol?: string } = {}) {
         </CardTitle>
         <CardDescription>
           News with sources (Google News + Yahoo Finance RSS). Sentiment is a crude keyword count — noisy, not a fact.
-          {data ? ` ${data.total} headlines · sentiment ${data.sentimentScore ?? data.sentiment_score ?? "unknown"} (+${data.pos}/−${data.neg}).` : ""}
+          {data ? ` ${data.total} headlines · sentiment ${data.sentimentScore ?? data.sentiment_score ?? "unknown"} (+${data.pos}/−${data.neg}) · ${freshnessLabel(data.as_of)}.` : ""}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

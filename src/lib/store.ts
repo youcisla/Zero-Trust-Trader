@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { DEFAULT_ACCOUNT, isAccount, type Account } from "./account";
 
 export type { Account };
-export type Timeframe = "1D" | "1W" | "1M" | "1Y" | "ALL";
+export type Timeframe = "1D" | "1W" | "1M" | "1Y" | "5Y" | "MAX";
 
 // v2 key: the old key stored the former Demo default, so it is ignored.
 // A fresh connection defaults to Real (read-only); Demo is opt-in.
@@ -27,11 +27,14 @@ type UiState = {
 };
 
 // The inline theme script in layout.tsx sets the .dark class before first
-// paint (saved choice, else prefers-color-scheme); mirror it here so the
-// store and the DOM agree. Server render defaults to dark.
+// paint (saved choice, else prefers-color-scheme). The store must still
+// start as "dark" on BOTH server and first client render: reading the
+// DOM class here made light-mode clients hydrate against dark-mode
+// server HTML (orb colours, legend swatches), a hydration mismatch that
+// can surface as a client-side application error. Providers syncs the
+// store to the real theme in an effect, after hydration.
 function initialTheme(): "dark" | "light" {
-  if (typeof document === "undefined") return "dark";
-  return document.documentElement.classList.contains("dark") ? "dark" : "light";
+  return "dark";
 }
 
 export const useUi = create<UiState>()((set) => ({

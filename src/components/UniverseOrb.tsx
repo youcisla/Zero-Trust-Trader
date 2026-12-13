@@ -14,6 +14,7 @@
 // - No-WebGL and context-lost also swap to that fallback.
 // - Canvas is aria-hidden; pause button satisfies WCAG 2.2.2.
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useUi } from "../lib/store";
 
@@ -372,6 +373,7 @@ export type UniverseOrbProps = {
 };
 
 export default function UniverseOrb({ counts, total, universeTotal, scanned, available }: UniverseOrbProps) {
+  const countsKnown = Boolean(counts && Object.keys(counts).length > 0);
   const theme = useUi((s) => s.theme);
   const { entries, total: catalogueTotal } = useMemo(
     () => normalizeOrbCounts(counts, total ?? universeTotal),
@@ -399,14 +401,25 @@ export default function UniverseOrb({ counts, total, universeTotal, scanned, ava
     ).connection;
     const apply = () => setBlocked(motion.matches || !!connection?.saveData);
     apply();
-    motion.addEventListener("change", apply);
-    return () => motion.removeEventListener("change", apply);
+    // Older Safari only has addListener — calling addEventListener on a
+    // MediaQueryList there throws and crashed the page.
+    if (typeof motion.addEventListener === "function") {
+      motion.addEventListener("change", apply);
+      return () => motion.removeEventListener("change", apply);
+    }
+    motion.addListener?.(apply);
+    return () => motion.removeListener?.(apply);
   }, []);
 
   // Mount the scene only once the orb is on screen and the browser idles.
   useEffect(() => {
     const root = rootRef.current;
     if (!root || blocked || failed) return;
+    if (typeof IntersectionObserver === "undefined") {
+      // No observer support: keep the static SVG fallback, never throw.
+      setBlocked(true);
+      return;
+    }
     let idleHandle: number | undefined;
     let timeoutHandle: number | undefined;
     const observer = new IntersectionObserver(
@@ -475,7 +488,7 @@ export default function UniverseOrb({ counts, total, universeTotal, scanned, ava
           Catalogue coverage
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          {catalogueTotal.toLocaleString()} symbols across {classCount} asset{" "}
+          {countsKnown ? `${catalogueTotal.toLocaleString()} symbols` : "Checking the catalogue…"} across {classCount} asset{" "}
           {classCount === 1 ? "class" : "classes"}
           {available != null && coverage !== null
             ? ` — ${scanned != null ? `${cleanCount(scanned).toLocaleString()} scanned, ` : ""}${Math.min(cleanCount(available), catalogueTotal).toLocaleString()} priced in the latest scan.`
@@ -513,6 +526,30 @@ export default function UniverseOrb({ counts, total, universeTotal, scanned, ava
             </li>
           ))}
         </ul>
+        {highlighted && (() => {
+          const entry = entries.find((e) => e.id === highlighted);
+          if (!entry) return null;
+          const share = catalogueTotal > 0 ? (entry.count / catalogueTotal) * 100 : 0;
+          return (
+            <div className="mt-3 rounded-lg border p-3 text-sm" role="status">
+              <div className="font-medium">{entry.label}</div>
+              <p className="mt-1 text-muted-foreground">
+                {entry.count.toLocaleString()} symbols · {share.toFixed(1)}% of the catalogue.
+                Colour encodes asset class only, never performance.
+              </p>
+              <Link
+                href={`/markets?category=${encodeURIComponent(entry.id)}`}
+                className="mt-2 inline-flex min-h-11 items-center font-medium underline underline-offset-4"
+              >
+                Browse {entry.label} in Markets →
+              </Link>
+            </div>
+          );
+        })()}
+        <p className="mt-2 text-xs text-muted-foreground">
+          {showScene ? "Drag the orb to rotate it. " : ""}Select a category for details; the list is the
+          keyboard and screen-reader equivalent of the canvas.
+        </p>
         <div className="mt-2 flex min-h-11 items-center">
           {showScene && (
             <button

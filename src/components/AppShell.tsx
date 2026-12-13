@@ -91,10 +91,20 @@ export function AppShell({ children }: { children: ReactNode }) {
       return;
     }
     if (q.get("connected") === "1") {
-      // The account chosen at connection (Real by default) is authoritative
-      // on landing, even if this browser had no saved choice.
+      // The URL alone proves nothing: a crafted link must not fake a
+      // connection or flip the persisted account. Wait for the server
+      // status poll, and only confirm when it agrees.
+      if (!status) return;
       const landed = q.get("account");
-      if (landed === "real" || landed === "demo") setAccount(landed);
+      const confirmed =
+        status.connected &&
+        (landed === "real" || landed === "demo") &&
+        (status.connection_account ?? status.account) === landed;
+      if (!confirmed) {
+        window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+        return;
+      }
+      setAccount(landed);
       setConnectMsg(
         landed === "demo"
           ? "Connected to eToro — viewing your optional Demo account. Your Real account is the default view in the toggle."
@@ -108,7 +118,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       return;
     }
     window.history.replaceState(null, "", window.location.pathname + window.location.hash);
-  }, [pathname, router, setAccount]);
+  }, [pathname, router, setAccount, status]);
 
   const fresh = statusAt > 0 && now - statusAt < 90_000;
   const decideHref = `/decide/${encodeURIComponent(ticker)}`;
@@ -147,7 +157,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Badge variant="secondary">{account === "real" ? "Real account · read-only" : "Demo account · optional"}</Badge>
             <Badge variant="secondary">Paper trading · no real orders</Badge>
             <Badge variant={!status ? "secondary" : status.connected ? "up" : "secondary"}>
-              {!status ? "Checking…" : status.connected ? "Connected to eToro" : "Not connected"}
+              {!status
+                ? "Checking…"
+                : status.connected
+                  ? `Connected · ${status.connection_account === "demo" ? "Demo optional" : "Real read-only"}${status.session_expires_at ? ` · until ${new Date(status.session_expires_at).toLocaleTimeString()}` : ""}`
+                  : "Not connected"}
             </Badge>
             <Badge variant={!status ? "secondary" : status.risk.killSwitch ? "down" : "secondary"}>
               Emergency stop (kill-switch): {!status ? "Checking…" : status.risk.killSwitch ? "ON" : "OFF"}
@@ -171,7 +185,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Button>
             ) : (
               <Button size="sm" className="min-h-11" asChild>
-                <Link href="/login">Sign in with eToro</Link>
+                <Link href={`/login?returnTo=${encodeURIComponent(pathname)}`}>Sign in with eToro</Link>
               </Button>
             )}
             <Button

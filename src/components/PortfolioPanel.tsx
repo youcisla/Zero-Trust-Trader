@@ -75,7 +75,7 @@ export function PortfolioPanel() {
         )}
         {connected === false && (
           <p className="text-sm text-muted-foreground">
-            Not connected — <a href="/login" className="underline">sign in with eToro</a> and you
+            Not connected — <a href="/login?returnTo=%2Fportfolio" className="underline">sign in with eToro</a> and you
             will land back here with your balance and open trades, read-only — Real by default, Demo
             optional. Nothing is invented while you are not connected.
           </p>
@@ -86,7 +86,8 @@ export function PortfolioPanel() {
             <p className="text-destructive" role="alert">
               Your {account === "real" ? "Real" : "Demo"} account could not be read:{" "}
               {friendlyError(error, "eToro did not return your portfolio.")} Nothing was
-              substituted with other data. <a href="/login" className="underline">Sign in again</a>
+              substituted with other data. <a href="/login?returnTo=%2Fportfolio" className="underline">Sign in again</a>
+              {data?.fetched_at ? ` The figures below are your last snapshot from ${new Date(data.fetched_at).toLocaleTimeString()} — they may be out of date, not current.` : ""}
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
               <Button variant="outline" size="sm" className="min-h-11" onClick={() => refetch()}>Try again</Button>
@@ -134,6 +135,32 @@ export function PortfolioPanel() {
                       className={ALLOC_COLORS[i % ALLOC_COLORS.length]} />
                   ))}
                 </div>
+                <div
+                  className="mt-3 flex h-28 items-end gap-2 overflow-x-auto pb-1"
+                  style={{ perspective: "600px" }}
+                  role="img"
+                  aria-label={`Allocation bars: ${s.allocation.map((a) => `${a.label} ${a.pct.toFixed(1)} percent`).join(", ")}. Height is allocation share; colour is category only, not profit or loss.`}
+                >
+                  {s.allocation.map((a, i) => (
+                    <div key={`bar-${a.label}`} className="flex min-w-14 flex-1 flex-col items-center justify-end gap-1">
+                      <span className="tnum text-xs">{a.pct.toFixed(1)}%</span>
+                      <div
+                        aria-hidden="true"
+                        className={`w-full rounded-t ${ALLOC_COLORS[i % ALLOC_COLORS.length]}`}
+                        style={{
+                          height: `${Math.max(6, Math.min(88, a.pct))}px`,
+                          transform: "rotateX(18deg)",
+                          transformOrigin: "bottom",
+                        }}
+                      />
+                      <span className="max-w-full truncate text-xs text-muted-foreground">{a.label}</span>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Allocation bars: height is share of account value from eToro data.
+                  Colour is category only — profit/loss is signed text in the table.
+                </p>
                 <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                   {s.allocation.map((a, i) => (
                     <li key={a.label} className="tnum flex items-center gap-1.5">

@@ -3,7 +3,9 @@
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
-  const json = (await res.json()) as T & {
+  // A proxy/platform error page is HTML, not JSON — res.json() throwing
+  // here would mask the real HTTP status behind a parse error.
+  const json = (await res.json().catch(() => ({}))) as T & {
     error?: string; message?: string; account?: string;
     fallback_account?: string; fallback_note?: string;
   };
@@ -32,6 +34,7 @@ export type StatusResponse = {
   trading_mode: string;
   live_trading_enabled: boolean;
   connected: boolean;
+  session_expires_at?: string | null;
   configured: Record<string, boolean>;
   ai: { main: string; premium: string; note: string };
   risk: {
@@ -76,6 +79,14 @@ export type HistoryResponse = {
   scanned?: number; requested?: number; universe_total?: number;
   counts?: Record<string, number>; source?: string;
   as_of: string;
+  price_as_of?: string | null;
+  currency?: string | null;
+  coverage?: {
+    source: string; range: string; interval: string; bars: number;
+    first_bar: string | null; last_bar: string | null;
+    gaps_dropped: number; adjusted_close_available: boolean; note: string;
+  };
+  polling_note?: string;
 };
 
 export type PortfolioResponse = {

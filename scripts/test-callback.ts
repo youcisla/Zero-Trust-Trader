@@ -35,13 +35,13 @@ const junk = await processCallback({ code: "auth-code", state: "state1", rawCook
 assert.equal(junk.location, "/portfolio?connected=1&account=real");
 
 const bad = await processCallback({ code: "auth-code", state: "wrong", rawCookie }, deps);
-assert.equal(bad.location, "/login?error=invalid_state");
+assert.equal(bad.location, "/login?error=invalid_state&returnTo=%2Fportfolio&account=real");
 assert.equal(bad.sessionCookie, null);
 
 const denied = await processCallback(
   { code: "", state: "", rawCookie: "", providerError: "access_denied" },
   deps,
 );
-assert.equal(denied.location, "/login?error=etoro_denied");
+assert.equal(denied.location, "/login?error=etoro_denied&returnTo=%2Fportfolio&account=real");
 
 console.log("test-callback: PASS (success -> /portfolio?connected=1&account=real|demo + cookie; failures -> /login?error=…)");
