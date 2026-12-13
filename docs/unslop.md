@@ -10,22 +10,37 @@ and is licensed CC BY 4.0. Source, credit and install instructions:
 https://github.com/heydamir/unslop — keep this credit wherever the
 method is used or adapted.
 
-## Install (official routes only)
+## Vendored in this repo (2026-12-13)
 
-- Claude Code, whole project: `claude plugin marketplace add heydamir/unslop`,
-  then `claude plugin install unslop@heydamir --scope project` and commit
-  `.claude/settings.json`. Each teammate runs the install once locally.
-- Codex: `$skill-installer install https://github.com/heydamir/unslop/tree/main/skills/unslop`,
-  or copy `skills/unslop` into `.agents/skills/` in this repo by hand.
-- Antigravity: copy `skills/unslop` into the skills folder, or into
-  `.agents/skills/` in this repo for a single project.
+The skill is vendored at `.agents/skills/unslop/` (Codex/Antigravity)
+and `.claude/skills/unslop/` (Claude Code), matching this repo's
+existing mirrored skills layout. Pinned upstream commit:
+`896748a3220f50b16070b065941d9abba9e9b4f3` (`skills/unslop` in
+https://github.com/heydamir/unslop). Each copy carries a `NOTICE.md`
+with the CC BY 4.0 credit to Damir Sokolovsky and the pinned commit.
 
-Note (2026-12-13): a cloned copy of the upstream repo failed this
-workspace's execution-risk check, so its files were **not** vendored or
-run here. The method below was applied from the project's documented
-README instead. Vendoring the skill files into `.agents/skills/` or
-`.claude/skills/` needs the owner's explicit go-ahead after that check,
-or one of the official install routes above run by the owner.
+Included: `SKILL.md`, `agents/openai.yaml`, and the markdown files
+under `references/` — text instructions only, inspected file by file
+before copying. Excluded deliberately: upstream `scripts/*.mjs`
+(executable code; the optional live-site snapshot and story-video
+features need them from upstream, reviewed there before any use) and
+`references/refs/*.webp` (binary example images). No upstream script
+was run here.
+
+History, honestly: an earlier cloned copy of the upstream repo failed
+this workspace's execution-risk check, so its files were not vendored
+or run at that time and the method was applied from the documented
+README instead. The owner then explicitly approved vendoring after
+that disclosure, and the markdown payload above was vendored.
+
+To update: re-fetch `skills/unslop` from upstream at a new pinned
+commit, inspect every file, copy the markdown/yaml payload over both
+vendored copies, update the pinned commit in both `NOTICE.md` files,
+`README.md` and this file, and keep the exclusions unless the owner
+approves otherwise after review. Alternative official routes remain:
+Claude Code plugin (`claude plugin marketplace add heydamir/unslop`,
+then `claude plugin install unslop@heydamir --scope project`) or the
+Codex skill installer; the vendored copies are what this repo uses.
 
 ## The method, as applied here
 
