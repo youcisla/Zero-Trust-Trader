@@ -45,6 +45,8 @@ export type StatusResponse = {
     killSwitchReason: string;
   };
   disclaimer: string;
+  health?: { status: string; checked_at: string };
+  readiness?: { ready: boolean; reasons: string[]; blockers: string[]; degraded: string[]; checks: Record<string, boolean>; note: string };
 };
 
 export type ScanResponse = {

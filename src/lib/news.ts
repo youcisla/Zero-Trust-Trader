@@ -50,16 +50,42 @@ export function newsQueryFor(query: string): string {
   return alias ? alias.replace(/^\w/, (c) => c.toUpperCase()) : inst.name;
 }
 
+// SEC-07/AI-03 bounds at ingestion: a feed cannot hand us unbounded
+// or markup-laden headline text. Titles are stripped of tags and
+// entities and capped here; ai.ts sanitises again before prompting.
+export const MAX_RSS_ITEMS_PER_FEED = 50;
+export const MAX_HEADLINE_CHARS = 300;
+
+function cleanFeedText(raw: string, cap: number): string {
+  return raw
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;|&apos;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, cap);
+}
+
 function parseRss(xml: string): NewsItem[] {
   const items: NewsItem[] = [];
-  const blocks = xml.match(/<item>[\s\S]*?<\/item>/g) ?? [];
+  const blocks = (xml.match(/<item>[\s\S]*?<\/item>/g) ?? []).slice(0, MAX_RSS_ITEMS_PER_FEED);
   for (const b of blocks) {
     const pick = (tag: string) => {
       const m = b.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`));
       return m ? m[1].replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").trim() : "";
     };
-    const title = pick("title");
-    if (title) items.push({ title, link: pick("link"), pubDate: pick("pubDate"), via: "" });
+    const title = cleanFeedText(pick("title"), MAX_HEADLINE_CHARS);
+    if (title)
+      items.push({
+        title,
+        link: cleanFeedText(pick("link"), 500),
+        pubDate: cleanFeedText(pick("pubDate"), 64),
+        via: "",
+      });
   }
   return items;
 }
@@ -74,12 +100,14 @@ async function rss(
     });
     if (!res.ok) return { items: [], error: `HTTP ${res.status}` };
     return { items: parseRss(await res.text()), error: null };
-  } catch (e) {
-    return { items: [], error: String(e) };
+  } catch {
+    // AI-13/SEC-12: never surface raw exception text to callers.
+    return { items: [], error: "fetch failed (timeout or network)" };
   }
 }
 
 export async function newsFor(query: string, limit = 10): Promise<NewsResult> {
+  const cappedLimit = Math.min(25, Math.max(0, Math.floor(limit) || 0));
   const q = newsQueryFor(query);
   const feeds: [string, string][] = [
     ["google_news", `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`],
@@ -109,7 +137,7 @@ export async function newsFor(query: string, limit = 10): Promise<NewsResult> {
   }
   return {
     query: q,
-    items: uniq.slice(0, limit),
+    items: uniq.slice(0, cappedLimit),
     total: uniq.length,
     sentimentScore: pos - neg,
     pos,

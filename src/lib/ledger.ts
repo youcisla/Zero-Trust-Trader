@@ -137,8 +137,45 @@ export type StoreHealth = {
   since: string;
   dropped_decisions: number;
   dropped_outcomes: number;
+  /** Corrupt rows seen in the most recent list read of each kind
+   *  (REL-09/FIN-07): unparseable, non-object, or missing identity.
+   *  They are excluded from evidence counts — and counted here and in
+   *  LedgerReadResult, never silently skipped. 0 before any read. */
+  corrupt_decisions: number;
+  corrupt_outcomes: number;
+  /** Duplicate-identity rows excluded in the most recent list read. */
+  duplicate_decisions: number;
+  duplicate_outcomes: number;
   note: string;
 };
+
+/** Read result with evidence-loss accounting (REL-09). `rows` are the
+ *  usable, identity-deduped rows; corrupt/duplicate rows are counted,
+ *  not vanished. Existing listDecisions/listOutcomes keep returning
+ *  just rows for compatibility. */
+export type LedgerReadResult<T> = {
+  rows: T[];
+  scanned: number;
+  corrupt: number;
+  duplicates: number;
+};
+
+/** P1-3: explicit read-window metadata. Reads are capped; callers
+ *  request limit+1 as a sentinel so truncation is detected and
+ *  surfaced, never silent. */
+export function readWindowMeta<T>(read: LedgerReadResult<T>, limit: number) {
+  return {
+    limit,
+    scanned: read.scanned,
+    returned: Math.min(read.rows.length, limit),
+    corrupt: read.corrupt,
+    duplicates: read.duplicates,
+    truncated: read.scanned > limit || read.rows.length > limit,
+    note: read.scanned > limit || read.rows.length > limit
+      ? "TRUNCATED: more rows exist than this window returned; this is not a complete export/evidence set."
+      : "Complete within the read window; corrupt/duplicate counts are for scanned rows.",
+  };
+}
 
 export type AppendResult = {
   ok: boolean;
@@ -158,6 +195,33 @@ export interface LedgerStore {
   appendOutcome(row: OutcomeRow): Promise<AppendResult>;
   listDecisions(limit?: number): Promise<DecisionRow[]>;
   listOutcomes(limit?: number): Promise<OutcomeRow[]>;
+  listDecisionsDetailed?(limit?: number): Promise<LedgerReadResult<DecisionRow>>;
+  listOutcomesDetailed?(limit?: number): Promise<LedgerReadResult<OutcomeRow>>;
+}
+
+/** Identity validation shared by append + read paths. A row without a
+ *  stable identity cannot be deduped or marked — it is corrupt, and
+ *  appending one is refused rather than stored as future evidence loss. */
+export function isValidDecisionIdentity(row: unknown): row is DecisionRow {
+  if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+  const id = (row as Record<string, unknown>).id;
+  return typeof id === "string" && id.length > 0;
+}
+export function isValidOutcomeIdentity(row: unknown): row is OutcomeRow {
+  if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+  const r = row as Record<string, unknown>;
+  return (
+    typeof r.decision_id === "string" && r.decision_id.length > 0 &&
+    typeof r.horizon_bars === "number" &&
+    (OUTCOME_HORIZONS as readonly number[]).includes(r.horizon_bars)
+  );
+}
+const outcomeKey = (o: OutcomeRow) => `${o.decision_id}:${o.horizon_bars}`;
+/** limit<=0 / NaN means "read nothing", never "read everything"
+ *  (LRANGE 0,-1 and slice(-0) would both return the whole ledger). */
+function normaliseLimit(limit: number | undefined, fallback: number): number {
+  if (limit === undefined) return fallback;
+  return Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : 0;
 }
 
 export function sha256(text: string): string {
@@ -319,9 +383,15 @@ export function createEphemeralStore(
       since,
       dropped_decisions: droppedDecisions,
       dropped_outcomes: droppedOutcomes,
+      corrupt_decisions: 0,
+      corrupt_outcomes: 0,
+      duplicate_decisions: 0,
+      duplicate_outcomes: 0,
       note: "Ephemeral in-memory ledger on this server instance only — it resets on cold start/redeploy. Export before it resets; provision Upstash Redis for durable evidence.",
     }),
     async appendDecision(row) {
+      if (!isValidDecisionIdentity(row))
+        return { ok: false, error: "invalid decision row: missing stable id — not stored" };
       if (decisionIds.has(row.id)) {
         const existing = decisions.find((d) => d.id === row.id);
         return { ok: true, duplicate: true, stored_verdict: existing?.verdict };
@@ -336,7 +406,9 @@ export function createEphemeralStore(
       return { ok: true };
     },
     async appendOutcome(row) {
-      const key = `${row.decision_id}:${row.horizon_bars}`;
+      if (!isValidOutcomeIdentity(row))
+        return { ok: false, error: "invalid outcome row: missing decision_id or horizon — not stored" };
+      const key = outcomeKey(row);
       if (outcomeKeys.has(key)) return { ok: true, duplicate: true };
       outcomeKeys.add(key);
       outcomes.push(row);
@@ -347,11 +419,23 @@ export function createEphemeralStore(
       }
       return { ok: true };
     },
-    async listDecisions(limit = 5000) {
-      return decisions.slice(-limit).reverse();
+    async listDecisions(limit?: number) {
+      const n = normaliseLimit(limit, 5000);
+      return n === 0 ? [] : decisions.slice(-n).reverse();
     },
-    async listOutcomes(limit = 20000) {
-      return outcomes.slice(-limit);
+    async listOutcomes(limit?: number) {
+      const n = normaliseLimit(limit, 20000);
+      return n === 0 ? [] : outcomes.slice(-n);
+    },
+    async listDecisionsDetailed(limit?: number) {
+      const n = normaliseLimit(limit, 5000);
+      const rows = n === 0 ? [] : decisions.slice(-n).reverse();
+      return { rows, scanned: rows.length, corrupt: 0, duplicates: 0 };
+    },
+    async listOutcomesDetailed(limit?: number) {
+      const n = normaliseLimit(limit, 20000);
+      const rows = n === 0 ? [] : outcomes.slice(-n);
+      return { rows, scanned: rows.length, corrupt: 0, duplicates: 0 };
     },
   };
 }
@@ -384,6 +468,13 @@ export function createRedisStore(
   const DECISIONS = "ztt:ledger:v1:decisions";
   const OUTCOMES = "ztt:ledger:v1:outcomes";
   const IDS = "ztt:ledger:v2:ids"; // v2: atomic Lua append (AUTO-04)
+  // Evidence-loss counters from the most recent read of each kind,
+  // surfaced via health() (REL-09). Updated by list reads and by the
+  // append-reconcile scan, which reads the whole list.
+  const readStats = {
+    decisions: { corrupt: 0, duplicates: 0 },
+    outcomes: { corrupt: 0, duplicates: 0 },
+  };
 
   async function cmd(args: (string | number)[]): Promise<unknown> {
     const res = await fetchFn(url, {
@@ -406,15 +497,47 @@ export function createRedisStore(
   // script before erroring. Note honestly: a client-side timeout is
   // still ambiguous — the script may have completed server-side — so
   // append() reconciles by id before reporting failure.
+  /** Parse raw list entries with evidence-loss accounting (REL-09/
+   *  FIN-07). Corrupt = non-string entry, unparseable JSON, non-object,
+   *  or missing stable identity. Duplicate identities (legacy/manual
+   *  writes past the Lua id claim) keep the first entry in list order
+   *  (newest write, LPUSH) and count the rest — evidence must not
+   *  double-count a decision because its row was stored twice. */
+  function parseRows<T extends DecisionRow | OutcomeRow>(
+    raw: unknown,
+    kind: "decisions" | "outcomes",
+  ): LedgerReadResult<T> {
+    const entries = Array.isArray(raw) ? raw : [];
+    const rows: T[] = [];
+    const seen = new Set<string>();
+    let corrupt = 0;
+    let duplicates = 0;
+    for (const entry of entries) {
+      let parsed: unknown = null;
+      if (typeof entry === "string") {
+        try { parsed = JSON.parse(entry); } catch { parsed = null; }
+      }
+      const valid = kind === "decisions"
+        ? isValidDecisionIdentity(parsed)
+        : isValidOutcomeIdentity(parsed);
+      if (!valid) { corrupt++; continue; }
+      const row = parsed as T;
+      const key = kind === "decisions" ? (row as DecisionRow).id : outcomeKey(row as OutcomeRow);
+      if (seen.has(key)) { duplicates++; continue; }
+      seen.add(key);
+      rows.push(row);
+    }
+    readStats[kind] = { corrupt, duplicates };
+    return { rows, scanned: entries.length, corrupt, duplicates };
+  }
+
   async function findStored(key: string, id: string): Promise<Record<string, unknown> | null> {
-    const raw = (await cmd(["LRANGE", key, 0, -1])) as string[] | null;
-    for (const entry of raw ?? []) {
-      try {
-        const row = JSON.parse(entry) as Record<string, unknown>;
-        const rowId = typeof row.id === "string" ? row.id
-          : `${row.decision_id}:${row.horizon_bars}`;
-        if (rowId === id) return row;
-      } catch { /* corrupt row: skip, cannot match */ }
+    const raw = await cmd(["LRANGE", key, 0, -1]);
+    const kind = key === DECISIONS ? "decisions" : "outcomes";
+    const { rows } = parseRows<DecisionRow | OutcomeRow>(raw, kind);
+    for (const row of rows) {
+      const rowId = kind === "decisions" ? (row as DecisionRow).id : outcomeKey(row as OutcomeRow);
+      if (rowId === id) return row as unknown as Record<string, unknown>;
     }
     return null;
   }
@@ -433,7 +556,7 @@ export function createRedisStore(
         stored_verdict: typeof stored.verdict === "string" ? stored.verdict : undefined,
       };
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
+      void e; // SEC-12: raw provider error text is not returned to callers
       // Ambiguous failure: the write may have landed (timeout after
       // server-side completion). Reconcile by id before failing —
       // downgrading a BUY that IS stored as BUY would make the
@@ -446,21 +569,20 @@ export function createRedisStore(
             stored_verdict: typeof stored.verdict === "string" ? stored.verdict : undefined,
           };
       } catch { /* reconcile read failed too: report ambiguous */ }
-      return { ok: false, error: `ledger append failed or ambiguous (${message}); row not confirmed stored` };
+      return { ok: false, error: "ledger append failed or ambiguous; row not confirmed stored" };
     }
   }
 
-  async function list<T>(key: string, limit: number): Promise<T[]> {
-    const raw = (await cmd(["LRANGE", key, 0, limit - 1])) as string[] | null;
-    const rows: T[] = [];
-    for (const s of raw ?? []) {
-      try {
-        rows.push(JSON.parse(s) as T);
-      } catch {
-        // Skip a corrupt row rather than failing the whole read.
-      }
-    }
-    return rows;
+  async function listDetailed<T extends DecisionRow | OutcomeRow>(
+    key: string,
+    kind: "decisions" | "outcomes",
+    limit: number | undefined,
+    fallback: number,
+  ): Promise<LedgerReadResult<T>> {
+    const n = normaliseLimit(limit, fallback);
+    if (n === 0) return { rows: [], scanned: 0, corrupt: 0, duplicates: 0 };
+    const raw = await cmd(["LRANGE", key, 0, n - 1]);
+    return parseRows<T>(raw, kind);
   }
 
   return {
@@ -473,12 +595,30 @@ export function createRedisStore(
       since,
       dropped_decisions: 0,
       dropped_outcomes: 0,
-      note: "Durable ledger in Upstash Redis (REST). Rows are append-only; outcomes are separate rows.",
+      corrupt_decisions: readStats.decisions.corrupt,
+      corrupt_outcomes: readStats.outcomes.corrupt,
+      duplicate_decisions: readStats.decisions.duplicates,
+      duplicate_outcomes: readStats.outcomes.duplicates,
+      note: "Durable ledger in Upstash Redis (REST). Rows are append-only; outcomes are separate rows. Corrupt/duplicate counts reflect the most recent read of each kind.",
     }),
-    appendDecision: (row) => append(DECISIONS, row.id, row),
-    appendOutcome: (row) => append(OUTCOMES, `${row.decision_id}:${row.horizon_bars}`, row),
-    listDecisions: (limit = 5000) => list<DecisionRow>(DECISIONS, limit),
-    listOutcomes: async (limit = 20000) => (await list<OutcomeRow>(OUTCOMES, limit)).reverse(),
+    appendDecision: (row) =>
+      isValidDecisionIdentity(row)
+        ? append(DECISIONS, row.id, row)
+        : Promise.resolve({ ok: false, error: "invalid decision row: missing stable id — not stored" }),
+    appendOutcome: (row) =>
+      isValidOutcomeIdentity(row)
+        ? append(OUTCOMES, outcomeKey(row), row)
+        : Promise.resolve({ ok: false, error: "invalid outcome row: missing decision_id or horizon — not stored" }),
+    listDecisions: async (limit?: number) =>
+      (await listDetailed<DecisionRow>(DECISIONS, "decisions", limit, 5000)).rows,
+    listOutcomes: async (limit?: number) =>
+      (await listDetailed<OutcomeRow>(OUTCOMES, "outcomes", limit, 20000)).rows.reverse(),
+    listDecisionsDetailed: (limit?: number) =>
+      listDetailed<DecisionRow>(DECISIONS, "decisions", limit, 5000),
+    listOutcomesDetailed: async (limit?: number) => {
+      const r = await listDetailed<OutcomeRow>(OUTCOMES, "outcomes", limit, 20000);
+      return { ...r, rows: r.rows.reverse() };
+    },
   };
 }
 
@@ -600,6 +740,10 @@ export function isLedgerAuthorized(
 // ------------------------------------------------------------- evidence
 
 export type EvidenceSummary = {
+  /** Rows excluded before counting (REL-09): corrupt shape or
+   *  duplicate identity. Surfaced so denominators are honest. */
+  corrupt_rows_excluded: number;
+  duplicate_rows_excluded: number;
   n_decisions: number;
   n_buy: number;
   n_no_trade: number;
@@ -629,7 +773,42 @@ export type EvidenceSummary = {
 
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 
-export function evidenceSummary(decisions: DecisionRow[], outcomes: OutcomeRow[]): EvidenceSummary {
+/** Minimal shape a decision row needs before evidence counting may
+ *  touch it. Anything else is corrupt evidence: excluded + counted,
+ *  never crashed on and never silently counted. */
+function isCountableDecision(d: unknown): d is DecisionRow {
+  if (!isValidDecisionIdentity(d)) return false;
+  const r = d as unknown as Record<string, unknown>;
+  return (
+    (r.verdict === "BUY" || r.verdict === "NO_TRADE") &&
+    typeof r.category === "string" &&
+    Array.isArray(r.reasons) &&
+    !!r.jev && typeof r.jev === "object"
+  );
+}
+
+export function evidenceSummary(decisionsIn: DecisionRow[], outcomesIn: OutcomeRow[]): EvidenceSummary {
+  // Dedupe by stable identity + exclude corrupt rows, counted
+  // (FIN-03/REL-09). First occurrence wins, matching store reads.
+  let corruptRowsExcluded = 0;
+  let duplicateRowsExcluded = 0;
+  const seenDecisions = new Set<string>();
+  const decisions: DecisionRow[] = [];
+  for (const d of decisionsIn ?? []) {
+    if (!isCountableDecision(d)) { corruptRowsExcluded++; continue; }
+    if (seenDecisions.has(d.id)) { duplicateRowsExcluded++; continue; }
+    seenDecisions.add(d.id);
+    decisions.push(d);
+  }
+  const seenOutcomes = new Set<string>();
+  const outcomes: OutcomeRow[] = [];
+  for (const o of outcomesIn ?? []) {
+    if (!isValidOutcomeIdentity(o)) { corruptRowsExcluded++; continue; }
+    const key = outcomeKey(o);
+    if (seenOutcomes.has(key)) { duplicateRowsExcluded++; continue; }
+    seenOutcomes.add(key);
+    outcomes.push(o);
+  }
   // fast-anything profile (2026-12-13): this was 21.6% of the workload,
   // mostly repeated filter/map passes over every decision. One pass now
   // accumulates the same counts and sums in the same order, so floating
@@ -716,6 +895,8 @@ export function evidenceSummary(decisions: DecisionRow[], outcomes: OutcomeRow[]
   }));
   const enough = resolvedDetPass >= EVIDENCE_MIN_N && jevN >= EVIDENCE_MIN_N;
   return {
+    corrupt_rows_excluded: corruptRowsExcluded,
+    duplicate_rows_excluded: duplicateRowsExcluded,
     n_decisions: decisions.length,
     n_buy: nBuy,
     n_no_trade: nNoTrade,
@@ -779,15 +960,19 @@ export function decisionsToCsv(decisions: DecisionRow[]): string {
     "cost_measurement_bps", "cost_measurement_complete", "cost_schedule_version",
     "failed_gates", "gate_set_version", "durability",
   ];
-  const lines = decisions.map((d) =>
+  // Corrupt rows (no stable id) are omitted from the export rather
+  // than crashing it; callers surface the count via the detailed
+  // read / health corrupt counters (REL-09).
+  const lines = decisions.filter(isValidDecisionIdentity).map((d) =>
     [
       d.id, d.created_at, d.symbol, d.category, d.kind, d.verdict,
       d.verdict_gates_only, d.verdict_gates_deepseek, d.verdict_gates_jev,
       d.deterministic_pass, d.amount_eur, d.price_at_decision, d.currency,
-      d.deepseek.verdict, d.deepseek.model, d.deepseek.prompt_version,
-      d.jev.p, d.jev.p_min, d.jev.model, d.jev.prompt_version,
-      d.cost_measurement.round_trip_bps, d.cost_measurement.complete,
-      d.cost_measurement.schedule_version, d.reasons.join("|"),
+      d.deepseek?.verdict, d.deepseek?.model, d.deepseek?.prompt_version,
+      d.jev?.p, d.jev?.p_min, d.jev?.model, d.jev?.prompt_version,
+      d.cost_measurement?.round_trip_bps, d.cost_measurement?.complete,
+      d.cost_measurement?.schedule_version,
+      Array.isArray(d.reasons) ? d.reasons.join("|") : "",
       d.gate_set_version, d.durability,
     ].map(csvCell).join(","),
   );
@@ -1001,6 +1186,11 @@ export function computeOutcome(
 export type MarkResult = {
   deadline_exceeded?: boolean;
   remaining_pending?: number;
+  /** Corrupt/duplicate rows excluded by the store reads (REL-09),
+   *  when the store exposes detailed reads. */
+  corrupt_decisions?: number;
+  corrupt_outcomes?: number;
+  duplicate_rows_excluded?: number;
   checked_decisions: number;
   marked: number;
   duplicates: number;
@@ -1023,11 +1213,18 @@ export async function markOutcomes(opts: {
 }): Promise<MarkResult> {
   const fetchBars = opts.fetchBars ?? ((t: string) => fetchDailyBars(t));
   const maxSymbols = opts.maxSymbols ?? 40;
-  const decisions = await opts.store.listDecisions();
-  const existing = new Set(
-    (await opts.store.listOutcomes()).map((o) => `${o.decision_id}:${o.horizon_bars}`),
-  );
+  const decisionsRead = opts.store.listDecisionsDetailed
+    ? await opts.store.listDecisionsDetailed()
+    : { rows: await opts.store.listDecisions(), scanned: 0, corrupt: 0, duplicates: 0 };
+  const outcomesRead = opts.store.listOutcomesDetailed
+    ? await opts.store.listOutcomesDetailed()
+    : { rows: await opts.store.listOutcomes(), scanned: 0, corrupt: 0, duplicates: 0 };
+  const decisions = decisionsRead.rows;
+  const existing = new Set(outcomesRead.rows.map((o) => outcomeKey(o)));
   const result: MarkResult = {
+    corrupt_decisions: decisionsRead.corrupt,
+    corrupt_outcomes: outcomesRead.corrupt,
+    duplicate_rows_excluded: decisionsRead.duplicates + outcomesRead.duplicates,
     checked_decisions: decisions.length,
     marked: 0,
     duplicates: 0,

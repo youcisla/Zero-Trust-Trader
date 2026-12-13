@@ -65,6 +65,21 @@ async function redisCmd(
   return j.result;
 }
 
+/** P1-2 TOCTOU recheck: a BUY computed over seconds of provider/AI
+ *  calls must be vetoed if risk state turned adverse meanwhile. */
+export function riskRecheckVeto(
+  amountEur: number,
+  fresh: RiskLoad,
+): { vetoed: boolean; detail: string } {
+  if (fresh.risk.killSwitch)
+    return { vetoed: true, detail: "Kill-switch was enabled while this decision was computing — BUY vetoed on recheck." };
+  if (!fresh.buyAllowed)
+    return { vetoed: true, detail: `Risk state no longer permits BUY on recheck (${fresh.durability}) — BUY vetoed.` };
+  if (!Number.isFinite(amountEur) || amountEur <= 0 || !Number.isFinite(fresh.risk.maxPositionEur) || amountEur > fresh.risk.maxPositionEur)
+    return { vetoed: true, detail: "Max position limit was lowered below this amount while computing — BUY vetoed on recheck." };
+  return { vetoed: false, detail: "Risk recheck passed." };
+}
+
 export async function loadRiskState(
   env: NodeJS.ProcessEnv = process.env,
   fetchFn: FetchFn = fetch,
@@ -133,7 +148,7 @@ export async function saveRiskState(
     state.risk = risk;
     return { durability: "durable", ok: true };
   } catch (e) {
-    return { durability: "durable", ok: false, error: e instanceof Error ? e.message : "write failed" };
+    void e; return { durability: "durable", ok: false, error: "durable risk write failed (raw error not exposed)" };
   }
 }
 

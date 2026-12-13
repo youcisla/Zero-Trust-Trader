@@ -17,7 +17,7 @@ import {
 } from "@/lib/ai";
 import { evaluateRisk, orchestrate } from "@/lib/agents";
 import { logActivity, selectedStrategyId } from "@/lib/state";
-import { loadRiskState } from "@/lib/risk-store";
+import { loadRiskState, riskRecheckVeto } from "@/lib/risk-store";
 import {
   aiSpendAllowed, claimDecision, decisionDedupeKey, getCachedDecision,
   parseAiDailyCallCap, putCachedDecision, recordAiSpend,
@@ -358,7 +358,17 @@ export async function GET(req: Request) {
     jev = { model: JEV_MODEL, verdict: "not_run", reason };
   } else {
     recordAiSpend(2);
-    [deepseek, jev] = await Promise.all([deepseekVerdict(context), jevVerdict(context)]);
+    // AI-07: retries spend cap budget per extra attempt, authorised here;
+    // 8s per-attempt timeout keeps <=3 attempts inside the route budget.
+    const authorizeRetry = () => {
+      if (!aiSpendAllowed(process.env, new Date(), 1)) return false;
+      recordAiSpend(1);
+      return true;
+    };
+    [deepseek, jev] = await Promise.all([
+      deepseekVerdict(context, { authorizeRetry, timeoutMs: 8000 }),
+      jevVerdict(context, { authorizeRetry, timeoutMs: 8000 }),
+    ]);
   }
   const dsBuy = deepseek.verdict === "BUY";
   const jevP = validProbability(jev.p) ? jev.p : null;
@@ -387,6 +397,21 @@ export async function GET(req: Request) {
 
   let verdict: "BUY" | "NO_TRADE" =
     deterministicPass && dsBuy && jvBuy ? "BUY" : "NO_TRADE";
+  let riskRecheckNote: string | null = null;
+  if (verdict === "BUY") {
+    // P1-2: reload risk immediately before recording/returning BUY;
+    // a kill-switch flipped during provider/AI calls must veto.
+    const freshRisk = await loadRiskState();
+    const recheck = riskRecheckVeto(amountEur, freshRisk);
+    if (recheck.vetoed) {
+      verdict = "NO_TRADE";
+      riskRecheckNote = recheck.detail;
+      addGate({
+        id: "risk_recheck", name: "Risk recheck before BUY", applicable: true,
+        status: "fail", value: null, threshold: null, detail: recheck.detail,
+      });
+    }
+  }
 
   // Record every decision in the measurement ledger.
   const store = getLedgerStore();
@@ -408,7 +433,7 @@ export async function GET(req: Request) {
       verdict: String(deepseek.verdict ?? "not_run"),
       model: DEEPSEEK_MODEL,
       prompt_version: DEEPSEEK_PROMPT_VERSION,
-      text_sha256: typeof deepseek.text === "string" ? sha256(deepseek.text) : null,
+      text_sha256: typeof deepseek.text_sha256 === "string" ? deepseek.text_sha256 : null,
     },
     jev: {
       verdict: String(jev.verdict ?? "not_run"),
@@ -498,6 +523,7 @@ export async function GET(req: Request) {
   const reasons = records
     .filter((g) => g.status === "fail" || g.status === "unknown")
     .map((g) => `${g.name}: ${g.detail}`);
+  if (riskRecheckNote) reasons.push(`Risk recheck: ${riskRecheckNote}`);
   if (verdict === "NO_TRADE" && row.reasons.includes("ledger_write_failed"))
     reasons.push("Ledger: write failed — BUY downgraded to NO_TRADE");
   const plainReasons = verdict === row.verdict ? row.plain_reasons : buildPlainReasons(records, verdict);
