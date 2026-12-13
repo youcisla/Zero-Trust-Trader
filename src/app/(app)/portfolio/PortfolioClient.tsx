@@ -13,9 +13,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorBanner } from "@/components/ui/states";
 import { friendlyError } from "@/components/format";
+import { AfterAuthChecklist, BeforeAuthPanel } from "@/components/AuthJourney";
+import { api as apiClient, type StatusResponse } from "@/lib/client";
 
 export function PortfolioClient() {
   const ticker = useUi((s) => s.ticker);
+  const account = useUi((s) => s.account);
+  const { data: status } = useQuery({
+    queryKey: ["status"],
+    queryFn: () => apiClient<StatusResponse>("/api/status"),
+    refetchInterval: 30_000,
+  });
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["paper-trades"],
     queryFn: () => api<{ trades: PaperTrade[] }>("/api/paper-trades"),
@@ -31,6 +39,11 @@ export function PortfolioClient() {
           Paper trading in this app — no real orders are placed.
         </p>
       </div>
+      {status?.connected ? (
+        <AfterAuthChecklist account={status.connection_account ?? account} />
+      ) : status ? (
+        <BeforeAuthPanel />
+      ) : null}
       <PortfolioPanel />
       <Card>
         <CardHeader>
@@ -56,8 +69,9 @@ export function PortfolioClient() {
             <>
               <p>
                 <strong className="tnum">{data.trades.length}</strong> paper trade(s) recorded.
-                Latest: {data.trades.at(-1)?.side.toUpperCase()} {data.trades.at(-1)?.ticker} for €
-                {data.trades.at(-1)?.amountEur.toFixed(2)} (practice money).
+                Latest: {data.trades[data.trades.length - 1]?.side?.toUpperCase()}{" "}
+                {data.trades[data.trades.length - 1]?.ticker} for €
+                {data.trades[data.trades.length - 1]?.amountEur?.toFixed(2)} (practice money).
               </p>
               <p>
                 <Link href={`/decide/${encodeURIComponent(ticker)}`} className="underline underline-offset-4">

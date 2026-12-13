@@ -120,6 +120,33 @@ export default function UniverseOrbScene({
     orb.rotation.x = 0.35;
     scene.add(orb);
 
+    // Drag to rotate (mouse/pen; touch keeps pan-y page scroll). Rotation
+    // encodes nothing — it is inspection, not data.
+    let dragX = 0.4;
+    let dragY = 0.35;
+    let dragging = false;
+    let lastX = 0;
+    let lastY = 0;
+    const onPointerDown = (e: PointerEvent) => {
+      dragging = true; lastX = e.clientX; lastY = e.clientY;
+      canvas.setPointerCapture?.(e.pointerId);
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (!dragging) return;
+      dragX += (e.clientX - lastX) * 0.008;
+      dragY = Math.max(-1.1, Math.min(1.1, dragY + (e.clientY - lastY) * 0.006));
+      lastX = e.clientX; lastY = e.clientY;
+      orb.rotation.y = dragX;
+      orb.rotation.x = dragY;
+      renderer.render(scene, camera);
+    };
+    const onPointerUp = () => { dragging = false; };
+    canvas.addEventListener("pointerdown", onPointerDown);
+    canvas.addEventListener("pointermove", onPointerMove);
+    canvas.addEventListener("pointerup", onPointerUp);
+    canvas.addEventListener("pointercancel", onPointerUp);
+    canvas.style.cursor = "grab";
+
     // Points: one Points cloud per category so the legend can dim the rest.
     const { positions, ranges } = orbPointPositions(entries);
     const sprite = roundSprite();
@@ -215,8 +242,9 @@ export default function UniverseOrbScene({
       camera.updateProjectionMatrix();
     };
     resize();
-    const resizeObserver = new ResizeObserver(resize);
-    resizeObserver.observe(host);
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined" ? new ResizeObserver(resize) : null;
+    resizeObserver?.observe(host);
 
     // --- animation loop: runs only while visible, tab shown, unpaused ----
     let raf = 0;
@@ -231,8 +259,8 @@ export default function UniverseOrbScene({
       lastDraw = now;
       // No idle rotation or pulse: motion that encodes nothing is slop.
       // The loop only redraws for category highlight changes.
-      orb.rotation.y = 0.4;
-      orb.rotation.x = 0.35;
+      orb.rotation.y = dragX;
+      orb.rotation.x = dragY;
       orb.scale.setScalar(1);
       const active = highlightedRef.current;
       for (const { id, material } of materials) {
@@ -262,14 +290,17 @@ export default function UniverseOrbScene({
       }
     };
 
-    const intersectionObserver = new IntersectionObserver(
-      (observed) => {
-        onScreen = observed.some((o) => o.isIntersecting);
-        syncLoop();
-      },
-      { threshold: 0.05 },
-    );
-    intersectionObserver.observe(host);
+    const intersectionObserver =
+      typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver(
+            (observed) => {
+              onScreen = observed.some((o) => o.isIntersecting);
+              syncLoop();
+            },
+            { threshold: 0.05 },
+          )
+        : null;
+    intersectionObserver?.observe(host);
 
     const onVisibility = () => syncLoop();
     document.addEventListener("visibilitychange", onVisibility);
@@ -306,9 +337,13 @@ export default function UniverseOrbScene({
       cancelAnimationFrame(raf);
       window.clearInterval(pauseWatcher);
       document.removeEventListener("visibilitychange", onVisibility);
-      intersectionObserver.disconnect();
-      resizeObserver.disconnect();
+      intersectionObserver?.disconnect();
+      resizeObserver?.disconnect();
       canvas.removeEventListener("webglcontextlost", onContextLost);
+      canvas.removeEventListener("pointerdown", onPointerDown);
+      canvas.removeEventListener("pointermove", onPointerMove);
+      canvas.removeEventListener("pointerup", onPointerUp);
+      canvas.removeEventListener("pointercancel", onPointerUp);
       for (const d of disposables) d.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
