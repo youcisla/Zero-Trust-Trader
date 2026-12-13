@@ -49,16 +49,20 @@ export function PortfolioPanel() {
   const { connected, account, data, isLoading, error, refetch } = usePortfolio();
   const setAccount = useUi((s) => s.setAccount);
   const s = data?.summary;
+  const viewed = data?.account ?? account;
+  const errCode = (error as { code?: string; status?: number } | null)?.code;
+  const errStatus = (error as { status?: number } | null)?.status;
+  const canFallback = errStatus !== 401 && errCode !== "not_connected" && errCode !== "etoro_token_expired";
 
   return (
     <Card id="portfolio">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle>Your eToro {account === "real" ? "Real account · read-only" : "Demo account · optional"}</CardTitle>
+          <CardTitle>Your eToro {viewed === "real" ? "Real account · read-only" : "Demo account · optional"}</CardTitle>
           {connected && <AccountToggle />}
         </div>
         <CardDescription>
-          {account === "real"
+          {viewed === "real"
             ? "Your Real balance, positions and trades, read-only. Demo is optional in the toggle. "
             : "Optional Demo account, virtual money. Your Real account is the default view. "}
           Straight from eToro. {s?.currencyNote ?? ""} Equity is an estimate: available cash +
@@ -72,7 +76,7 @@ export function PortfolioPanel() {
         {connected === false && (
           <p className="text-sm text-muted-foreground">
             Not connected — <a href="/login" className="underline">sign in with eToro</a> and you
-            will land back here with your Real balance and open trades, read-only. Demo is
+            will land back here with your balance and open trades, read-only — Real by default, Demo
             optional. Nothing is invented while you are not connected.
           </p>
         )}
@@ -86,14 +90,16 @@ export function PortfolioPanel() {
             </p>
             <div className="mt-2 flex flex-wrap gap-2">
               <Button variant="outline" size="sm" className="min-h-11" onClick={() => refetch()}>Try again</Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="min-h-11"
-                onClick={() => setAccount(account === "real" ? "demo" : "real")}
-              >
-                View {account === "real" ? "Demo · optional" : "Real account"} instead
-              </Button>
+              {canFallback && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11"
+                  onClick={() => setAccount(account === "real" ? "demo" : "real")}
+                >
+                  View {account === "real" ? "Demo · optional" : "Real account"} instead
+                </Button>
+              )}
             </div>
           </div>
         )}

@@ -30,6 +30,7 @@ export function useEtoroConnect() {
     // State-changing: POST, never a GET.
     mutationFn: () => api("/api/connect?action=disconnect", { method: "POST" }),
     onSuccess: () => {
+      useUi.getState().resetAccountToDefault();
       qc.invalidateQueries({ queryKey: ["status"] });
       qc.invalidateQueries({ queryKey: ["portfolio"] });
       qc.invalidateQueries({ queryKey: ["etoro-health"] });
@@ -60,7 +61,7 @@ export function LoginPortal() {
           Connect eToro to see your Real balance, positions and trades here, read-only.
           Demo is optional. Paper trading in this app — no real orders are placed.
         </p>
-        <Badge variant="warn">Real account · read-only</Badge>
+        <Badge variant="warn">{account === "real" ? "Real account · read-only" : "Demo account · optional"}</Badge>
         <Badge variant="secondary">Paper trading · no real orders</Badge>{" "}
         <Badge variant={connected ? "up" : "secondary"}>{connected === undefined ? "Checking…" : connected ? "Connected to eToro" : "Not connected"}</Badge>
       </div>

@@ -21,7 +21,7 @@ import {
   verifySigned,
 } from "@/lib/crypto";
 import { NO_STORE } from "@/lib/ratelimit";
-import { fallbackAccount, parseAccount } from "@/lib/account";
+import { fallbackAccount, isAccount, parseAccount } from "@/lib/account";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -54,14 +54,16 @@ export async function GET(req: Request) {
 
   if (action === "status") {
     const session = readSession(jar.get("ztt_etoro")?.value);
-    const account = session?.a ?? "real";
+    const account = session?.a ?? null;
     return json({
       // Connected means a decryptable, unexpired session — not mere
-      // cookie presence.
+      // cookie presence. Disconnected: account is null; account_default
+      // carries the Real default for a fresh connection.
       connected: session != null,
       account,
+      connection_account: account,
       account_default: "real",
-      mode: `${account}-read-only`,
+      mode: account ? `${account}-read-only` : "not-connected",
       trading_enabled: false,
       needs_setup: needsSetup(),
       login_url: "/login",
@@ -69,6 +71,10 @@ export async function GET(req: Request) {
   }
 
   if (action === "start") {
+    const rawAccount = url.searchParams.get("account");
+    if (rawAccount !== null && !isAccount(rawAccount)) {
+      return json({ error: "bad_account", message: "account must be real or demo" }, 400);
+    }
     if (needsSetup()) {
       return json(
         {
@@ -83,7 +89,7 @@ export async function GET(req: Request) {
     const { verifier, challenge } = pkcePair();
     const st = randomToken();
     // Real is the default on connection; Demo only when explicitly chosen.
-    const account = parseAccount(url.searchParams.get("account"));
+    const account = parseAccount(rawAccount);
     const payload = `${st}.${verifier}.${account}`;
     const authUrl =
       `${disc.authorization_endpoint}?` +

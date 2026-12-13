@@ -223,14 +223,18 @@ export default function Dashboard() {
                   <Button variant="outline" size="sm" className="min-h-11" onClick={() => refetchPortfolio()}>
                     Try again
                   </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    className="min-h-11"
-                    onClick={() => setAccount(heroAccount === "real" ? "demo" : "real")}
-                  >
-                    View {heroAccount === "real" ? "Demo · optional" : "Real account"} instead
-                  </Button>
+                  {(portfolioError as { status?: number; code?: string }).status !== 401 &&
+                    (portfolioError as { code?: string }).code !== "not_connected" &&
+                    (portfolioError as { code?: string }).code !== "etoro_token_expired" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="min-h-11"
+                        onClick={() => setAccount(heroAccount === "real" ? "demo" : "real")}
+                      >
+                        View {heroAccount === "real" ? "Demo · optional" : "Real account"} instead
+                      </Button>
+                    )}
                 </div>
               </div>
             ) : portfolioConnected ? (
@@ -256,7 +260,7 @@ export default function Dashboard() {
                   </Button>
                 }
               >
-                Sign in with eToro to see your Real portfolio here, read-only. Demo is optional.
+                Sign in with eToro to see your portfolio here, read-only — Real by default, Demo optional.
                 Nothing is invented while you are not connected.
               </EmptyState>
             )}

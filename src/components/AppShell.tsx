@@ -26,6 +26,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [mounted, setMounted] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const hydrateAccount = useUi((s) => s.hydrateAccount);
+  const seedAccountFromSession = useUi((s) => s.seedAccountFromSession);
   const theme = useUi((s) => s.theme);
   const setTheme = useUi((s) => s.setTheme);
   const ticker = useUi((s) => s.ticker);
@@ -42,6 +43,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     setMounted(true);
     hydrateAccount();
   }, [hydrateAccount]);
+
+  // No persisted choice: the connection account seeds the view, so a
+  // cleared localStorage cannot flip a Demo session to Real silently.
+  useEffect(() => {
+    if (status?.connected) seedAccountFromSession(status.connection_account ?? status.account);
+  }, [status?.connected, status?.connection_account, status?.account, seedAccountFromSession]);
 
   // Tick so the freshness badge can go stale honestly between polls.
   useEffect(() => {
@@ -91,7 +98,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       setConnectMsg(
         landed === "demo"
           ? "Connected to eToro — viewing your optional Demo account. Your Real account is the default view in the toggle."
-          : "Connected to eToro — your Real balance and trades are on the Portfolio page, read-only. Demo is optional there.",
+          : landed === "real"
+            ? "Connected to eToro — your Real balance and trades are on the Portfolio page, read-only. Demo is optional there."
+            : "Connected to eToro — your balance and trades are on the Portfolio page, read-only. Real is the default view; Demo is optional.",
       );
     } else if (q.get("error")) {
       setConnectMsg(CONNECT_ERRORS[q.get("error") ?? ""] ?? "Connecting to eToro failed. Please try again.");
@@ -130,7 +139,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span>
               <span className="block text-lg font-bold leading-tight">Zero-Trust Trader</span>
               <span className="block text-xs text-muted-foreground">
-                Real account read-only · Paper trading, no real orders
+                {account === "real" ? "Real account read-only" : "Demo account optional"} · Paper trading, no real orders
               </span>
             </span>
           </Link>

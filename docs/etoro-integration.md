@@ -34,7 +34,7 @@ No live Real trading, no auto live orders, no broker order endpoint.
 | Demo portfolio (optional) | `GET https://public-api.etoro.com/api/v1/trading/info/demo/portfolio` |
 | Instrument names | `GET https://public-api.etoro.com/api/v1/market-data/instruments?instrumentIds=…` |
 | Live rates | `GET https://public-api.etoro.com/api/v1/market-data/instruments/rates?instrumentIds=…` |
-| Instrument search | `GET https://public-api.etoro.com/api/v1/market-data/search?query=…` |
+| Instrument search (helper in code, not currently called) | `GET https://public-api.etoro.com/api/v1/market-data/search?query=…` |
 
 Headers on public-API calls: `Authorization: Bearer <token>`,
 `x-request-id: <uuid>`, `Accept: application/json`. 15 s timeout.
@@ -69,8 +69,9 @@ rendered with TradingView Lightweight Charts.
 - Cookie: encrypted (Fernet-compatible, key from `APP_SECRET`),
   httpOnly, Secure, SameSite=Lax, 1 hour. No token in a database,
   log, or repo. Subject (`sub`) is stored only as a truncated hash.
-- `401/403` from eToro → `etoro_token_expired`: cookie cleared, UI
-  prompts sign-in again at `/login`. Nothing was traded.
+- `401` from eToro → `etoro_token_expired`: cookie cleared, UI
+  prompts sign-in again at `/login`. `403` → `etoro_forbidden`
+  (scope/permission), cookie kept. Nothing was traded.
 - `429` → `etoro_rate_limited`; `5xx`/network → human-readable
   unavailable message. Enrichment failures (names/rates) degrade to
   IDs / “—” with a warning, never invented values.

@@ -22,9 +22,6 @@ export function accountLabel(account: Account): string {
   return account === "real" ? "Real account · read-only" : "Demo account · optional";
 }
 
-export function accountShortLabel(account: Account): string {
-  return account === "real" ? "Real" : "Demo";
-}
 
 /** The other account, offered as an explicit fallback when a read fails. */
 export function fallbackAccount(account: Account): Account {

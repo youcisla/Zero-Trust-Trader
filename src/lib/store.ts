@@ -16,6 +16,8 @@ type UiState = {
   setAccount: (a: Account) => void;
   /** Restore the persisted Real/Demo choice (call from an effect, post-hydration). */
   hydrateAccount: () => void;
+  seedAccountFromSession: (a: Account | null | undefined) => void;
+  resetAccountToDefault: () => void;
   ticker: string;
   setTicker: (t: string) => void;
   timeframe: Timeframe;
@@ -51,6 +53,21 @@ export const useUi = create<UiState>()((set) => ({
       /* storage unavailable — choice still applies for this session */
     }
     set({ account });
+  },
+  seedAccountFromSession: (a) => {
+    // A persisted toggle wins; otherwise the connection account seeds the
+    // view so clearing localStorage cannot silently flip a Demo session
+    // to Real (or the reverse).
+    if (!isAccount(a)) return;
+    try {
+      if (window.localStorage.getItem(ACCOUNT_KEY)) return;
+    } catch { /* ignore */ }
+    set({ account: a });
+  },
+  resetAccountToDefault: () => {
+    // Disconnect ends the choice: the next fresh connection defaults Real.
+    try { window.localStorage.removeItem(ACCOUNT_KEY); } catch { /* ignore */ }
+    set({ account: DEFAULT_ACCOUNT });
   },
   hydrateAccount: () => {
     try {
