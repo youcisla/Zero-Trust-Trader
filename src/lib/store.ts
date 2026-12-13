@@ -3,7 +3,7 @@ import { create } from "zustand";
 import { DEFAULT_ACCOUNT, isAccount, type Account } from "./account";
 
 export type { Account };
-export type Timeframe = "1D" | "1W" | "1M" | "1Y" | "5Y" | "MAX";
+export type Timeframe = "1D" | "1W" | "1M" | "1Y" | "ALL";
 
 // v2 key: the old key stored the former Demo default, so it is ignored.
 // A fresh connection defaults to Real (read-only); Demo is opt-in.

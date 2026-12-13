@@ -14,7 +14,6 @@
 // - No-WebGL and context-lost also swap to that fallback.
 // - Canvas is aria-hidden; pause button satisfies WCAG 2.2.2.
 import dynamic from "next/dynamic";
-import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useUi } from "../lib/store";
 
@@ -373,6 +372,7 @@ export type UniverseOrbProps = {
 };
 
 export default function UniverseOrb({ counts, total, universeTotal, scanned, available }: UniverseOrbProps) {
+  const countsKnown = Boolean(counts && Object.keys(counts).length > 0);
   const theme = useUi((s) => s.theme);
   const { entries, total: catalogueTotal } = useMemo(
     () => normalizeOrbCounts(counts, total ?? universeTotal),
@@ -487,7 +487,7 @@ export default function UniverseOrb({ counts, total, universeTotal, scanned, ava
           Catalogue coverage
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          {catalogueTotal.toLocaleString()} symbols across {classCount} asset{" "}
+          {countsKnown ? `${catalogueTotal.toLocaleString()} symbols` : "Checking the catalogue…"} across {classCount} asset{" "}
           {classCount === 1 ? "class" : "classes"}
           {available != null && coverage !== null
             ? ` — ${scanned != null ? `${cleanCount(scanned).toLocaleString()} scanned, ` : ""}${Math.min(cleanCount(available), catalogueTotal).toLocaleString()} priced in the latest scan.`
@@ -546,7 +546,7 @@ export default function UniverseOrb({ counts, total, universeTotal, scanned, ava
           );
         })()}
         <p className="mt-2 text-xs text-muted-foreground">
-          Drag the orb to rotate it. Select a category for details; the list is the
+          {showScene ? "Drag the orb to rotate it. " : ""}Select a category for details; the list is the
           keyboard and screen-reader equivalent of the canvas.
         </p>
         <div className="mt-2 flex min-h-11 items-center">

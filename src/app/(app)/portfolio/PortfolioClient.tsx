@@ -13,17 +13,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorBanner } from "@/components/ui/states";
 import { friendlyError } from "@/components/format";
-import { AfterAuthChecklist, BeforeAuthPanel } from "@/components/AuthJourney";
-import { api as apiClient, type StatusResponse } from "@/lib/client";
 
 export function PortfolioClient() {
   const ticker = useUi((s) => s.ticker);
-  const account = useUi((s) => s.account);
-  const { data: status } = useQuery({
-    queryKey: ["status"],
-    queryFn: () => apiClient<StatusResponse>("/api/status"),
-    refetchInterval: 30_000,
-  });
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["paper-trades"],
     queryFn: () => api<{ trades: PaperTrade[] }>("/api/paper-trades"),
@@ -39,11 +31,6 @@ export function PortfolioClient() {
           Paper trading in this app — no real orders are placed.
         </p>
       </div>
-      {status?.connected ? (
-        <AfterAuthChecklist account={status.connection_account ?? account} />
-      ) : status ? (
-        <BeforeAuthPanel />
-      ) : null}
       <PortfolioPanel />
       <Card>
         <CardHeader>
