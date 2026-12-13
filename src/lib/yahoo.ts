@@ -45,9 +45,13 @@ export type ScanRowEx = ScanRow & {
 
 /** Momentum ranking with yields/VIX removed (they are not bond uptrends). */
 export function rankByMomentum<T extends ScanRow & { momentum_excluded?: boolean }>(rows: T[]): T[] {
-  return rows
-    .filter((r) => r.available && !r.momentum_excluded)
-    .sort((a, b) => (b.momentumPct ?? -999) - (a.momentumPct ?? -999));
+  // Decorate-sort-undecorate: read momentumPct once per row instead of
+  // on every comparison (fast-anything profile, 2026-12-13).
+  const decorated: [number, T][] = [];
+  for (const r of rows)
+    if (r.available && !r.momentum_excluded) decorated.push([r.momentumPct ?? -999, r]);
+  decorated.sort((a, b) => b[0] - a[0]);
+  return decorated.map((d) => d[1]);
 }
 
 export async function fetchCloses(
@@ -163,15 +167,20 @@ export function dedupeForexReciprocals(list: Instrument[]): Instrument[] {
 /** Representative cross-category sample for the dashboard strip.
  *  Yields/^VIX (momentumExcluded) are left out — they are indicators,
  *  not momentum candidates; bond futures are included. */
+let defaultScanCache: Instrument[] | null = null;
 export function defaultScanSet(limit = 160): Instrument[] {
-  const quotas: Record<string, number> = { forex: 20, crypto: 40, companies: 64, etfs: 16, indices: 10, commodities: 6, bonds: 4 };
-  const picked: Instrument[] = [];
-  for (const [cat, n] of Object.entries(quotas)) {
-    let pool = UNIVERSE.filter((i) => i.category === cat && !i.momentumExcluded);
-    if (cat === "forex") pool = dedupeForexReciprocals(pool);
-    picked.push(...pool.slice(0, n));
+  // Static catalogue: compute the quota sample once, return a copy.
+  if (!defaultScanCache) {
+    const quotas: Record<string, number> = { forex: 20, crypto: 40, companies: 64, etfs: 16, indices: 10, commodities: 6, bonds: 4 };
+    const picked: Instrument[] = [];
+    for (const [cat, n] of Object.entries(quotas)) {
+      let pool = UNIVERSE.filter((i) => i.category === cat && !i.momentumExcluded);
+      if (cat === "forex") pool = dedupeForexReciprocals(pool);
+      picked.push(...pool.slice(0, n));
+    }
+    defaultScanCache = picked;
   }
-  return picked.slice(0, limit);
+  return defaultScanCache.slice(0, limit);
 }
 
 export async function scanAll(limit = 160): Promise<ScanRowEx[]> {

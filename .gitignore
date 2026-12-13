@@ -135,3 +135,7 @@ next-env.d.ts
 coverage/
 test-results/
 playwright-report/
+
+# fast-anything local state / built native libs (never commit binaries)
+.fast/
+fast-anything/lib/
