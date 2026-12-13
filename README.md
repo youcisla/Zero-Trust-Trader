@@ -146,14 +146,18 @@ in Vercel → Settings → Environment Variables; never commit values.
 
 ## Design rule
 
-UI work always runs the unslop audit → direction → passes method.
-See [docs/unslop.md](docs/unslop.md).
+UI work always runs the unslop audit → direction → passes method,
+using the skill vendored at `.agents/skills/unslop/` and
+`.claude/skills/unslop/`. See [docs/unslop.md](docs/unslop.md).
 
 ## Third-party notices
 
 - **unslop** — UI design skill/method by Damir Sokolovsky
   ([@heydamir](https://x.com/heydamir)), licensed **CC BY 4.0**:
-  https://github.com/heydamir/unslop
+  https://github.com/heydamir/unslop — vendored (markdown payload
+  only) at `.agents/skills/unslop/` and `.claude/skills/unslop/`,
+  pinned commit `896748a3220f50b16070b065941d9abba9e9b4f3`; see
+  `NOTICE.md` in either copy.
 
 - **TradingView Lightweight Charts** — Copyright TradingView, Inc., licensed
   under the **Apache License 2.0**. The chart attribution logo stays enabled.

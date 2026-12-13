@@ -152,7 +152,12 @@ set a direction from the product (serious, evidence-first trading
 terminal, plain language), then fix pass by pass: spacing, colour,
 icons, copy, type, layout, details, visuals, motion. If a screen is
 already good, make small refinements instead of redesigning it.
-Full rule, install routes and audit record: `docs/unslop.md`.
+The skill is vendored in this repo at `.agents/skills/unslop/` and
+`.claude/skills/unslop/` (markdown payload only; upstream
+`scripts/*.mjs` and binary example images are excluded — see
+`NOTICE.md` in either copy). Use the vendored skill for UI work;
+never execute upstream scripts without a fresh owner approval after
+review. Full rule, update route and audit record: `docs/unslop.md`.
 unslop is by Damir Sokolovsky (@heydamir), CC BY 4.0,
 https://github.com/heydamir/unslop — keep the credit.
 
