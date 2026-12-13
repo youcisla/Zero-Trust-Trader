@@ -26,6 +26,7 @@ export async function GET() {
       live_trading_note:
         "Live/Real trading is NOT enabled. Live orders are manual tickets only — nothing here places a Real order.",
       connected: session != null,
+      session_expires_at: session ? new Date(session.exp * 1000).toISOString() : null,
       configured: {
         etoro_client: Boolean(process.env.ETORO_CLIENT_ID),
         etoro_redirect_uri: Boolean(process.env.ETORO_REDIRECT_URI),

@@ -14,8 +14,12 @@ export function ConnectErrorBanner() {
     const error = q.get("error");
     if (!error) return;
     setMsg(CONNECT_ERRORS[error] ?? "Connecting to eToro failed. Please try again.");
-    window.history.replaceState(null, "", window.location.pathname);
+    // Remove only the error code; returnTo/account must survive for the
+    // portal's reconnect attempt.
+    q.delete("error");
+    const qs = q.toString();
+    window.history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : ""));
   }, []);
   if (!msg) return null;
-  return <ErrorBanner message={msg} className="mb-4 w-full max-w-md" />;
+  return <ErrorBanner message={msg} className="mb-4 w-full" />;
 }

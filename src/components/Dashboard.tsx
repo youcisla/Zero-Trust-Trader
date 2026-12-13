@@ -23,6 +23,7 @@ import { fmtPct } from "@/lib/utils";
 // available all come straight from /api/scan, never invented; the orb
 // shows catalogue coverage, not live prices.
 import UniverseOrb from "@/components/UniverseOrb";
+import { BeforeAuthPanel } from "./AuthJourney";
 
 export default function Dashboard() {
   const { data: portfolioData, connected: portfolioConnected, error: portfolioError, refetch: refetchPortfolio } = usePortfolio();
@@ -42,7 +43,7 @@ export default function Dashboard() {
   } = useQuery({
     queryKey: ["scan"],
     queryFn: () => api<ScanResponse>("/api/scan"),
-    refetchInterval: 60_000,
+    refetchInterval: 30_000,
   });
 
   const top = scan?.top?.[0];
@@ -93,6 +94,7 @@ export default function Dashboard() {
         </p>
       </div>
 
+      {status && !status.connected && <BeforeAuthPanel universeTotal={universeTotal} />}
       {/* Decision strip hero + Universe Orb slot, side by side on desktop. */}
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
@@ -153,7 +155,7 @@ export default function Dashboard() {
                   </Button>
                 ) : (
                   <Button size="sm" className="min-h-11" asChild>
-                    <Link href="/login">Sign in with eToro</Link>
+                    <Link href="/login?returnTo=%2F">Sign in with eToro</Link>
                   </Button>
                 )}
                 <Button size="sm" variant="outline" className="min-h-11" asChild>
@@ -173,7 +175,7 @@ export default function Dashboard() {
 
       {scanError && (
         <ErrorBanner
-          message={`Market scan unavailable: ${friendlyError(scanError, "the market scan could not be loaded. It retries automatically.")}`}
+          message={`Market scan unavailable: ${friendlyError(scanError, "the market scan could not be loaded. It retries automatically.")}${scan ? ` Figures below are from the last scan at ${new Date(scan.as_of).toLocaleTimeString()} and may be stale.` : ""}`}
           onRetry={() => refetchScan()}
         />
       )}
@@ -190,6 +192,15 @@ export default function Dashboard() {
           <CardContent>
             {portfolioConnected && portfolioData?.summary ? (
               <div>
+                {portfolioError ? (
+                  <p className="mb-2 text-sm text-amber-600 dark:text-amber-300" role="alert">
+                    Could not refresh — showing your last snapshot
+                    {portfolioData.fetched_at ? ` from ${new Date(portfolioData.fetched_at).toLocaleTimeString()}` : ""}.
+                    It may be out of date, not current.
+                  </p>
+                ) : portfolioData.fetched_at ? (
+                  <p className="mb-2 text-xs text-muted-foreground">Fetched from eToro at {new Date(portfolioData.fetched_at).toLocaleTimeString()} · polling, may be delayed.</p>
+                ) : null}
                 <div className="tnum text-3xl font-semibold tracking-tight">
                   {portfolioData.summary.equityEstimate === null
                     ? "—"
@@ -256,7 +267,7 @@ export default function Dashboard() {
                 title="Not connected — no balance to show"
                 action={
                   <Button size="sm" className="min-h-11" asChild>
-                    <Link href="/login">Sign in with eToro</Link>
+                    <Link href="/login?returnTo=%2F">Sign in with eToro</Link>
                   </Button>
                 }
               >

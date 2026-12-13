@@ -14,7 +14,7 @@ import { Button } from "./ui/button";
 import { fmtPct } from "@/lib/utils";
 import { formatPrice, friendlyError } from "./format";
 
-const FRAMES: Timeframe[] = ["1D", "1W", "1M", "1Y", "ALL"];
+const FRAMES: Timeframe[] = ["1D", "1W", "1M", "1Y", "5Y", "MAX"];
 export const CHART_SYMBOLS = ["USO", "SPY", "QQQ", "GLD", "SLV", "XLE", "XLK", "BTC-USD", "ETH-USD", "SOL-USD", "EURUSD=X", "^FCHI"]; // quick picks only — full catalogue is in the Universe browser below
 
 // Canvas colours mirroring the --up/--down/--info/--warn design tokens
@@ -57,12 +57,21 @@ export function HeroChart() {
   const { data, isLoading, error } = useQuery({
     queryKey: ["history", ticker, timeframe],
     queryFn: () => api<HistoryResponse>(`/api/history?ticker=${encodeURIComponent(ticker)}&timeframe=${timeframe}`),
-    refetchInterval: 60_000,
+    // MAX/5Y are decades of daily/weekly bars that change once a day —
+    // do not refetch them every minute.
+    refetchInterval: timeframe === "1D" || timeframe === "1W" ? 30_000 : timeframe === "MAX" || timeframe === "5Y" ? false : 60_000,
   });
   const candles = useMemo(() => data?.candles ?? [], [data]);
-  const change = candles.length >= 2 ? ((candles.at(-1)!.close - candles[0].close) / candles[0].close) * 100 : 0;
-  const last = candles.at(-1);
+  const last = candles.length ? candles[candles.length - 1] : undefined;
+  const change = candles.length >= 2 && last ? ((last.close - candles[0].close) / candles[0].close) * 100 : 0;
   const digits = last && last.close < 1 ? 4 : 2;
+  const volumeChange = (() => {
+    const vols = candles.map((c) => c.volume).filter((v): v is number => v !== null);
+    if (vols.length < 10) return null;
+    const recent = vols.slice(-5).reduce((a, b) => a + b, 0) / 5;
+    const prior = vols.slice(-10, -5).reduce((a, b) => a + b, 0) / 5;
+    return prior > 0 ? ((recent - prior) / prior) * 100 : null;
+  })();
 
   // Create once.
   useEffect(() => {
@@ -99,12 +108,17 @@ export function HeroChart() {
         const d = param.seriesData.get(candleSeries) as
           | { open: number; high: number; low: number; close: number } | undefined;
         setOhlc(d
-          ? `O ${d.open.toFixed(2)}  H ${d.high.toFixed(2)}  L ${d.low.toFixed(2)}  C ${d.close.toFixed(2)}  ${d.close >= d.open ? "↑ up" : "↓ down"}`
+          ? `O ${d.open.toFixed(d.close < 1 ? 4 : 2)}  H ${d.high.toFixed(d.close < 1 ? 4 : 2)}  L ${d.low.toFixed(d.close < 1 ? 4 : 2)}  C ${d.close.toFixed(d.close < 1 ? 4 : 2)}  ${d.close >= d.open ? "↑ up" : "↓ down"}`
           : "");
       });
       refsRef.current = { chart, candles: candleSeries, volume, ema50, ema200 };
       setChartReady((n) => n + 1);
-    })();
+    })().catch(() => {
+      // Chart chunk failed to load (e.g. stale shell after a deploy):
+      // leave the OHLC text readout in place instead of an unhandled
+      // rejection taking the page down. The error boundary handles
+      // page-level chunk failures with a guarded reload.
+    });
     return () => {
       disposed = true;
       refsRef.current?.chart.remove();
@@ -173,9 +187,13 @@ export function HeroChart() {
               )}
             </CardTitle>
             <CardDescription>
-              Candles ↑ green / ↓ red · volume below · <span className="text-info">EMA 50</span> ·{" "}
-              <span className="text-warn">EMA 200</span>
-              {data ? ` · ${candles.length} bars · Yahoo Finance, no key` : ""}
+              Candles ↑ green / ↓ red · volume below · <span className="text-info">EMA 50 bars</span> ·{" "}
+              <span className="text-warn">EMA 200 bars</span> (bar = this timeframe&apos;s interval, seeded in-window)
+              {data?.coverage
+                ? ` · ${data.coverage.bars.toLocaleString()} bars · ${data.coverage.first_bar?.slice(0, 10) ?? "?"} → ${data.coverage.last_bar?.slice(0, 10) ?? "?"} · ${data.coverage.interval} · Yahoo Finance`
+                : data
+                  ? ` · ${candles.length} bars · Yahoo Finance, no key`
+                  : ""}
             </CardDescription>
             <p className="tnum mt-1 min-h-5 text-sm text-muted-foreground">
               {ohlc || (last ? `O ${last.open.toFixed(digits)}  H ${last.high.toFixed(digits)}  L ${last.low.toFixed(digits)}  C ${last.close.toFixed(digits)}` : "")}
@@ -212,7 +230,13 @@ export function HeroChart() {
         <div ref={hostRef} className="h-[380px] w-full" role="img"
           aria-label={`${ticker} candlestick chart, ${timeframe}${last ? `, last ${formatPrice(ticker, last.close, digits)}` : ""}, ${change >= 0 ? "up" : "down"} ${fmtPct(change)}`} />
         <p className="mt-2 text-xs text-muted-foreground">
-          TradingView Lightweight Charts. Past performance is not a prediction — this shows what already happened.
+          TradingView Lightweight Charts library; price history is Yahoo Finance, not
+          TradingView data. MAX is daily history from the earliest date Yahoo returns for this symbol
+          {data?.coverage ? ` (first bar ${data.coverage.first_bar?.slice(0, 10) ?? "unknown"}, ${data.coverage.gaps_dropped} gap bars dropped, adjusted close ${data.coverage.adjusted_close_available ? "available" : "not returned"})` : ""}
+          . Polling refresh, delayed/cached — not a live stream.
+          {volumeChange !== null ? ` Volume vs prior 5 bars: ${volumeChange >= 0 ? "↑" : "↓"} ${fmtPct(volumeChange)}.` : ""}
+          {data?.price_as_of ? ` Last bar ${new Date(data.price_as_of).toLocaleString()}.` : ""}
+          {" "}Past performance is not a prediction.
         </p>
       </CardContent>
     </Card>

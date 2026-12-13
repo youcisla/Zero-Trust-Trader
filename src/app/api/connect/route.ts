@@ -22,6 +22,7 @@ import {
 } from "@/lib/crypto";
 import { NO_STORE } from "@/lib/ratelimit";
 import { fallbackAccount, isAccount, parseAccount } from "@/lib/account";
+import { validateReturnTo } from "@/lib/auth-journey";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -60,6 +61,7 @@ export async function GET(req: Request) {
       // cookie presence. Disconnected: account is null; account_default
       // carries the Real default for a fresh connection.
       connected: session != null,
+      session_expires_at: session ? new Date(session.exp * 1000).toISOString() : null,
       account,
       connection_account: account,
       account_default: "real",
@@ -90,7 +92,8 @@ export async function GET(req: Request) {
     const st = randomToken();
     // Real is the default on connection; Demo only when explicitly chosen.
     const account = parseAccount(rawAccount);
-    const payload = `${st}.${verifier}.${account}`;
+    const returnTo = validateReturnTo(url.searchParams.get("returnTo"));
+    const payload = `${st}.${verifier}.${account}.${Buffer.from(returnTo, "utf8").toString("base64url")}`;
     const authUrl =
       `${disc.authorization_endpoint}?` +
       new URLSearchParams({

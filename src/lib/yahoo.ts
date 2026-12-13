@@ -212,42 +212,104 @@ export const TIMEFRAME_PARAMS: Record<string, { range: string; interval: string 
   "1W": { range: "5d", interval: "15m" },
   "1M": { range: "1mo", interval: "1d" },
   "1Y": { range: "1y", interval: "1d" },
-  ALL: { range: "5y", interval: "1wk" },
+  "5Y": { range: "5y", interval: "1wk" },
+  // Maximum history the source returns for this symbol (inception where
+  // Yahoo has it), monthly bars so decades fit one response. This is
+  // Yahoo Finance history, NOT TradingView data: TradingView has no
+  // free public data API for redistribution and scraping it would
+  // violate its terms. Coverage metadata below states exactly what
+  // came back (first bar, bar count) instead of claiming "all history".
+  MAX: { range: "max-daily", interval: "1d" },
+  // Back-compat alias for old clients/bookmarks.
+  ALL: { range: "max-daily", interval: "1d" },
+};
+
+export type HistoryCoverage = {
+  source: string;
+  range: string;
+  interval: string;
+  bars: number;
+  first_bar: string | null;
+  last_bar: string | null;
+  /** Bars the source returned with null OHLC, dropped not invented. */
+  gaps_dropped: number;
+  adjusted_close_available: boolean;
+  note: string;
 };
 
 export async function ohlcvFor(
   ticker: string,
   timeframe = "1Y",
-): Promise<{ candles: OhlcPoint[]; error: string | null; currency: string | null; price_as_of: string | null }> {
+): Promise<{
+  candles: OhlcPoint[];
+  error: string | null;
+  currency: string | null;
+  price_as_of: string | null;
+  coverage: HistoryCoverage;
+}> {
   const { range, interval } = TIMEFRAME_PARAMS[timeframe] ?? TIMEFRAME_PARAMS["1Y"];
+  const coverage = (candles: OhlcPoint[], gaps: number, adj: boolean): HistoryCoverage => ({
+    source: "Yahoo Finance chart API (free, no key; delayed/cached, not a live feed)",
+    range,
+    interval,
+    bars: candles.length,
+    first_bar: candles.length ? new Date(candles[0].time * 1000).toISOString() : null,
+    last_bar: candles.length
+      ? new Date(candles[candles.length - 1].time * 1000).toISOString()
+      : null,
+    gaps_dropped: gaps,
+    adjusted_close_available: adj,
+    note:
+      timeframe === "MAX" || timeframe === "ALL"
+        ? "Daily bars from the earliest date Yahoo returns for this symbol (period1=0). First bar may post-date inception. Not TradingView data."
+        : "History from Yahoo Finance. First/last bar and gaps are reported, not hidden.",
+  });
   try {
+    // range=max coarsens to monthly/quarterly; period1=0 keeps daily
+    // bars back to the earliest date Yahoo has (research 2026-12-13).
+    const query =
+      range === "max-daily"
+        ? `period1=0&period2=${Math.floor(Date.now() / 1000)}&interval=${interval}`
+        : `range=${range}&interval=${interval}`;
     const res = await fetch(
-      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=${range}&interval=${interval}`,
-      { headers: UA, signal: AbortSignal.timeout(15000) },
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?${query}&events=div%2Csplit`,
+      { headers: UA, signal: AbortSignal.timeout(20000) },
     );
-    if (!res.ok) return { candles: [], error: `HTTP ${res.status}`, currency: null, price_as_of: null };
+    if (!res.ok)
+      return { candles: [], error: `HTTP ${res.status}`, currency: null, price_as_of: null, coverage: coverage([], 0, false) };
     const j = await res.json();
     const result = j?.chart?.result?.[0];
     const ts: number[] = result?.timestamp ?? [];
     const q = result?.indicators?.quote?.[0] ?? {};
+    const adj: unknown[] = result?.indicators?.adjclose?.[0]?.adjclose ?? [];
     const byTime = new Map<number, OhlcPoint>();
+    let gaps = 0;
+    let adjAvailable = false;
     for (let i = 0; i < ts.length; i++) {
       const [o, h, l, c] = [q.open?.[i], q.high?.[i], q.low?.[i], q.close?.[i]];
-      if (![o, h, l, c].every((v) => typeof v === "number" && Number.isFinite(v))) continue;
+      if (![o, h, l, c].every((v) => typeof v === "number" && Number.isFinite(v))) {
+        gaps++;
+        continue;
+      }
       const v = q.volume?.[i];
+      const a = adj[i];
+      const adjustedClose = typeof a === "number" && Number.isFinite(a) ? a : null;
+      if (adjustedClose !== null) adjAvailable = true;
       byTime.set(ts[i], {
         time: ts[i],
         open: o, high: h, low: l, close: c,
         volume: typeof v === "number" && Number.isFinite(v) ? v : null,
+        adjustedClose,
       });
     }
     const candles = [...byTime.values()].sort((a, b) => a.time - b.time);
     const currency = typeof result?.meta?.currency === "string" ? result.meta.currency : null;
     const price_as_of = candles.length
       ? new Date(candles[candles.length - 1].time * 1000).toISOString() : null;
-    if (candles.length < 2) return { candles, error: "too few bars", currency, price_as_of };
-    return { candles, error: null, currency, price_as_of };
+    const cov = coverage(candles, gaps, adjAvailable);
+    if (candles.length < 2) return { candles, error: "too few bars", currency, price_as_of, coverage: cov };
+    return { candles, error: null, currency, price_as_of, coverage: cov };
   } catch (e) {
-    return { candles: [], error: String(e), currency: null, price_as_of: null };
+    return { candles: [], error: String(e), currency: null, price_as_of: null, coverage: coverage([], 0, false) };
   }
 }
