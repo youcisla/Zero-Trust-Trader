@@ -19,11 +19,11 @@ export function RiskClient() {
   return (
     <>
       <div>
-        <h1 className="text-2xl font-bold">Risk &amp; audit</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Risk &amp; audit</h1>
         <p className="text-sm text-muted-foreground">
           What stops you losing money, and what the bot has actually done. The emergency stop
           (kill-switch) disables paper trading too, and the risk check can block every suggestion
-          on its own. Demo / paper only.
+          on its own.
         </p>
       </div>
       <RiskPanel />

@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 
 // Social share card, generated at request/build time — no binary asset.
-export const alt = "Zero-Trust Trader — Demo / Paper Trading Dashboard";
+export const alt = "Zero-Trust Trader — markets, decisions and evidence";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 // Generate on demand: static generation timed out in local builds (font fetch).
@@ -57,7 +57,7 @@ export default function OpengraphImage() {
               fontWeight: 700,
             }}
           >
-            DEMO · PAPER ONLY
+            Real read-only · paper trading
           </div>
           <div
             style={{

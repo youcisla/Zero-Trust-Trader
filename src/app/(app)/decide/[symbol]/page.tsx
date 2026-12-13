@@ -23,7 +23,7 @@ export async function generateMetadata({
   const clean = cleanSymbol(symbol);
   return {
     title: `Decide ${clean} — Zero-Trust Trader`,
-    description: `Chart, safety checks, DeepSeek + Jev AI votes, news and a paper ticket for ${clean}. Demo/paper only. Not financial advice. You can lose money.`,
+    description: `Chart, safety checks, DeepSeek + Jev AI votes, news and a paper ticket for ${clean}. Paper trading, no real orders. Not financial advice. You can lose money.`,
   };
 }
 

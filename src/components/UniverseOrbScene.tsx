@@ -222,22 +222,18 @@ export default function UniverseOrbScene({
     let raf = 0;
     let running = false;
     let onScreen = true;
-    let lastFrame = 0;
     let lastDraw = 0;
-    let elapsed = 0;
     let announcedReady = false;
 
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
       if (now - lastDraw < FRAME_MS) return; // ~30fps cap
-      const dt = Math.min((now - lastFrame) / 1000 || 0, 0.05);
-      lastFrame = now;
       lastDraw = now;
-      elapsed += dt;
-      orb.rotation.y += 0.05 * dt; // slow; encodes nothing
-      orb.rotation.x = 0.35 + Math.sin(elapsed * 0.13) * 0.04;
-      const pulse = 1 + Math.sin(elapsed * 0.8) * 0.015;
-      orb.scale.setScalar(pulse);
+      // No idle rotation or pulse: motion that encodes nothing is slop.
+      // The loop only redraws for category highlight changes.
+      orb.rotation.y = 0.4;
+      orb.rotation.x = 0.35;
+      orb.scale.setScalar(1);
       const active = highlightedRef.current;
       for (const { id, material } of materials) {
         const dimmed = active !== null && active !== id;
@@ -256,7 +252,6 @@ export default function UniverseOrbScene({
         onScreen && !document.hidden && !pausedRef.current;
       if (shouldRun && !running) {
         running = true;
-        lastFrame = performance.now();
         lastDraw = 0;
         raf = requestAnimationFrame(draw);
       } else if (!shouldRun && running) {

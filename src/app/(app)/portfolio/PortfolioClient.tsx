@@ -2,7 +2,7 @@
 
 // Portfolio: the eToro landing page (OAuth callback target). Read-only.
 // Paper trades are a separate ledger and are labelled as such — conflating
-// paper with eToro Demo is the easiest trust bug on this page.
+// paper with an eToro account (Real or Demo) is the easiest trust bug here.
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/client";
@@ -25,10 +25,10 @@ export function PortfolioClient() {
   return (
     <>
       <div>
-        <h1 className="text-2xl font-bold">Your portfolio</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Your portfolio</h1>
         <p className="text-sm text-muted-foreground">
-          Your eToro balance, positions and trades, read-only. Demo / paper only in this app —
-          Real, if you view it, is read-only too and this app cannot place Real orders.
+          Your Real eToro balance, positions and trades, read-only by default. Demo is optional.
+          Paper trading in this app — no real orders are placed.
         </p>
       </div>
       <PortfolioPanel />
@@ -36,7 +36,7 @@ export function PortfolioClient() {
         <CardHeader>
           <CardTitle>Paper trades (separate from eToro)</CardTitle>
           <CardDescription>
-            Practice records kept by this app only. They are not eToro Demo trades, no broker ever
+            Practice records kept by this app only. They are not eToro trades, no broker ever
             saw them, and they reset when the server restarts — they are not proof of anything yet.
           </CardDescription>
         </CardHeader>

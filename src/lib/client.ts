@@ -3,14 +3,32 @@
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init);
-  const json = (await res.json()) as T & { error?: string; message?: string };
-  if (!res.ok) throw new Error(json.message ?? json.error ?? `HTTP ${res.status}`);
+  const json = (await res.json()) as T & {
+    error?: string; message?: string; account?: string;
+    fallback_account?: string; fallback_note?: string;
+  };
+  if (!res.ok) {
+    const err = new Error(json.message ?? json.error ?? `HTTP ${res.status}`) as Error & {
+      status?: number; code?: string; account?: string;
+      fallback_account?: string; fallback_note?: string;
+    };
+    err.status = res.status;
+    err.code = json.error;
+    err.account = json.account;
+    err.fallback_account = json.fallback_account;
+    err.fallback_note = json.fallback_note;
+    throw err;
+  }
   return json as T;
 }
 
 export type StatusResponse = {
   app: string;
   mode: string;
+  account?: "real" | "demo" | null;
+  connection_account?: "real" | "demo" | null;
+  account_default?: string;
+  account_label?: string | null;
   trading_mode: string;
   live_trading_enabled: boolean;
   connected: boolean;

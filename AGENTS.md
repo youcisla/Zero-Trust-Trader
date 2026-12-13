@@ -87,8 +87,10 @@ removed; `/api/universe` `counts` is authoritative), dedicated **`/login`**
 sign-in portal, pages `/` `/markets` `/decide/[symbol]` `/portfolio`
 `/evidence` `/risk`, eToro OAuth redirecting to `/portfolio?connected=1`
 (errors `/login?error=<code>`), OHLCV charts via
-`/api/history`, `/api/universe` and `/api/etoro/health` routes. Demo/paper
-only, `live_trading_enabled: false`.
+`/api/history`, `/api/universe` and `/api/etoro/health` routes. The
+**Real account is the default view on connection, read-only; Demo is an
+optional toggle.** Trading in this app is paper only,
+`live_trading_enabled: false`.
 
 The original Python research pipeline is preserved for audit/replay; it is
 not the live app. Do not add new features to it, and do not treat legacy
@@ -114,9 +116,13 @@ test-only and must never be imported by app code.
 
 ## Hard rules
 
-- Demo / paper only. Never remove "Demo / Paper only" labels. Never claim
-  profit or guaranteed wins. Keep "Not financial advice. You can lose
-  money." visible.
+- Account labels must match reality: "Real account · read-only" is the
+  default on connection, "Demo account · optional" only when Demo is
+  chosen, and "Paper trading · no real orders" for bot suggestions.
+  Never hide or soften those labels, never claim profit or guaranteed
+  wins, and keep "Not financial advice. You can lose money." visible.
+  Switching account must never silently reset or mislabel the view, and
+  a failed Real read must never be silently replaced with Demo data.
 - No live trading: no live broker order endpoint, no auto live orders, no
   unattended Real trading. Real eToro access is read-only; live orders are
   manual tickets only.
@@ -135,6 +141,20 @@ test-only and must never be imported by app code.
 - Third-party attribution stays: Lightweight Charts is Apache-2.0
   (attribution logo on); Yahoo/SEC/eToro/DeepSeek/OpenRouter are not
   endorsements. See README "Third-party notices".
+
+## UI work — unslop, always
+
+Every UI, design or copy change runs the **unslop** method before it
+ships (owner instruction, 2026-12-13): audit the screen for slop
+(gradients, glows, emoji labels, shouty copy, uneven spacing, rainbow
+data colours, motion that encodes nothing, AI clichés, overclaims),
+set a direction from the product (serious, evidence-first trading
+terminal, plain language), then fix pass by pass: spacing, colour,
+icons, copy, type, layout, details, visuals, motion. If a screen is
+already good, make small refinements instead of redesigning it.
+Full rule, install routes and audit record: `docs/unslop.md`.
+unslop is by Damir Sokolovsky (@heydamir), CC BY 4.0,
+https://github.com/heydamir/unslop — keep the credit.
 
 ## Branch / PR workflow
 

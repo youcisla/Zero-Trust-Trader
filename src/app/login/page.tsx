@@ -5,7 +5,7 @@ import { ConnectErrorBanner } from "./ConnectErrorBanner";
 export const metadata: Metadata = {
   title: "Sign in — Zero-Trust Trader",
   description:
-    "Sign in with eToro to see your Demo balance, positions and trades. Read-only, Demo/paper only. Not financial advice — you can lose money.",
+    "Sign in with eToro to see your Real balance, positions and trades, read-only. Demo is optional. Paper trading — no real orders are placed. Not financial advice — you can lose money.",
 };
 
 export default function LoginPage() {

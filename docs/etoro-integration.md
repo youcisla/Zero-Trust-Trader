@@ -1,20 +1,23 @@
 # eToro integration — Zero-Trust Trader
 
-Demo / paper only. Not financial advice. You can lose money.
+Real account read-only by default, Demo optional. Paper trading places
+no real orders. Not financial advice. You can lose money.
 No live Real trading, no auto live orders, no broker order endpoint.
 
 ## Sign-in portal
 
-- `/login` is the dedicated sign-in portal. The dashboard header also
-  opens the same portal in a modal. Login is **not** a dashboard section.
+- `/login` is the dedicated sign-in portal — the single sign-in door.
+  Login is **not** a dashboard section or modal.
 - Flow: `/login` → `GET /api/connect?action=start` (PKCE S256, signed
   state cookie, 10 min) → eToro SSO authorize (`scope=openid`) →
   `GET /api/connect?action=callback` → token exchange (Basic auth,
   `authorization_code` + `code_verifier`) → JWKS-validated ID token
   (RS256, issuer `https://www.etoro.com`, audience = client id) →
   access token stored **only** in an encrypted, httpOnly cookie
-  (`ztt_etoro`, 1 hour) → **302 redirect to `/?connected=1#portfolio`**.
-  Failures redirect to `/?error=<code>#connect` with a human-readable
+  (`ztt_etoro`, 1 hour, carrying the chosen account) → **302 redirect
+  to `/portfolio?connected=1&account=real`** (or `account=demo` when
+  Demo was explicitly chosen). Failures redirect to
+  `/login?error=<code>` with a human-readable
   banner. The browser never lands on raw JSON.
 - Disconnect (`action=disconnect`) revokes the token at eToro
   (best-effort) and deletes the cookie.
@@ -27,11 +30,11 @@ No live Real trading, no auto live orders, no broker order endpoint.
 | Authorize | `authorization_endpoint` from discovery (code + PKCE) |
 | Token | `POST token_endpoint` |
 | Revoke | `POST revocation_endpoint` |
-| Demo portfolio | `GET https://public-api.etoro.com/api/v1/trading/info/demo/portfolio` |
-| Real portfolio (read-only) | `GET https://public-api.etoro.com/api/v1/trading/info/portfolio` |
+| Real portfolio (read-only, default) | `GET https://public-api.etoro.com/api/v1/trading/info/portfolio` |
+| Demo portfolio (optional) | `GET https://public-api.etoro.com/api/v1/trading/info/demo/portfolio` |
 | Instrument names | `GET https://public-api.etoro.com/api/v1/market-data/instruments?instrumentIds=…` |
 | Live rates | `GET https://public-api.etoro.com/api/v1/market-data/instruments/rates?instrumentIds=…` |
-| Instrument search | `GET https://public-api.etoro.com/api/v1/market-data/search?query=…` |
+| Instrument search (helper in code, not currently called) | `GET https://public-api.etoro.com/api/v1/market-data/search?query=…` |
 
 Headers on public-API calls: `Authorization: Bearer <token>`,
 `x-request-id: <uuid>`, `Accept: application/json`. 15 s timeout.
@@ -44,16 +47,18 @@ rendered with TradingView Lightweight Charts.
 
 ## Scopes — read this
 
-- Used: `openid` sign-in; Demo portfolio read first, Real read-only
-  (the Demo/Real choice is the owner's, kept deliberately — Real is
-  read-only and there is no order endpoint).
+- Used: `openid` sign-in; Real portfolio read by default, Demo read
+  only when the owner explicitly chooses it. Both are read-only and
+  there is no order endpoint. A failed Real read is shown as a failure
+  with Demo offered as an explicit fallback — Demo data is never
+  silently substituted or labelled Real.
 - **Never used:** write/trading/withdrawal scopes. There is no order
   endpoint in this app, so a granted write scope cannot be exercised by
   this code — but it should not be granted anyway.
 - The app owner granted almost all scopes when creating the eToro app.
   **Owner action: narrow them** in the eToro Builders Portal
   (builders.etoro.com) to read-only only — keep `openid` sign-in plus the
-  Demo/Real portfolio-read and market-data-read scopes, remove every
+  Real/Demo portfolio-read and market-data-read scopes, remove every
   write/trading/withdrawal scope — then rotate the client secret.
   Exact scope names are shown in the portal; pick by the read-only
   descriptions there rather than copying names from docs. Least privilege
@@ -64,8 +69,9 @@ rendered with TradingView Lightweight Charts.
 - Cookie: encrypted (Fernet-compatible, key from `APP_SECRET`),
   httpOnly, Secure, SameSite=Lax, 1 hour. No token in a database,
   log, or repo. Subject (`sub`) is stored only as a truncated hash.
-- `401/403` from eToro → `etoro_token_expired`: cookie cleared, UI
-  prompts sign-in again at `/login`. Nothing was traded.
+- `401` from eToro → `etoro_token_expired`: cookie cleared, UI
+  prompts sign-in again at `/login`. `403` → `etoro_forbidden`
+  (scope/permission), cookie kept. Nothing was traded.
 - `429` → `etoro_rate_limited`; `5xx`/network → human-readable
   unavailable message. Enrichment failures (names/rates) degrade to
   IDs / “—” with a warning, never invented values.
@@ -88,9 +94,9 @@ Raw response is available in a collapsed details panel for checking.
 
 ## NOT implemented (by design)
 
-- **Live orders** (open/close/modify, Demo or Real): no endpoint,
+- **Live orders** (open/close/modify, Real or Demo): no endpoint,
   no code path. A Real trade is a manual ticket in eToro itself.
-- **Account creation**: eToro does not offer creating Demo/Real
+- **Account creation**: eToro does not offer creating Real/Demo
   accounts through this app/API. Open accounts at etoro.com.
 - **Withdrawals / deposits**: never.
 - **Copy trading / mirrors management**: mirrors are displayed

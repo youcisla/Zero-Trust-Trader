@@ -9,6 +9,7 @@ import {
   fernetDecrypt,
   fernetEncrypt,
   pkcePair,
+  readSession,
   randomToken,
   signValue,
   verifySigned,
@@ -123,4 +124,12 @@ test("etoroHumanError maps statuses to stable codes without leaking internals", 
   assert.equal(auth.status, 401);
   assert.match(auth.message, /sign in again/i);
   assert.match(auth.message, /nothing was traded/i);
+});
+
+test("readSession defaults legacy sessions to Real and keeps explicit Demo", () => {
+  const base = { t: "tok", u: "hash", iat: 1, exp: Math.floor(Date.now() / 1000) + 3600 };
+  assert.equal(readSession(fernetEncrypt(JSON.stringify(base)))?.a, "real");
+  assert.equal(readSession(fernetEncrypt(JSON.stringify({ ...base, a: "demo" })))?.a, "demo");
+  assert.equal(readSession(fernetEncrypt(JSON.stringify({ ...base, a: "junk" })))?.a, "real");
+  assert.equal(readSession(fernetEncrypt(JSON.stringify({ ...base, exp: 1 }))), null);
 });

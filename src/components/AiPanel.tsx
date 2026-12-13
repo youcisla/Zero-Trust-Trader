@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Brain, Check, Loader2, ShieldAlert, Sparkles } from "lucide-react";
+import { ArrowRight, Check, ListChecks, Loader2, ShieldAlert } from "lucide-react";
 import { api } from "@/lib/client";
 import type { Decision } from "@/lib/types";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
@@ -32,7 +32,7 @@ export function AiPanel({ onSelectSymbol }: { onSelectSymbol?: (symbol: string) 
     <Card id="ai">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Brain className="size-5" /> AI decision — DeepSeek (Free) + Jev (Premium)
+          <ListChecks className="size-5" /> AI decision — DeepSeek vote + Jev vote
         </CardTitle>
         <CardDescription>
           {decision
@@ -65,7 +65,7 @@ export function AiPanel({ onSelectSymbol }: { onSelectSymbol?: (symbol: string) 
             className="h-10 w-40 rounded-md border border-input bg-transparent px-3 text-sm tnum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <Button type="submit" className="min-h-11" disabled={ask.isPending}>
-            {ask.isPending ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <Sparkles />}
+            {ask.isPending ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <ArrowRight />}
             Ask the AI
           </Button>
         </form>
@@ -150,14 +150,14 @@ export function AiPanel({ onSelectSymbol }: { onSelectSymbol?: (symbol: string) 
             </div>
             <div className="grid gap-2 text-sm sm:grid-cols-2">
               <div className="rounded-lg border p-3">
-                <div className="font-medium">DeepSeek (Free)</div>
+                <div className="font-medium">DeepSeek — vote 1</div>
                 <div className="text-muted-foreground">
                   Verdict: {String(decision.deepseek.verdict ?? "not_run")}
                   {typeof decision.deepseek.reason === "string" ? ` — ${decision.deepseek.reason}` : ""}
                 </div>
               </div>
               <div className="rounded-lg border p-3">
-                <div className="font-medium">Jev (Premium)</div>
+                <div className="font-medium">Jev — vote 2</div>
                 <div className="text-muted-foreground">
                   {typeof decision.jev.p === "number" && Number.isFinite(decision.jev.p) && decision.jev.p >= 0 && decision.jev.p <= 1
                     ? `p = ${(decision.jev.p as number).toFixed(2)} — a forecast, not a fact.`

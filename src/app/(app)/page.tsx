@@ -4,7 +4,7 @@ import Dashboard from "@/components/Dashboard";
 export const metadata: Metadata = {
   title: "Overview — Zero-Trust Trader",
   description:
-    "What changed, what needs attention, and what you can safely do next. Demo/paper only. Not financial advice. You can lose money.",
+    "What changed, what needs attention, and what you can safely do next. Paper trading, no real orders. Not financial advice. You can lose money.",
 };
 
 export default function OverviewPage() {

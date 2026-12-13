@@ -99,8 +99,8 @@ export function EvidencePanel() {
     <Card id="evidence">
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
-          <FlaskConical className="size-5" /> Evidence — is the bot actually any good?
-          <Badge variant="secondary">Demo · Paper</Badge>
+          <FlaskConical className="size-5" /> Recorded decisions
+          <Badge variant="secondary">Paper trading</Badge>
           {store && (
             <Badge variant={store.mode === "durable" ? "up" : "secondary"}>
               {store.mode === "durable" ? "Durable ledger" : "Ephemeral ledger"}

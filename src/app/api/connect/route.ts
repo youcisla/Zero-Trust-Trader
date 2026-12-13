@@ -21,6 +21,7 @@ import {
   verifySigned,
 } from "@/lib/crypto";
 import { NO_STORE } from "@/lib/ratelimit";
+import { fallbackAccount, isAccount, parseAccount } from "@/lib/account";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -52,11 +53,17 @@ export async function GET(req: Request) {
   const jar = await cookies();
 
   if (action === "status") {
+    const session = readSession(jar.get("ztt_etoro")?.value);
+    const account = session?.a ?? null;
     return json({
       // Connected means a decryptable, unexpired session — not mere
-      // cookie presence.
-      connected: readSession(jar.get("ztt_etoro")?.value) != null,
-      mode: "demo-read-only",
+      // cookie presence. Disconnected: account is null; account_default
+      // carries the Real default for a fresh connection.
+      connected: session != null,
+      account,
+      connection_account: account,
+      account_default: "real",
+      mode: account ? `${account}-read-only` : "not-connected",
       trading_enabled: false,
       needs_setup: needsSetup(),
       login_url: "/login",
@@ -64,6 +71,10 @@ export async function GET(req: Request) {
   }
 
   if (action === "start") {
+    const rawAccount = url.searchParams.get("account");
+    if (rawAccount !== null && !isAccount(rawAccount)) {
+      return json({ error: "bad_account", message: "account must be real or demo" }, 400);
+    }
     if (needsSetup()) {
       return json(
         {
@@ -77,7 +88,9 @@ export async function GET(req: Request) {
     const disc = await discovery();
     const { verifier, challenge } = pkcePair();
     const st = randomToken();
-    const payload = `${st}.${verifier}`;
+    // Real is the default on connection; Demo only when explicitly chosen.
+    const account = parseAccount(rawAccount);
+    const payload = `${st}.${verifier}.${account}`;
     const authUrl =
       `${disc.authorization_endpoint}?` +
       new URLSearchParams({
@@ -130,19 +143,22 @@ export async function GET(req: Request) {
       res.cookies.set("ztt_etoro", "", { path: "/", maxAge: 0 });
       return res;
     }
-    const account = (url.searchParams.get("account") ?? "demo").toLowerCase();
-    if (account !== "demo" && account !== "real") {
-      return json({ error: "bad_account", message: "account must be demo or real" }, 400);
+    // No account param = the account chosen at connection (Real by
+    // default), stored in the session. An explicit param switches view.
+    const rawAccount = url.searchParams.get("account");
+    if (rawAccount !== null && rawAccount !== "demo" && rawAccount !== "real") {
+      return json({ error: "bad_account", message: "account must be real or demo" }, 400);
     }
+    const account = rawAccount === null ? session.a : parseAccount(rawAccount);
     try {
-      // Demo (default) or Real — read-only either way. No order endpoint
+      // Real (default) or Demo (optional) — read-only either way. No order endpoint
       // exists; a Real trade is a manual ticket in eToro itself.
       const { raw, summary, fetchedAt, warnings } = await fetchPortfolioSummary(session.t, account);
       state.etoroLastFetch = { ts: fetchedAt, account, ok: true, detail: `${summary.positions.length} open position(s)` };
       return json({
         mode: `${account}-read-only`, account, portfolio: raw, summary, fetched_at: fetchedAt,
         warnings, source: "eToro public API (portfolio + market-data enrichment)",
-        note: "Read-only. This app cannot place orders or create eToro accounts — to open a new Demo/Real account, use eToro itself: https://www.etoro.com/",
+        note: "Read-only. This app cannot place orders or create eToro accounts — to open a new Real or Demo account, use eToro itself: https://www.etoro.com/",
       });
     } catch (e) {
       const err = e instanceof EtoroError ? e : new EtoroError(0, "etoro_failed", "Could not load your eToro portfolio. Please try again.");
@@ -152,7 +168,21 @@ export async function GET(req: Request) {
         : err.code === "etoro_forbidden" ? 403
         : err.code === "etoro_rate_limited" ? 429
         : 502;
-      const res = json({ error: err.code, message: err.message }, status);
+      // Honest failure: name the account that failed and offer the other
+      // as an explicit fallback. Never silently serve Demo as Real.
+      const res = json(
+        {
+          error: err.code,
+          message: err.message,
+          account,
+          fallback_account: fallbackAccount(account),
+          fallback_note:
+            account === "real"
+              ? "Your Real account could not be read. Nothing was substituted. You can switch to the optional Demo account to check the connection, or sign in again."
+              : "Your Demo account could not be read. Nothing was substituted. You can switch back to your Real account, or sign in again.",
+        },
+        status,
+      );
       if (err.code === "etoro_token_expired") res.cookies.set("ztt_etoro", "", { path: "/", maxAge: 0 });
       return res;
     }

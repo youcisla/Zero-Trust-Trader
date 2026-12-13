@@ -30,6 +30,7 @@ export function useEtoroConnect() {
     // State-changing: POST, never a GET.
     mutationFn: () => api("/api/connect?action=disconnect", { method: "POST" }),
     onSuccess: () => {
+      useUi.getState().resetAccountToDefault();
       qc.invalidateQueries({ queryKey: ["status"] });
       qc.invalidateQueries({ queryKey: ["portfolio"] });
       qc.invalidateQueries({ queryKey: ["etoro-health"] });
@@ -52,35 +53,36 @@ export function LoginPortal() {
     : undefined;
 
   return (
-    <div className="mx-auto w-full max-w-md space-y-5 rounded-2xl border bg-card p-6 shadow-lg sm:p-8">
+    <div className="mx-auto w-full max-w-md space-y-5 rounded-xl border bg-card p-6 shadow-sm sm:p-8">
       <div className="space-y-2 text-center">
         <div className="flex justify-center"><Logo /></div>
-        <h1 className="text-2xl font-bold">Sign in to Zero-Trust Trader</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Sign in to Zero-Trust Trader</h1>
         <p className="text-sm text-muted-foreground">
-          Connect your eToro account to see your balance, positions and trades here.
-          Demo / paper only in this app — no real orders are ever placed.
+          Connect eToro to see your Real balance, positions and trades here, read-only.
+          Demo is optional. Paper trading in this app — no real orders are placed.
         </p>
-        <Badge variant="warn">DEMO · PAPER ONLY</Badge>{" "}
+        <Badge variant="warn">{account === "real" ? "Real account · read-only" : "Demo account · optional"}</Badge>
+        <Badge variant="secondary">Paper trading · no real orders</Badge>{" "}
         <Badge variant={connected ? "up" : "secondary"}>{connected === undefined ? "Checking…" : connected ? "Connected to eToro" : "Not connected"}</Badge>
       </div>
 
       <div>
         <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Which eToro account do you want to view?</div>
         <div className="grid grid-cols-2 gap-2" role="group" aria-label="eToro account type">
-          {(["demo", "real"] as Account[]).map((a) => (
+          {(["real", "demo"] as Account[]).map((a) => (
             <Button key={a} aria-pressed={account === a} variant={account === a ? "default" : "outline"} onClick={() => setAccount(a)} className="h-12">
-              {a === "demo" ? "Demo account" : "Real account"}
+              {a === "real" ? "Real account" : "Demo · optional"}
             </Button>
           ))}
         </div>
         {account === "real" ? (
           <p className="mt-2 flex items-start gap-2 text-sm text-warn">
             <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-            Real is <strong>read-only</strong> here too. This app cannot place, modify or close a Real
-            order — a Real trade is always a manual ticket you place in eToro itself.
+            Your Real account is <strong>read-only</strong> here. This app cannot place, modify or close
+            an order — a Real trade is always a manual ticket you place in eToro itself.
           </p>
         ) : (
-          <p className="mt-2 text-sm text-muted-foreground">Demo is virtual money on eToro. Recommended while you learn the dashboard.</p>
+          <p className="mt-2 text-sm text-muted-foreground">Demo is optional virtual money on eToro, if you would rather practise first. Your Real account stays the default.</p>
         )}
       </div>
 
@@ -93,7 +95,7 @@ export function LoginPortal() {
         </div>
       ) : (
         <Button className="h-12 w-full text-base" disabled={connect.isPending || needsSetup !== false} onClick={() => connect.mutate()}>
-          <Lock /> {connect.isPending ? "Redirecting to eToro…" : needsSetup === undefined ? "Checking…" : `Sign in with eToro (${account === "demo" ? "Demo" : "Real"}, read-only)`}
+          <Lock /> {connect.isPending ? "Redirecting to eToro…" : needsSetup === undefined ? "Checking…" : `Sign in with eToro (${account === "real" ? "Real" : "Demo"}, read-only)`}
         </Button>
       )}
       {connect.isError && <p className="text-sm text-destructive" role="alert">Sign-in failed: {friendlyError(connect.error, "eToro sign-in could not be started. Please try again.")}</p>}
@@ -111,10 +113,10 @@ export function LoginPortal() {
         <ul className="space-y-1.5 text-muted-foreground">
           {[
             "You sign in on eToro's own page — we never see or store your password.",
-            "Permission requested: openid sign-in; portfolio reads are Demo first, Real read-only. No trading, withdrawal or account-creation permission is used by this app.",
+            "Permission requested: openid sign-in; your Real portfolio is read by default, Demo only if you choose it. No trading, withdrawal or account-creation permission is used by this app.",
             "The access token lives only in an encrypted, httpOnly cookie in your browser (1 hour). No token in a database, log or repo.",
             "Disconnect revokes the token at eToro and deletes the cookie. You can also revoke the app in eToro at any time.",
-            "If you created the eToro app behind this deployment, narrow its scopes in the eToro Builders Portal to read-only. This app never uses write or trading scopes.",
+            "If you created the eToro app behind this deployment, narrow its scopes in the eToro Builders Portal to Real read + Demo read. Remove write, trading and withdrawal scopes — this app never uses them.",
           ].map((t) => (
             <li key={t} className="flex items-start gap-2"><Check className="mt-0.5 size-4 shrink-0 text-up" /><span>{t}</span></li>
           ))}

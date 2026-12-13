@@ -41,7 +41,7 @@ export function StrategyChooser() {
       <CardHeader>
         <CardTitle>Strategy — choose one, see the full score</CardTitle>
         <CardDescription>
-          Default: <strong>{selected.name}</strong> ({selected.total}/100). Auto runs Demo/paper only.
+          Default: <strong>{selected.name}</strong> ({selected.total}/100). Automatic runs are paper trades only — no real orders.
           A high score means the evidence base is stronger — never “this will win”.
         </CardDescription>
       </CardHeader>

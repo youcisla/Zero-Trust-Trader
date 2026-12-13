@@ -25,7 +25,8 @@ import { fmtPct } from "@/lib/utils";
 import UniverseOrb from "@/components/UniverseOrb";
 
 export default function Dashboard() {
-  const { data: portfolioData, connected: portfolioConnected } = usePortfolio();
+  const { data: portfolioData, connected: portfolioConnected, error: portfolioError, refetch: refetchPortfolio } = usePortfolio();
+  const setAccount = useUi((s) => s.setAccount);
   const account = useUi((s) => s.account);
   const ticker = useUi((s) => s.ticker);
 
@@ -71,7 +72,7 @@ export default function Dashboard() {
     );
   }
   if (status && !status.connected) {
-    exceptions.push("eToro is not connected yet — sign in to see your Demo balance and trades. Paper exploration works without signing in.");
+    exceptions.push("eToro is not connected yet — sign in to see your Real balance and trades, read-only. Demo is optional, and paper exploration works without signing in.");
   }
   if (status && (!status.configured.deepseek || !status.configured.jev_openrouter)) {
     exceptions.push("An AI checker is not configured, so AI decisions will say NO_TRADE (no trade suggested) until it is set up. That is the fail-closed rule working, not a bug.");
@@ -86,9 +87,9 @@ export default function Dashboard() {
   return (
     <>
       <div>
-        <h1 className="text-2xl font-bold">Overview</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Overview</h1>
         <p className="text-sm text-muted-foreground">
-          What changed, what needs attention, and what you can safely do next. Demo / paper only.
+          What changed, what needs attention, and what you can safely do next.
         </p>
       </div>
 
@@ -115,7 +116,7 @@ export default function Dashboard() {
               )}
             </div>
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Why it changed</div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">What this does not prove</div>
               <p className="text-sm">
                 Rising-trend strength (momentum) only — the trend that already happened. Not a reason,
                 not a prediction. A strong past trend does not mean it will keep going up.
@@ -182,14 +183,14 @@ export default function Dashboard() {
         <Card className="lg:col-span-1">
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <CardTitle>{heroAccount === "real" ? "Real" : "Demo"} portfolio value</CardTitle>
+              <CardTitle>{heroAccount === "real" ? "Real account · read-only" : "Demo account · optional"}</CardTitle>
               {portfolioConnected && <AccountToggle />}
             </div>
           </CardHeader>
           <CardContent>
             {portfolioConnected && portfolioData?.summary ? (
               <div>
-                <div className="tnum text-4xl font-bold">
+                <div className="tnum text-3xl font-semibold tracking-tight">
                   {portfolioData.summary.equityEstimate === null
                     ? "—"
                     : portfolioData.summary.equityEstimate.toLocaleString(undefined, {
@@ -205,11 +206,36 @@ export default function Dashboard() {
                     see balance &amp; trades
                   </Link>
                 </p>
-                {heroAccount === "real" && (
-                  <p className="mt-1 text-sm text-warn">
-                    Real account, read-only. This app cannot place Real orders.
-                  </p>
-                )}
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {heroAccount === "real"
+                    ? "Your Real account, read-only. This app cannot place orders."
+                    : "Optional Demo account, virtual money. Your Real account is the default view."}
+                </p>
+              </div>
+            ) : portfolioConnected && portfolioError ? (
+              <div className="space-y-2 text-sm">
+                <p className="text-destructive" role="alert">
+                  Your {heroAccount === "real" ? "Real" : "Demo"} account could not be read:{" "}
+                  {friendlyError(portfolioError, "eToro did not return your portfolio.")} Nothing
+                  was substituted with other data.
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="outline" size="sm" className="min-h-11" onClick={() => refetchPortfolio()}>
+                    Try again
+                  </Button>
+                  {(portfolioError as { status?: number; code?: string }).status !== 401 &&
+                    (portfolioError as { code?: string }).code !== "not_connected" &&
+                    (portfolioError as { code?: string }).code !== "etoro_token_expired" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="min-h-11"
+                        onClick={() => setAccount(heroAccount === "real" ? "demo" : "real")}
+                      >
+                        View {heroAccount === "real" ? "Demo · optional" : "Real account"} instead
+                      </Button>
+                    )}
+                </div>
               </div>
             ) : portfolioConnected ? (
               <div aria-busy="true" className="space-y-2">
@@ -234,8 +260,8 @@ export default function Dashboard() {
                   </Button>
                 }
               >
-                Sign in with eToro to see your portfolio here. Nothing is invented while you are not
-                connected.
+                Sign in with eToro to see your portfolio here, read-only — Real by default, Demo optional.
+                Nothing is invented while you are not connected.
               </EmptyState>
             )}
             <div className="mt-4 grid grid-cols-2 gap-3">
@@ -298,12 +324,12 @@ export default function Dashboard() {
             </p>
           </div>
           <div>
-            <div className="text-xs uppercase tracking-wide text-muted-foreground">AI checker 1 — DeepSeek (Free)</div>
+            <div className="text-xs uppercase tracking-wide text-muted-foreground">AI vote 1 — DeepSeek</div>
             <div className="text-lg font-bold">{aiKpi(status?.configured.deepseek)}</div>
             <p className="text-xs text-muted-foreground">scout / skeptic / chief / jury votes</p>
           </div>
           <div>
-            <div className="text-xs uppercase tracking-wide text-muted-foreground">AI checker 2 — Jev (Premium)</div>
+            <div className="text-xs uppercase tracking-wide text-muted-foreground">AI vote 2 — Jev</div>
             <div className="text-lg font-bold">{aiKpi(status?.configured.jev_openrouter)}</div>
             <p className="text-xs text-muted-foreground">probability forecast vote, via OpenRouter</p>
           </div>
@@ -311,7 +337,7 @@ export default function Dashboard() {
             <div className="text-xs uppercase tracking-wide text-muted-foreground">Live trading</div>
             <div className="text-lg font-bold">OFF</div>
             <p className="text-xs text-muted-foreground">
-              Demo / paper only. Manual tickets only.{" "}
+              Manual tickets only.{" "}
               <Link href="/risk" className="underline">Risk controls</Link> ·{" "}
               <Link href="/evidence" className="underline">Evidence</Link>
             </p>

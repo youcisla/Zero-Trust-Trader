@@ -12,9 +12,9 @@ export function EvidenceClient() {
   return (
     <>
       <div>
-        <h1 className="text-2xl font-bold">Evidence</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Evidence</h1>
         <p className="text-sm text-muted-foreground">
-          Is any of this actually working, measured? Demo / paper only — and until the ledger says
+          Is any of this actually working, measured? — and until the ledger says
           otherwise, the answer is “not proven”, however good a single trade felt.
         </p>
       </div>

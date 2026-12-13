@@ -61,7 +61,7 @@ export function fernetDecrypt(token: string): string {
   return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString("utf8");
 }
 
-export type SessionPayload = { t: string; u: string | null; exp: number; iat?: number };
+export type SessionPayload = { t: string; u: string | null; exp: number; iat?: number; a: "real" | "demo" };
 
 /** Decrypt + validate a session cookie value. Null on ANY problem
  *  (bad secret, bad HMAC, missing/expired exp, no token) — fail closed. */
@@ -72,7 +72,11 @@ export function readSession(cookieValue: string | undefined | null): SessionPayl
     if (typeof payload.t !== "string" || !payload.t) return null;
     if (typeof payload.exp !== "number" || !Number.isFinite(payload.exp)) return null;
     if (payload.exp <= Math.floor(Date.now() / 1000)) return null;
-    return { t: payload.t, u: typeof payload.u === "string" ? payload.u : null, exp: payload.exp, iat: payload.iat };
+    // Sessions issued before the Real-default change carry no account:
+    // they read as Real, the current default. Demo is only ever an
+    // explicit choice stored in the session.
+    const a = (payload as { a?: unknown }).a === "demo" ? "demo" : "real";
+    return { t: payload.t, u: typeof payload.u === "string" ? payload.u : null, exp: payload.exp, iat: payload.iat, a };
   } catch {
     return null;
   }

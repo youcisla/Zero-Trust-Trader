@@ -3,7 +3,7 @@
 // → token exchange (Basic auth) → JWKS-validated ID token (RS256, issuer
 // https://www.etoro.com, audience = client id) → access token kept ONLY
 // in an encrypted httpOnly cookie. No token in a database, log, or repo.
-// Portfolio reads only: Demo by default, Real read-only too. There is
+// Portfolio reads only: Real by default, Demo optional — read-only both. There is
 // NO order endpoint in this app, and it cannot create eToro accounts.
 
 import { createRemoteJWKSet, jwtVerify } from "jose";

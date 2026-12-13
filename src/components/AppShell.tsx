@@ -9,7 +9,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Activity, Brain, Home, Moon, Radio, Search, ShieldCheck, Sun, Wallet } from "lucide-react";
+import { FileCheck2, Globe, Home, ListChecks, Moon, Radio, ShieldCheck, Sun, Wallet } from "lucide-react";
 import { api, type StatusResponse } from "@/lib/client";
 import { useUi } from "@/lib/store";
 import { Logo } from "./Logo";
@@ -26,9 +26,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [mounted, setMounted] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const hydrateAccount = useUi((s) => s.hydrateAccount);
+  const seedAccountFromSession = useUi((s) => s.seedAccountFromSession);
   const theme = useUi((s) => s.theme);
   const setTheme = useUi((s) => s.setTheme);
   const ticker = useUi((s) => s.ticker);
+  const account = useUi((s) => s.account);
+  const setAccount = useUi((s) => s.setAccount);
 
   const { data: status, dataUpdatedAt: statusAt } = useQuery({
     queryKey: ["status"],
@@ -40,6 +43,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     setMounted(true);
     hydrateAccount();
   }, [hydrateAccount]);
+
+  // No persisted choice: the connection account seeds the view, so a
+  // cleared localStorage cannot flip a Demo session to Real silently.
+  useEffect(() => {
+    if (status?.connected) seedAccountFromSession(status.connection_account ?? status.account);
+  }, [status?.connected, status?.connection_account, status?.account, seedAccountFromSession]);
 
   // Tick so the freshness badge can go stale honestly between polls.
   useEffect(() => {
@@ -73,7 +82,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (pathname === "/" && hash && legacy[hash]) {
       const target = legacy[hash];
       if (hash === "portfolio" && q.get("connected") === "1") {
-        router.replace("/portfolio?connected=1");
+        router.replace(`/portfolio?connected=1&account=${q.get("account") === "demo" ? "demo" : "real"}`);
       } else if (hash === "connect" && q.get("error")) {
         router.replace(`/login?error=${encodeURIComponent(q.get("error") ?? "")}`);
       } else {
@@ -82,23 +91,33 @@ export function AppShell({ children }: { children: ReactNode }) {
       return;
     }
     if (q.get("connected") === "1") {
-      setConnectMsg("Connected to eToro — your balance and trades are on the Portfolio page.");
+      // The account chosen at connection (Real by default) is authoritative
+      // on landing, even if this browser had no saved choice.
+      const landed = q.get("account");
+      if (landed === "real" || landed === "demo") setAccount(landed);
+      setConnectMsg(
+        landed === "demo"
+          ? "Connected to eToro — viewing your optional Demo account. Your Real account is the default view in the toggle."
+          : landed === "real"
+            ? "Connected to eToro — your Real balance and trades are on the Portfolio page, read-only. Demo is optional there."
+            : "Connected to eToro — your balance and trades are on the Portfolio page, read-only. Real is the default view; Demo is optional.",
+      );
     } else if (q.get("error")) {
       setConnectMsg(CONNECT_ERRORS[q.get("error") ?? ""] ?? "Connecting to eToro failed. Please try again.");
     } else {
       return;
     }
     window.history.replaceState(null, "", window.location.pathname + window.location.hash);
-  }, [pathname, router]);
+  }, [pathname, router, setAccount]);
 
   const fresh = statusAt > 0 && now - statusAt < 90_000;
   const decideHref = `/decide/${encodeURIComponent(ticker)}`;
   const nav: NavItem[] = [
     { label: "Overview", href: "/", match: (p) => p === "/", icon: Home },
-    { label: "Markets", href: "/markets", match: (p) => p.startsWith("/markets"), icon: Search },
-    { label: "Decide", href: decideHref, match: (p) => p.startsWith("/decide"), icon: Brain },
+    { label: "Markets", href: "/markets", match: (p) => p.startsWith("/markets"), icon: Globe },
+    { label: "Decide", href: decideHref, match: (p) => p.startsWith("/decide"), icon: ListChecks },
     { label: "Portfolio", href: "/portfolio", match: (p) => p.startsWith("/portfolio"), icon: Wallet },
-    { label: "Evidence", href: "/evidence", match: (p) => p.startsWith("/evidence"), icon: Activity },
+    { label: "Evidence", href: "/evidence", match: (p) => p.startsWith("/evidence"), icon: FileCheck2 },
     { label: "Risk", href: "/risk", match: (p) => p.startsWith("/risk"), icon: ShieldCheck },
   ];
   // Mobile bottom nav: five destinations; Risk stays reachable from the
@@ -120,12 +139,13 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span>
               <span className="block text-lg font-bold leading-tight">Zero-Trust Trader</span>
               <span className="block text-xs text-muted-foreground">
-                Demo / Paper only · Not financial advice · You can lose money
+                {account === "real" ? "Real account read-only" : "Demo account optional"} · Paper trading, no real orders
               </span>
             </span>
           </Link>
           <div className="ml-auto flex flex-wrap items-center gap-2">
-            <Badge variant="warn">DEMO · PAPER ONLY</Badge>
+            <Badge variant="secondary">{account === "real" ? "Real account · read-only" : "Demo account · optional"}</Badge>
+            <Badge variant="secondary">Paper trading · no real orders</Badge>
             <Badge variant={!status ? "secondary" : status.connected ? "up" : "secondary"}>
               {!status ? "Checking…" : status.connected ? "Connected to eToro" : "Not connected"}
             </Badge>
@@ -213,8 +233,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
           <p>
             Not financial advice. Past momentum is not a prediction. You can lose money. No profit is
-            promised anywhere in this app. Demo / paper only — live trading is OFF and Real access is
-            read-only. Research note: Wang et al. arXiv 2611.19530 — 0 of 91 LLM trading-agent runs had
+            promised anywhere in this app. Your Real account is read-only by default, Demo is
+            optional, paper trading places no real orders, and live trading is OFF. Research note: Wang et al. arXiv 2611.19530 — 0 of 91 LLM trading-agent runs had
             significant 4-factor alpha.
           </p>
         </footer>

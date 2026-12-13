@@ -53,7 +53,7 @@ export const maxDuration = 60;
 // Every verdict (BUY and NO_TRADE) is recorded in the measurement
 // ledger; if durable storage is configured but the write fails, a
 // would-be BUY is downgraded to NO_TRADE (unmeasured BUY not allowed).
-// Fail closed everywhere. Demo/paper only; no order is placed here.
+// Fail closed everywhere. Paper trading, no real orders; no order is placed here.
 // Response is backward compatible: original fields unchanged, ledger /
 // cost / counterfactual fields are additive.
 export async function GET(req: Request) {
@@ -428,7 +428,7 @@ export async function GET(req: Request) {
     },
     ts: row.created_at,
     researchNote: RESEARCH_NOTE,
-    note: "A BUY here is a suggestion for a paper trade, not a guarantee. No order is placed by this endpoint. Demo/paper only.",
+    note: "A BUY here is a suggestion for a paper trade, not a guarantee. No order is placed by this endpoint. Paper trading, no real orders.",
   };
   logActivity("decision", `${ticker}: ${verdict}`, {
     gates_passed: gates.filter((g) => g.passed).length,

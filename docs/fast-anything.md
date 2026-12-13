@@ -145,5 +145,5 @@ work. Stays off. Porting its caller (batch scan) is the future option.
   `fast-anything/lib/`, or `fast-anything disable bot.news_scan.score`.
 - TS optimisations: plain TypeScript, revert the commit; outputs are
   identical either way.
-- Nothing here touches live trading: Demo/paper only,
+- Nothing here touches live trading: paper trading only, no real orders,
   `live_trading_enabled: false`, no order endpoint added.

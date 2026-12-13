@@ -47,18 +47,26 @@ function Pnl({ v, pct }: { v: number | null; pct?: number | null }) {
 
 export function PortfolioPanel() {
   const { connected, account, data, isLoading, error, refetch } = usePortfolio();
+  const setAccount = useUi((s) => s.setAccount);
   const s = data?.summary;
+  const viewed = data?.account ?? account;
+  const errCode = (error as { code?: string; status?: number } | null)?.code;
+  const errStatus = (error as { status?: number } | null)?.status;
+  const canFallback = errStatus !== 401 && errCode !== "not_connected" && errCode !== "etoro_token_expired";
 
   return (
     <Card id="portfolio">
       <CardHeader>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle>Your eToro {account === "demo" ? "Demo" : "Real"} balance &amp; trades</CardTitle>
+          <CardTitle>Your eToro {viewed === "real" ? "Real account · read-only" : "Demo account · optional"}</CardTitle>
           {connected && <AccountToggle />}
         </div>
         <CardDescription>
-          Read-only, straight from eToro. {s?.currencyNote ?? ""} Equity is an estimate:
-          available cash + invested + unrealized P&amp;L.
+          {viewed === "real"
+            ? "Your Real balance, positions and trades, read-only. Demo is optional in the toggle. "
+            : "Optional Demo account, virtual money. Your Real account is the default view. "}
+          Straight from eToro. {s?.currencyNote ?? ""} Equity is an estimate: available cash +
+          invested + unrealized P&amp;L.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -68,15 +76,31 @@ export function PortfolioPanel() {
         {connected === false && (
           <p className="text-sm text-muted-foreground">
             Not connected — <a href="/login" className="underline">sign in with eToro</a> and you
-            will land back here with your balance and open trades. Nothing is invented while you
-            are not connected.
+            will land back here with your balance and open trades, read-only — Real by default, Demo
+            optional. Nothing is invented while you are not connected.
           </p>
         )}
         {connected && isLoading && <p className="text-sm text-muted-foreground">Loading your eToro portfolio…</p>}
         {connected && error && (
           <div className="text-sm">
-            <p className="text-destructive" role="alert">Could not load your portfolio: {friendlyError(error, "eToro did not return your portfolio. Please try again, or sign in again if it keeps failing.")} <a href="/login" className="underline">Sign in again</a></p>
-            <Button variant="outline" size="sm" className="mt-2 min-h-11" onClick={() => refetch()}>Try again</Button>
+            <p className="text-destructive" role="alert">
+              Your {account === "real" ? "Real" : "Demo"} account could not be read:{" "}
+              {friendlyError(error, "eToro did not return your portfolio.")} Nothing was
+              substituted with other data. <a href="/login" className="underline">Sign in again</a>
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" className="min-h-11" onClick={() => refetch()}>Try again</Button>
+              {canFallback && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="min-h-11"
+                  onClick={() => setAccount(account === "real" ? "demo" : "real")}
+                >
+                  View {account === "real" ? "Demo · optional" : "Real account"} instead
+                </Button>
+              )}
+            </div>
           </div>
         )}
         {connected && s && (
@@ -96,7 +120,7 @@ export function PortfolioPanel() {
               </div>
               <div>
                 <div className="text-xs uppercase tracking-wide text-muted-foreground">Unrealized P&amp;L</div>
-                <div className="text-2xl font-bold"><Pnl v={s.unrealizedPnl} /></div>
+                <div className="text-2xl font-semibold tracking-tight"><Pnl v={s.unrealizedPnl} /></div>
                 <p className="text-xs text-muted-foreground">{s.pendingOrders} pending order(s)</p>
               </div>
             </div>
