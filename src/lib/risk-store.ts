@@ -82,16 +82,20 @@ export async function loadRiskState(
     };
   }
   try {
-    const raw = await redisCmd(config.url, config.token, ["GET", RISK_KEY], fetchFn);
+    let raw = await redisCmd(config.url, config.token, ["GET", RISK_KEY], fetchFn);
     if (raw == null) {
-      // Nothing stored yet: defaults, but durable from the first write.
-      // Seed so a later cold start reads the same state.
-      await redisCmd(config.url, config.token, ["SET", RISK_KEY, JSON.stringify(state.risk)], fetchFn)
-        .catch(() => undefined);
-      return {
-        risk: state.risk, durability: "durable", buyAllowed: true,
-        note: "Risk state stored durably (Upstash/KV); seeded with defaults on first load.",
+      // Nothing stored yet: seed ATOMICALLY with SET NX, then re-GET.
+      // A plain SET could overwrite a kill-switch another instance
+      // just wrote (race), and a swallowed seed error must never be
+      // reported as durable/buyAllowed (P1-2): any seed failure falls
+      // into the catch below = unavailable, fail closed.
+      const seed = validateRiskState(state.risk) ?? {
+        dailyLossLimitPct: 3, maxPositionEur: 50, maxPositionPct: 5,
+        killSwitch: false, killSwitchReason: "",
       };
+      await redisCmd(config.url, config.token, ["SET", RISK_KEY, JSON.stringify(seed), "NX"], fetchFn);
+      raw = await redisCmd(config.url, config.token, ["GET", RISK_KEY], fetchFn);
+      if (raw == null) throw new Error("risk seed did not persist");
     }
     const parsed = validateRiskState(JSON.parse(String(raw)));
     if (!parsed) throw new Error("stored risk state invalid");
@@ -116,11 +120,17 @@ export async function saveRiskState(
   env: NodeJS.ProcessEnv = process.env,
   fetchFn: FetchFn = fetch,
 ): Promise<{ durability: "durable" | "ephemeral"; ok: boolean; error?: string }> {
-  state.risk = risk;
   const config = resolveLedgerStoreConfig(env);
-  if (config.kind !== "durable") return { durability: "ephemeral", ok: true };
+  if (config.kind !== "durable") {
+    state.risk = risk; // ephemeral: memory IS the store
+    return { durability: "ephemeral", ok: true };
+  }
   try {
     await redisCmd(config.url, config.token, ["SET", RISK_KEY, JSON.stringify(risk)], fetchFn);
+    // Mirror only AFTER the durable write succeeds (P1-2): mutating
+    // first would let a failed write (e.g. kill-switch ON) appear
+    // applied on this instance while durable state says otherwise.
+    state.risk = risk;
     return { durability: "durable", ok: true };
   } catch (e) {
     return { durability: "durable", ok: false, error: e instanceof Error ? e.message : "write failed" };

@@ -17,11 +17,14 @@
 - **ADR-1 Risk state in the ledger's Redis** (not a new store): one
   provisioning step makes both durable; absence blocks BUY by default.
   `ALLOW_EPHEMERAL_PAPER_RESEARCH=1` is the explicit escape hatch.
-- **ADR-2 Decision dedupe window 15 min**, key includes risk fingerprint;
-  duplicates return the recorded verdict, no AI re-spend, no ledger re-append.
-- **ADR-3 Atomic ledger append via Lua EVAL** with a v2 id set; legacy
-  v1 holes cannot be distinguished from legacy rows, so they are not
-  auto-repaired — export/reconcile manually if suspected.
+- **ADR-2 Decision dedupe window 15 min**; client idempotency keys are
+  always scoped by ticker+amount+date+risk fingerprint, only recorded
+  verdicts are cached, concurrent duplicates wait on an in-flight lock
+  (per-instance; cross-instance duplicates remain possible — partial).
+- **ADR-3 Atomic ledger append via Lua EVAL** with a v2 id set;
+  defensive key-type checks + pcall/compensating SREM, ambiguous
+  timeouts reconciled by id, downgrade rows recorded durably. Legacy
+  v1 holes are reported, not counted as duplicates or auto-repaired.
 - **ADR-4 Owner authorization via `OWNER_ETORO_SUB`**; unset = labelled
   single-operator assumption, not silent any-user admin.
 - **ADR-5 Anonymous paper recording kept**, bounded (aggregate cap,
@@ -34,7 +37,8 @@
   and redeploy — decisions fail closed meanwhile, by design.
 - **Ledger ephemeral:** provision Upstash via Vercel Marketplace, add
   `CRON_SECRET`, redeploy, verify `/api/ledger` `store.mode: "durable"`.
-- **AI spend spike:** lower `AI_DAILY_CALL_CAP`, check provider dashboards;
+- **AI spend spike:** lower `AI_DAILY_CALL_CAP` (explicit `0` = no AI
+  calls; invalid values fail closed), check provider dashboards;
   dedupe + rate limits are brakes, provider budget alert is the cap.
 - **Secret rotation:** rotate in provider portal + Vercel env, redeploy;
   rotating `APP_SECRET` signs everyone out. Never paste secrets in chat.
@@ -43,7 +47,7 @@
 
 ## Release readiness / deployment / rollback
 
-Deploy = merge to `main` (owner approval, G5) → Vercel Production.
+Deploy = merge to `main` (owner approval, G6 — after G5 independent review and Preview verification) → Vercel Production.
 Rollback = Vercel previous deployment promotion; risk/ledger data in
 Redis is forward-compatible (additive fields, v2 id set). Before merge:
 tests/typecheck/lint/build green, Preview Ready, independent review done.

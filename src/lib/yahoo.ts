@@ -81,7 +81,7 @@ export async function fetchCloses(
     const closes: number[] = [], timestamps: number[] = [];
     for (let i = 0; i < rawCloses.length; i++) {
       const c = rawCloses[i], t = rawTs[i];
-      if (typeof c === "number" && Number.isFinite(c) && typeof t === "number" && Number.isFinite(t)) {
+      if (typeof c === "number" && Number.isFinite(c) && c > 0 && typeof t === "number" && Number.isFinite(t)) {
         closes.push(c); timestamps.push(t);
       }
     }
@@ -128,12 +128,16 @@ export function momentum(closes: number[]): MomentumResult {
   };
 }
 
-/** Staleness gate (RISK-03): a price older than maxAgeDays (default
- *  7 calendar days, covering weekends/holidays) cannot pass a scan. */
+/** Staleness gate (RISK-03/REL-05): a price older than maxAgeDays
+ *  (default 7 calendar days, covering weekends/holidays) cannot pass
+ *  a scan. A FUTURE-dated price_as_of is invalid data, not fresh
+ *  data: it is stale/invalid too (1h tolerance for clock skew and
+ *  session-open bar timestamps). Missing/unparseable = stale. */
 export function priceIsStale(priceAsOf: string | null, now = new Date(), maxAgeDays = 7): boolean {
   if (!priceAsOf) return true;
   const t = Date.parse(priceAsOf);
   if (!Number.isFinite(t)) return true;
+  if (t - now.getTime() > 3_600_000) return true; // future-dated
   return now.getTime() - t > maxAgeDays * 86_400_000;
 }
 

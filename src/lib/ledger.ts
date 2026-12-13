@@ -23,7 +23,7 @@
 
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type { CostBreakdown } from "./costs";
-import { readSession } from "./crypto";
+import { requireOperator } from "./guards";
 import type { GateStatus } from "./types";
 
 export const GATE_SET_VERSION = "gates-v2-2026-12";
@@ -140,10 +140,22 @@ export type StoreHealth = {
   note: string;
 };
 
+export type AppendResult = {
+  ok: boolean;
+  duplicate?: boolean;
+  /** True when an ambiguous failure (e.g. timeout after the write may
+   *  have landed) was reconciled by finding the stored row by id. */
+  reconciled?: boolean;
+  /** Verdict of the row actually stored under this id, when known —
+   *  callers must not return a different verdict unrecorded (P1-3). */
+  stored_verdict?: string;
+  error?: string;
+};
+
 export interface LedgerStore {
   health(): StoreHealth;
-  appendDecision(row: DecisionRow): Promise<{ ok: boolean; duplicate?: boolean; error?: string }>;
-  appendOutcome(row: OutcomeRow): Promise<{ ok: boolean; duplicate?: boolean; error?: string }>;
+  appendDecision(row: DecisionRow): Promise<AppendResult>;
+  appendOutcome(row: OutcomeRow): Promise<AppendResult>;
   listDecisions(limit?: number): Promise<DecisionRow[]>;
   listOutcomes(limit?: number): Promise<OutcomeRow[]>;
 }
@@ -310,7 +322,10 @@ export function createEphemeralStore(
       note: "Ephemeral in-memory ledger on this server instance only — it resets on cold start/redeploy. Export before it resets; provision Upstash Redis for durable evidence.",
     }),
     async appendDecision(row) {
-      if (decisionIds.has(row.id)) return { ok: true, duplicate: true };
+      if (decisionIds.has(row.id)) {
+        const existing = decisions.find((d) => d.id === row.id);
+        return { ok: true, duplicate: true, stored_verdict: existing?.verdict };
+      }
       decisionIds.add(row.id);
       decisions.push(row);
       while (decisions.length > caps.decisions) {
@@ -343,6 +358,21 @@ export function createEphemeralStore(
 
 type FetchFn = typeof fetch;
 
+/** Lua append script (exported for regression tests). Defensive type
+ *  checks first, pcall + compensating SREM so SADD-then-LPUSH-error
+ *  can never claim an id without its row. */
+export const LEDGER_APPEND_LUA =
+  "local t1 = redis.call('TYPE', KEYS[1]).ok " +
+  "if t1 ~= 'none' and t1 ~= 'set' then return redis.error_reply('ERR ledger ids key has wrong type') end " +
+  "local t2 = redis.call('TYPE', KEYS[2]).ok " +
+  "if t2 ~= 'none' and t2 ~= 'list' then return redis.error_reply('ERR ledger list key has wrong type') end " +
+  "if redis.call('SISMEMBER', KEYS[1], ARGV[1]) == 1 then return 0 end " +
+  "redis.call('SADD', KEYS[1], ARGV[1]) " +
+  "local res = redis.pcall('LPUSH', KEYS[2], ARGV[2]) " +
+  "if type(res) == 'table' and res.err then " +
+  "redis.call('SREM', KEYS[1], ARGV[1]) return redis.error_reply(res.err) end " +
+  "return 1";
+
 export function createRedisStore(
   url: string,
   token: string,
@@ -368,20 +398,55 @@ export function createRedisStore(
     return j.result;
   }
 
-  // Atomic append (AUTO-04/FIN-07): SADD + LPUSH in one Lua script, so
-  // a crash/timeout can never claim the id without the row (the old
-  // two-call version left a permanent hole that retries then reported
-  // as "duplicate"). A failed EVAL writes nothing; retry is safe.
-  const APPEND_LUA =
-    "if redis.call('SISMEMBER', KEYS[1], ARGV[1]) == 1 then return 0 end " +
-    "redis.call('SADD', KEYS[1], ARGV[1]) " +
-    "redis.call('LPUSH', KEYS[2], ARGV[2]) return 1";
-  async function append(key: string, id: string, row: unknown) {
+  // Atomic append (AUTO-04/FIN-07, P1-3). The Lua script type-checks
+  // BOTH keys before any write (a WRONGTYPE list key used to error
+  // after SADD had already claimed the id, leaving a permanent hole
+  // retries reported as "duplicate"), and LPUSH runs via redis.pcall:
+  // on error the id claim is compensated with SREM inside the same
+  // script before erroring. Note honestly: a client-side timeout is
+  // still ambiguous — the script may have completed server-side — so
+  // append() reconciles by id before reporting failure.
+  async function findStored(key: string, id: string): Promise<Record<string, unknown> | null> {
+    const raw = (await cmd(["LRANGE", key, 0, -1])) as string[] | null;
+    for (const entry of raw ?? []) {
+      try {
+        const row = JSON.parse(entry) as Record<string, unknown>;
+        const rowId = typeof row.id === "string" ? row.id
+          : `${row.decision_id}:${row.horizon_bars}`;
+        if (rowId === id) return row;
+      } catch { /* corrupt row: skip, cannot match */ }
+    }
+    return null;
+  }
+
+  async function append(key: string, id: string, row: unknown): Promise<AppendResult> {
     try {
-      const added = await cmd(["EVAL", APPEND_LUA, 2, IDS, key, id, JSON.stringify(row)]);
-      return added === 0 ? { ok: true, duplicate: true } : { ok: true };
+      const added = await cmd(["EVAL", LEDGER_APPEND_LUA, 2, IDS, key, id, JSON.stringify(row)]);
+      if (added !== 0) return { ok: true };
+      // Duplicate id: only "recorded" if the row is actually there.
+      // A claimed id with no row is a legacy hole, not a duplicate.
+      const stored = await findStored(key, id).catch(() => null);
+      if (!stored)
+        return { ok: false, error: "ledger id already claimed but no stored row found (legacy hole) — not counted as recorded" };
+      return {
+        ok: true, duplicate: true,
+        stored_verdict: typeof stored.verdict === "string" ? stored.verdict : undefined,
+      };
     } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      const message = e instanceof Error ? e.message : String(e);
+      // Ambiguous failure: the write may have landed (timeout after
+      // server-side completion). Reconcile by id before failing —
+      // downgrading a BUY that IS stored as BUY would make the
+      // returned verdict differ from the recorded one (P1-3).
+      try {
+        const stored = await findStored(key, id);
+        if (stored)
+          return {
+            ok: true, duplicate: true, reconciled: true,
+            stored_verdict: typeof stored.verdict === "string" ? stored.verdict : undefined,
+          };
+      } catch { /* reconcile read failed too: report ambiguous */ }
+      return { ok: false, error: `ledger append failed or ambiguous (${message}); row not confirmed stored` };
     }
   }
 
@@ -521,10 +586,15 @@ export function hasCronAuth(req: Request, secret = process.env.CRON_SECRET): boo
   }
 }
 
-/** Writes / export / marking: connected eToro session OR cron secret.
- *  Public reads are summary-only and contain no account data. */
-export function isLedgerAuthorized(req: Request, sessionCookie: string | undefined | null): boolean {
-  return hasCronAuth(req) || readSession(sessionCookie) != null;
+/** Export: cron secret OR the operator session. When OWNER_ETORO_SUB
+ *  is set, a merely-connected non-owner session is NOT enough (P2);
+ *  unset keeps the labelled single-operator assumption. */
+export function isLedgerAuthorized(
+  req: Request,
+  sessionCookie: string | undefined | null,
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return hasCronAuth(req, env.CRON_SECRET) || requireOperator(sessionCookie, env).ok;
 }
 
 // ------------------------------------------------------------- evidence

@@ -142,15 +142,17 @@ test("ephemeral store: idempotent, capped with dropped count surfaced", async ()
 test("redis store: REST command shape, duplicate id, HTTP error => ok:false", async () => {
   const calls: unknown[] = [];
   const seen = new Set<string>();
+  const storedRows: string[] = [];
   const fakeFetch = (async (_url: string, init: { body: string }) => {
     const args = JSON.parse(init.body) as string[];
     calls.push(args);
     if (args[0] === "EVAL") {
       // Atomic Lua append: args = EVAL, script, 2, idsKey, listKey, id, row
       const isNew = !seen.has(args[5]);
-      seen.add(args[5]);
+      if (isNew) { seen.add(args[5]); storedRows.unshift(args[6]); }
       return { ok: true, json: async () => ({ result: isNew ? 1 : 0 }) };
     }
+    if (args[0] === "LRANGE") return { ok: true, json: async () => ({ result: storedRows }) };
     return { ok: true, json: async () => ({ result: 1 }) };
   }) as unknown as typeof fetch;
   const store = createRedisStore("https://example.upstash.io", "tok", fakeFetch);
@@ -167,7 +169,7 @@ test("redis store: REST command shape, duplicate id, HTTP error => ok:false", as
   })) as unknown as typeof fetch);
   const res = await failing.appendDecision(makeRow({ id: "dec_y" }));
   assert.equal(res.ok, false);
-  assert.match(res.error ?? "", /500/);
+  assert.match(res.error ?? "", /500|ambiguous/);
 });
 
 const bars = (start: string, closes: number[]): DailyBar[] =>

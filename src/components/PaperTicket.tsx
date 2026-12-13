@@ -26,19 +26,27 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
     queryFn: () => api<{ trades: PaperTrade[] }>("/api/paper-trades"),
     refetchInterval: 30_000,
   });
-  const idemRef = useRef<string>("");
+  // Idempotency key is bound to the exact payload: a retry of the
+  // same ticket reuses it (no double record), but editing ticker /
+  // side / amount after a failure mints a fresh key instead of
+  // replaying the old ticket as a "duplicate" (P2).
+  const idemRef = useRef<{ key: string; fingerprint: string }>({ key: "", fingerprint: "" });
   const record = useMutation({
     mutationFn: () => {
-      if (!idemRef.current)
-        idemRef.current = `paper-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+      const fingerprint = `${ticker}|${side}|${Number(amount)}`;
+      if (!idemRef.current.key || idemRef.current.fingerprint !== fingerprint)
+        idemRef.current = {
+          key: `paper-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+          fingerprint,
+        };
       return api<{ message: string }>("/api/paper-trades", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Idempotency-Key": idemRef.current },
+        headers: { "Content-Type": "application/json", "Idempotency-Key": idemRef.current.key },
         body: JSON.stringify({ ticker, side, amount_eur: Number(amount), confirm_understand: confirm }),
       });
     },
     onSuccess: (d) => {
-      idemRef.current = "";
+      idemRef.current = { key: "", fingerprint: "" };
       setResult(d.message);
       setConfirm(false);
       qc.invalidateQueries({ queryKey: ["paper-trades"] });

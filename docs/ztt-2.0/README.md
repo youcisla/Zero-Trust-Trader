@@ -9,15 +9,43 @@ with deterministic gates plus a Risk veto, let DeepSeek and Jev vote only,
 record every decision including NO_TRADE, and prove or disprove any edge
 from the measurement ledger instead of asserting one. No live orders, no
 leverage, no transfers, no purchases, no credential exposure. UI work runs
-unslop. Sections 25–31 govern delivery: frozen scorecard rubric, gates
-G0–G6, and **no merge to production** — PR + Preview verification, then stop
-ready-for-owner-approval.
+unslop. Sections 25–31 govern delivery: frozen scorecard rubric (0–100,
+target ≥95 per applicable domain), gates G0–G6, and **no merge to
+production** — PR + Preview verification, independent review, then stop
+ready-for-owner-approval (G6).
 
 **Exact missing range note:** the owner's original mission paste was
 truncated inside section 25; the continuation supplied sections 25–31.
 Sections 1–24 are therefore summarised here from the audit brief and the
 repo's own docs, not quoted verbatim — if the original text differs, this
 summary must be corrected against it, not the other way round.
+
+## Universal Frontier Model Policy (mission persistence)
+
+Verified 2026-12-13: the main session's effective model is **Muse Spark
+(`meta/muse-spark`)**; the account is on the **free plan, no
+subscription**; Muse Wonder is in paid plans, and Wonder Full only in
+Muse Code Power ($50/mo) / Maximum ($200/mo). There is **no model
+setting, no `/models` command, and no subagent model parameter**
+available in this runtime, so Wonder Full, ultra reasoning, and
+no-fallback **cannot be enforced** here. Model identifiers must never be
+invented, and compliance with a Wonder-Full policy must never be claimed
+under the current runtime: status is **UNVERIFIED / NON-COMPLIANT**
+under the free Spark runtime.
+
+**Owner decision 2026-12-13 22:27 CET:** after that disclosure the owner
+said "Ok then continue work as i said with latest top model" — approval
+to continue now with the latest top model available to the account
+(currently Muse Spark), quality over cost, **no deliberate
+cheaper/weaker-model routing** (project docs and agent definitions were
+searched 2026-12-13; no such routing instruction exists in this repo —
+if one appears, remove it). Cost is controlled by eliminating duplicate
+work, not by downgrading models. Record the effective model per task
+where exposed (this P1-fix task: Muse Spark, as above); **re-verify
+the effective model each new session** and switch/record if Wonder
+becomes available after an upgrade. Deterministic work is not paused.
+Deployment gate unchanged: PR + Preview, **no merge without owner
+approval (G6)**.
 
 ## Inventory (baseline, PR #26 `a10b8b42`)
 
@@ -32,47 +60,131 @@ companies 444, ETFs 109, indices 28, commodities 24, bonds 8) —
 
 ## Scorecard (frozen rubric — do not re-weight to flatter a release)
 
-Each dimension 0–5: 0 absent, 1 claimed, 2 implemented untested,
-3 implemented + regression test, 4 verified on Preview, 5 verified in
-production over time. Baseline = PR #26. Current = this sprint (Preview
-verification pending owner review). Target = G6.
+Scale **0–100 per domain; target ≥95 per applicable domain** (mission
+25–31). No points for unavailable evidence: **Current is not credited
+for an unverified Preview** — until Preview verification and
+independent re-review pass, Current reflects local tests/code only and
+is capped accordingly. Baseline = PR #26. Current = PR #28 after P1
+review fixes (local verification only). Target = the ≥95 gate bar;
+reaching it is a claim that needs production evidence over time, not a
+sprint. **Engineering quality and strategy validity are scored
+separately** — a well-built bot with no measured edge is still a bot
+with no measured edge.
 
-| Dimension | Baseline | Current | Target |
+### Engineering domains
+
+| Domain | Baseline | Current | Target |
 |---|---|---|---|
-| Safety / fail-closed | 3 | 4 | 5 |
-| Risk-state durability | 1 | 3 | 5 |
-| AI verdict validation | 2 | 4 | 4 |
-| Evidence integrity (ledger) | 3 | 4 | 5 |
-| Finance/cost truth | 3 | 4 | 4 |
-| Scan/quant honesty | 2 | 3 | 4 |
-| Security / authorization | 2 | 3 | 4 |
-| Automations | 1 | 3 | 4 |
-| UI provenance / a11y | 3 | 3 | 4 |
-| Docs / regulatory readiness | 1 | 2 | 4 |
-| Tests | 3 | 4 | 4 |
+| Safety / fail-closed | 55 | 70 | ≥95 |
+| Risk-state durability | 20 | 55 | ≥95 |
+| AI verdict validation | 35 | 65 | ≥95 |
+| Evidence integrity (ledger) | 50 | 65 | ≥95 |
+| Finance/cost truth | 50 | 60 | ≥95 |
+| Scan/quant honesty (engineering) | 35 | 55 | ≥95 |
+| Security / authorization | 35 | 55 | ≥95 |
+| Automations | 20 | 50 | ≥95 |
+| UI provenance / a11y | 50 | 55 | ≥95 |
+| Docs / regulatory readiness | 20 | 40 | ≥95 |
+| Tests / CI | 45 | 55 | ≥95 |
+| Reliability / observability | 25 | 40 | ≥95 |
 
-## Gates G0–G6
+Why Current is not higher: durable storage is not yet provisioned in
+production (BUY fail-closed until then), Preview/re-review are pending,
+there is no Next.js CI job, legal/licensing questions (REG-01/03/04)
+are unresolved, and 89 of 164 findings remain deferred. Scores move
+only with evidence: Preview verification, re-review pass, production
+observation.
 
-- **G0 Safety boundary** — no live-order path, paper only, votes only. PASS (unchanged, re-verified by grep + tests).
-- **G1 Critical/high fixes with regression tests** — this sprint. PASS locally; Preview pending.
-- **G2 Durable state provisioned** — Upstash/KV + `CRON_SECRET` + `OWNER_ETORO_SUB` set by owner in Vercel. BLOCKED on owner (code ready; BUY fail-closed until then unless ephemeral research explicitly allowed).
-- **G3 Independent review** — separate step after this sprint. PENDING.
-- **G4 Preview verification** — Vercel Preview Ready + route/status checks. PENDING PR.
-- **G5 Owner approval to merge** — explicit yes required. NOT REQUESTED yet; do not merge.
-- **G6 Production verification + evidence accumulation** — after merge only; n≥50 resolved before any lift/calibration claim.
+### Strategy validity (separate — not engineering)
+
+| Domain | Baseline | Current | Target |
+|---|---|---|---|
+| Measured edge after costs | 0 | 0 | ≥95 |
+| Jev calibration evidence | 0 | 0 | ≥95 |
+| Out-of-sample / replay validation | 5 | 5 | ≥95 |
+| Portfolio/risk model validity | 10 | 15 | ≥95 |
+
+No strategy has shown a credible edge after costs; n=0 resolved
+outcomes. The product stays in **research mode** until the
+pre-registered evidence bar is met — engineering scores must never be
+read as strategy validity.
+
+## Gates G0–G6 (mission 25–31 definitions)
+
+- **G0 Evidence** — baseline, inventory, findings register, frozen
+  rubrics. IN PROGRESS: register recounted (12 fixed / 63 partial /
+  89 deferred of 164); before/after screenshots and full evidence pack
+  still outstanding.
+- **G1 Engineering** — critical/high fixes with regression tests, local
+  test/typecheck/lint/build green, Preview Ready. IN PROGRESS: P1
+  review fixes applied locally; Preview verification on the new head
+  pending, so G1 is not yet passed.
+- **G2 Quant** — strategy validity evidence (edge after costs,
+  calibration). NOT PASSED: no measured edge; research mode.
+- **G3 Replay** — offline replay / CPCV-DSR-PBO harness on historical
+  data. NOT DONE: no harness exists; claims would be fiction today.
+- **G4 Shadow/paper** — shadow/paper observation over real elapsed
+  time. **BLOCKED_PENDING_OBSERVATION**: cannot be passed by code;
+  needs the durable ledger running and outcomes resolving over time.
+- **G5 Independent review** — reviewer separate from implementer.
+  First review of PR #28: **BLOCKED** (P1-1…P1-7). P1 fixes applied;
+  re-review pending. G5 not passed.
+- **G6 Owner authorization** — explicit owner yes to merge/deploy.
+  **NOT GRANTED**: do not merge PR #28. Production-affecting merge
+  needs implementation → independent review → tests → PR → isolated
+  Preview → Preview verification → owner approval → merge → live
+  verification, in that order.
+
+## Pre-merge checklist (P1-7 — owner actions in Vercel, before merge)
+
+Set these in the `youcisla-trade-bot` Vercel project (Production)
+**before** merging PR #28, or the merged app degrades exactly as
+stated — by design, fail-closed, but the owner should choose it
+knowingly:
+
+- [ ] **`CRON_SECRET`** (long random, generated in Vercel, never in
+  chat/repo). Without it: Vercel Cron scan and outcome-marking calls
+  are rejected **401** (`unauthorized_cron`), so no scheduled scan
+  snapshot and no outcome marking; ledger export then needs a session.
+- [ ] **Upstash Redis / KV** connected to the project
+  (`UPSTASH_REDIS_REST_URL`+`TOKEN` or `KV_REST_API_URL`+`TOKEN`,
+  complete pair, not mixed). Without it: risk state is ephemeral, so
+  **BUY verdicts are fail-closed** (`risk_state_not_durable`) and the
+  measurement ledger resets on cold start. With it: verify
+  `/api/ledger` reports `store.mode: "durable"` after redeploy.
+- [ ] **`OWNER_ETORO_SUB`** (owner's eToro subject). Without it: the
+  labelled single-operator assumption applies — any connected eToro
+  session can operate risk/strategy/marking and export the ledger.
+- [ ] Narrow eToro app scopes to read-only and rotate the secret
+  (SEC-03, owner portal action).
+- [ ] `AI_DAILY_CALL_CAP`: unset = 200/day per instance; `0` = no AI
+  calls; invalid values fail closed (no votes). Set deliberately.
+- [ ] After merge (only with G6 approval): verify production
+  `/api/status` (paper-only, `live_trading_enabled: false`, risk
+  durability), pages, cron marking run, and that a decision row
+  survives a redeploy.
 
 ## Task graph (next, in order)
 
-1. Owner: provision Upstash/KV, `CRON_SECRET`, `OWNER_ETORO_SUB`; narrow eToro scopes to read-only and rotate secret (SEC-03, owner portal action).
-2. Independent review of this PR; fix blockers.
-3. Owner merge decision (G5). Then verify production risk durability + cron marking.
-4. Deferred findings by severity — see `findings-register.md` (structured AI output, provider retries/circuit-breaker, per-user state or Postgres, backup/restore, CI/SBOM when `workflows` permission exists, legal review REG-01/03/04/06/08).
-5. Evidence accumulation; no edge claim before the pre-registered bar.
+1. Independent re-review of PR #28 P1 fixes (G5); fix blockers.
+2. Preview verification on the PR head (G1).
+3. Owner: pre-merge checklist above; merge decision (G6). Then verify
+   production risk durability + cron marking.
+4. G4 shadow/paper observation once durable ledger runs
+   (BLOCKED_PENDING_OBSERVATION until then); G2/G3 quant/replay work.
+5. Deferred findings by severity — see `findings-register.md`
+   (structured AI output, provider retries/circuit-breaker, per-user
+   state or Postgres, backup/restore, CI/SBOM when `workflows`
+   permission exists, legal review REG-01/03/04/06/08).
+6. Evidence accumulation; no edge claim before the pre-registered bar.
 
 ## Execution state (resume point)
 
 Sprint implemented on staging `~/workspace/ztt-next` from main `a10b8b42`;
-open PRs at start: #27 (client-error fix, rebased on main) and stale #25.
-This work branches from latest main, opens its own PR, verifies Preview,
-and stops — **no merge**. If resuming: check the PR, Preview status, and
-`findings-register.md` statuses before touching code.
+PR #28 (`fix/ztt-2.0-sprint`, first head `be4b6042`) opened, independent
+review BLOCKED it with P1-1…P1-7; P1 fixes + regression tests applied
+on the same branch (see PR body). Effective model for the P1-fix task:
+Muse Spark (`meta/muse-spark`) under the owner decision recorded
+above; re-verify next session. Stop at ready-for-owner-approval —
+**no merge**. If resuming: check the PR, Preview status, G5 re-review,
+and `findings-register.md` statuses before touching code.

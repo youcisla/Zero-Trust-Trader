@@ -130,6 +130,13 @@ export async function POST(req: Request) {
   // Cost from the labelled cost model, with the instrument currency
   // from the price source — never a flat 1% guess (EXE-02). Unknown
   // currency/category => cost null and labelled incomplete.
+  // Explicit price must be a real price (P2): price:0 / negative /
+  // non-finite is a 400, never silently replaced with the last close.
+  if (body.price !== undefined && (typeof body.price !== "number" || !Number.isFinite(body.price) || body.price <= 0))
+    return NextResponse.json(
+      { error: "bad_price", message: "price, when given, must be a positive number." },
+      { status: 400, headers: NO_STORE },
+    );
   const instrument = findInstrument(ticker);
   const { closes, currency } = await fetchCloses(ticker).catch(() => ({ closes: [], currency: null }));
   const cost = estimateCosts({
@@ -144,7 +151,7 @@ export async function POST(req: Request) {
     ticker,
     side: side as "buy" | "sell",
     amountEur: Math.round(amount * 100) / 100,
-    price: optNum(body.price, 0, 1e9) ?? (closes.length ? closes[closes.length - 1] : null),
+    price: optNum(body.price, Number.MIN_VALUE, 1e9) ?? (closes.length ? closes[closes.length - 1] : null),
     stopPct: optNum(body.stop_pct, 0, 100),
     targetPct: optNum(body.target_pct, 0, 1000),
     estimatedRoundTripCostEur: cost.round_trip_eur,

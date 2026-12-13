@@ -2,17 +2,32 @@
 
 Consolidated from the eight audit reports (product-architecture, ui-ux,
 finance-execution-risk, quant, ai-automations, security, reliability-perf,
-regulatory-docs), 2026-12-13. Status after the implementation sprint:
-**20 fixed, 56 partial, 88 deferred** of 164 findings.
+regulatory-docs), 2026-12-13. Status after the implementation sprint + P1 review fixes (PR #28,
+independent review BLOCKED the first head; counts below are the
+recount after that review — the sprint's original "20/56/88" did not
+match its own table, which actually held 20/55/89):
+**12 fixed, 63 partial, 89 deferred** of 164 findings.
 "Partial" means a feasible slice shipped with a regression test and the
-remainder is named in the sprint report / task graph. Deferred items are
+remainder is named below / in the task graph. Deferred items are
 not silently dropped: they stay here until closed with evidence.
+
+Downgraded fixed → partial by independent review (2026-12-13), with
+the P1 fix applied but the finding not fully closed:
+ARCH-02/EXE-05 (decision GET still public + side-effecting; dedupe is
+per-instance, cross-instance duplicates remain possible),
+RISK-01/SEC-02 (durable when provisioned — not yet provisioned in
+production; risk state still global, not per-user),
+AI-03 (headlines sanitised/dated/sourced, prompt-injection residual
+SEC-07 remains), AUTO-04/FIN-07 (Lua append hardened + timeout
+reconcile; legacy holes and unbounded list remain),
+REL-05 (staleness incl. future-dated gate; data provenance/licensing
+of the price source remains REG-03).
 
 | ID | Severity | Status | Finding | Source |
 |---|---|---|---|---|
 | AI-01 | High | fixed | DeepSeek verdict validation checks the word, not the content: bare or hallucinated BUY passes | ai-automations.md |
 | AI-02 | High | fixed | `parseJuryVerdict` uses the *last* "JURY" in the text: quoted headlines can flip HOLD→BUY | ai-automations.md |
-| AI-03 | High | fixed | Untrusted headlines enter both prompts unsanitised, undated, unsourced | ai-automations.md |
+| AI-03 | High | partial | Untrusted headlines enter both prompts unsanitised, undated, unsourced | ai-automations.md |
 | AI-04 | Medium | deferred | No structured-output mode; Jev JSON is scraped from prose | ai-automations.md |
 | AI-05 | High | fixed | Jev calibration contract is unenforced: p=0.99/1.0 and invented base rates pass | ai-automations.md |
 | AI-06 | High | partial | No cost/latency accounting and no spend cap; public endpoint burns both models | ai-automations.md |
@@ -24,7 +39,7 @@ not silently dropped: they stay here until closed with evidence.
 | AI-12 | Medium | deferred | AI layer is effectively untestable as written; contract tests absent | ai-automations.md |
 | AI-13 | Low | deferred | Raw DeepSeek text and raw error strings are returned to anonymous callers | ai-automations.md |
 | ARCH-01 | High | partial | One global mutable state object serves every visitor; risk/paper/strategy/activity are neither per-user nor durable | product-architecture.md |
-| ARCH-02 | High | fixed | `/api/decision` is a public, side-effecting GET that spends AI budget and writes the evidence ledger | product-architecture.md |
+| ARCH-02 | High | partial | `/api/decision` is a public, side-effecting GET that spends AI budget and writes the evidence ledger | product-architecture.md |
 | ARCH-03 | High | deferred | Decision orchestration lives in a 442-line route handler; gate logic is duplicated in the agent trace | product-architecture.md |
 | ARCH-04 | High | partial | Durable storage is optional, Redis-list-shaped, unbounded, unpaginated, and has no backup/restore/retention story | product-architecture.md |
 | ARCH-05 | High | partial | The only cron job persists nothing; outcome marking is unscheduled; UI polling recomputes scans | product-architecture.md |
@@ -44,7 +59,7 @@ not silently dropped: they stay here until closed with evidence.
 | AUTO-01 | High | partial | Daily cron result is discarded; outcome marking is never scheduled | ai-automations.md |
 | AUTO-02 | Medium | partial | Cron auth on `/api/scan` is opt-in theatre; expensive routes are public | ai-automations.md |
 | AUTO-03 | High | partial | Worst-case latency exceeds `maxDuration=60` in decision, scan, and marking | ai-automations.md |
-| AUTO-04 | High | fixed | Redis append is non-atomic: crash/timeout can leave a permanent hole or a duplicate | ai-automations.md |
+| AUTO-04 | High | partial | Redis append is non-atomic: crash/timeout can leave a permanent hole or a duplicate | ai-automations.md |
 | AUTO-05 | Medium | deferred | Yahoo is a single point of failure with no retry, failover, coalescing, or negative cache | ai-automations.md |
 | AUTO-06 | Medium | partial | Marking run: newest-first 40-symbol slice can starve old pending outcomes; no dead-letter | ai-automations.md |
 | AUTO-07 | Low | deferred | No overlap protection on marking/scan/decision (idempotency saves correctness, not cost) | ai-automations.md |
@@ -71,14 +86,14 @@ not silently dropped: they stay here until closed with evidence.
 | EXE-02 | — | partial | Paper ticket is not an order lifecycle: no cash, position, reservation, partial fill, price, idempotency or auth | finance-execution-risk.md |
 | EXE-03 | — | deferred | Decision → execution gap: no quote, spread, latency or expiry between BUY suggestion and manual ticket | finance-execution-risk.md |
 | EXE-04 | — | deferred | Outcome marking and evidence reads silently truncate; marking order starves old symbols | finance-execution-risk.md |
-| EXE-05 | — | fixed | Decision GET is a side-effecting, non-idempotent write | finance-execution-risk.md |
+| EXE-05 | — | partial | Decision GET is a side-effecting, non-idempotent write | finance-execution-risk.md |
 | FIN-01 | — | partial | Net evidence and the cost gate are measured at €1,000, but the suggested trade is €50: net excess is overstated by the fixed-fee wedge | finance-execution-risk.md |
 | FIN-02 | — | partial | Equity/allocation formula assumes unverified eToro field semantics; reserved funds, margin and P&L are mishandled | finance-execution-risk.md |
 | FIN-03 | — | partial | Duplicate/identity handling is inconsistent across buckets: funds can be double-counted or P&L invented by repetition | finance-execution-risk.md |
 | FIN-04 | — | fixed | Float money + ad-hoc rounding: gate boundary, sub-cent amounts and display/stored divergence | finance-execution-risk.md |
 | FIN-05 | — | partial | Cost model accepts invalid inputs and misprices whole classes; Jev floor can exceed 1 | finance-execution-risk.md |
 | FIN-06 | — | partial | Outcome marking: non-tradable price basis, lookahead in the Jev event, invalid-bar and exact-date fragility | finance-execution-risk.md |
-| FIN-07 | — | fixed | Ledger durability: non-atomic Redis append can lose a row and then report it as duplicate; corrupt rows vanish; ephemeral eviction resurrects ids | finance-execution-risk.md |
+| FIN-07 | — | partial | Ledger durability: non-atomic Redis append can lose a row and then report it as duplicate; corrupt rows vanish; ephemeral eviction resurrects ids | finance-execution-risk.md |
 | FIN-08 | — | partial | Currency labelling contradicts the cost model: portfolio always rendered USD, costs assume EUR account | finance-execution-risk.md |
 | QUANT-01 | — | deferred | No measured edge exists; research mode is the only honest label | quant.md |
 | QUANT-02 | — | deferred | Strategy library is decorative; scores are judgements presented as ranking | quant.md |
@@ -113,14 +128,14 @@ not silently dropped: they stay here until closed with evidence.
 | REG-13 | Low | deferred | SEC EDGAR: right source, wrong identity, no rate budget | regulatory-docs.md |
 | REG-14 | Medium | deferred | Open-source / IP inventory: no licence for own code, no SBOM/notices file | regulatory-docs.md |
 | REG-15 | Medium | deferred | Financial promotion / performance presentation | regulatory-docs.md |
-| RISK-01 | — | fixed | Kill-switch and limits are per-instance, global across users, and reset on cold start | finance-execution-risk.md |
+| RISK-01 | — | partial | Kill-switch and limits are per-instance, global across users, and reset on cold start | finance-execution-risk.md |
 | RISK-02 | — | partial | Headline limits are unenforced: daily loss, max-position-%, stop/target, aggregate exposure | finance-execution-risk.md |
 | RISK-03 | — | fixed | Scan gate can pass on 30 bars labelled "12m momentum / above 200-day average"; unadjusted closes; no liquidity/volatility gate | finance-execution-risk.md |
 | RISK-04 | — | fixed | Risk input validation: NaN limit fails open; silent-ignore updates; type coercion | finance-execution-risk.md |
 | RISK-05 | — | partial | Fail-closed gaps: ephemeral ledger still allows BUY; downgrade leaves counterfactuals claiming BUY cohorts | finance-execution-risk.md |
 | RISK-06 | — | deferred | Concentration, correlation and regime risk absent from the gate set | finance-execution-risk.md |
 | SEC-01 | High | partial | Any connected eToro user is a global operator (no owner authorization) | security.md |
-| SEC-02 | High | fixed | Kill-switch and risk config are ephemeral per-instance; cold start silently re-enables trading | security.md |
+| SEC-02 | High | partial | Kill-switch and risk config are ephemeral per-instance; cold start silently re-enables trading | security.md |
 | SEC-03 | High | deferred | eToro scopes over-granted in portal; unused personal API keys invited | security.md |
 | SEC-04 | High | partial | Unauthenticated evidence poisoning + duplicate financial-effect records | security.md |
 | SEC-05 | Medium | partial | Rate limiting is partial, per-instance and IP-spoofable; expensive routes unlimited | security.md |
@@ -161,7 +176,7 @@ not silently dropped: they stay here until closed with evidence.
 | REL-02 | Critical | partial | Safety state (kill-switch, max position) is per-instance memory | reliability-perf.md |
 | REL-03 | High | partial | No idempotency on decision or paper-trade writes | reliability-perf.md |
 | REL-04 | High | deferred | Provider failure handling is fail-closed but has no backoff/circuit-breaker, and uncached failures amplify load | reliability-perf.md |
-| REL-05 | High | fixed | No price-staleness gate | reliability-perf.md |
+| REL-05 | High | partial | No price-staleness gate | reliability-perf.md |
 | REL-06 | High | deferred | Backup/restore is manual export only; no restore path | reliability-perf.md |
 | REL-07 | High | partial | Cron surface is unauthenticated-by-default and unmonitored | reliability-perf.md |
 | REL-08 | Medium | deferred | Restart recovery is "start empty" for everything except (future) ledger | reliability-perf.md |

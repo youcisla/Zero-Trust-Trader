@@ -5,13 +5,18 @@ import { parseJuryVerdict, sanitizeHeadline, validateDeepSeekText, validateJevVe
 import { costGatePasses, estimateCosts, jevPMin } from "../src/lib/costs.ts";
 import { momentum, priceIsStale } from "../src/lib/yahoo.ts";
 import { evaluateRisk } from "../src/lib/agents.ts";
-import { validateRiskState, validateRiskUpdate, loadRiskState } from "../src/lib/risk-store.ts";
+import { validateRiskState, validateRiskUpdate, loadRiskState, saveRiskState } from "../src/lib/risk-store.ts";
+import { state } from "../src/lib/state.ts";
+import { fernetEncrypt } from "../src/lib/crypto.ts";
+import { AGENT_LIST } from "../src/lib/agents.ts";
 import {
-  aiSpendAllowed, decisionDedupeKey, getCachedDecision, originAllowed,
+  aiSpendAllowed, claimDecision, decisionDedupeKey, gatedStreamSnapshot,
+  getCachedDecision, originAllowed, parseAiDailyCallCap,
   putCachedDecision, recordAiSpend, resetDecisionCacheForTests,
 } from "../src/lib/guards.ts";
 import {
-  computeOutcome, createRedisStore, evidenceSummary, markOutcomes,
+  computeOutcome, createRedisStore, evidenceSummary, isLedgerAuthorized,
+  LEDGER_APPEND_LUA, markOutcomes,
   type DailyBar, type DecisionRow,
 } from "../src/lib/ledger.ts";
 import { summarizePortfolio } from "../src/lib/portfolio.ts";
@@ -100,7 +105,7 @@ test("ARCH-02/SEC-06: dedupe cache, spend guard, origin check", () => {
   assert.equal(originAllowed(cross), false);
 });
 
-test("AUTO-04: Redis append is one atomic EVAL; failure writes nothing", async () => {
+test("AUTO-04/P1-3: Redis append is one defensive EVAL; ambiguous failure reconciles by id", async () => {
   const calls: unknown[][] = [];
   const okFetch = async (_u: string, init: { body: string }) => {
     calls.push(JSON.parse(init.body));
@@ -111,9 +116,36 @@ test("AUTO-04: Redis append is one atomic EVAL; failure writes nothing", async (
   assert.equal((await store.appendDecision(row)).ok, true);
   assert.equal(calls.length, 1);
   assert.equal(calls[0][0], "EVAL");
+  // Script must type-check before writing and compensate with SREM.
+  assert.match(LEDGER_APPEND_LUA, /TYPE/);
+  assert.match(LEDGER_APPEND_LUA, /pcall\('LPUSH'/);
+  assert.match(LEDGER_APPEND_LUA, /SREM/);
+  assert.ok(LEDGER_APPEND_LUA.indexOf("TYPE") < LEDGER_APPEND_LUA.indexOf("SADD"));
+  // Timeout where the row DID land: reconcile finds it, verdict known.
+  const landedFetch = async (_u: string, init: { body: string }) => {
+    const args = JSON.parse(init.body) as string[];
+    if (args[0] === "EVAL") throw new Error("timeout");
+    return new Response(JSON.stringify({ result: [JSON.stringify({ id: "dec_1", verdict: "BUY" })] }), { status: 200 });
+  };
+  const store2 = createRedisStore("https://x", "t", landedFetch as typeof fetch);
+  const reconciled = await store2.appendDecision(row);
+  assert.equal(reconciled.ok, true);
+  assert.equal(reconciled.reconciled, true);
+  assert.equal(reconciled.stored_verdict, "BUY");
+  // Timeout where nothing landed / reconcile cannot confirm: failure,
+  // never a claimed record.
   const failFetch = async () => { throw new Error("timeout"); };
-  const store2 = createRedisStore("https://x", "t", failFetch as typeof fetch);
-  assert.equal((await store2.appendDecision(row)).ok, false);
+  const store3 = createRedisStore("https://x", "t", failFetch as typeof fetch);
+  assert.equal((await store3.appendDecision(row)).ok, false);
+  // Claimed id with no row (legacy hole) is NOT a duplicate success.
+  const holeFetch = async (_u: string, init: { body: string }) => {
+    const args = JSON.parse(init.body) as string[];
+    return new Response(JSON.stringify({ result: args[0] === "EVAL" ? 0 : [] }), { status: 200 });
+  };
+  const store4 = createRedisStore("https://x", "t", holeFetch as typeof fetch);
+  const hole = await store4.appendDecision(row);
+  assert.equal(hole.ok, false);
+  assert.match(hole.error ?? "", /no stored row/);
 });
 
 test("RISK-03/QUANT: momentum needs 252/200 bars, true 12-1 ratio, staleness", () => {
@@ -207,4 +239,120 @@ test("FIN-02/03/08: portfolio mirror dedupe, pending, currency unknown", () => {
   assert.equal(s.pendingAmount, 40);
   assert.equal(s.currency, null);
   assert.match(s.allocationDenominator, /not a share of account equity/);
+});
+
+// ------------------------------------------------------------ P1 review fixes
+test("P1-1: client idempotency key cannot bypass kill-switch/amount/ticker", () => {
+  const base = { clientKey: "same-key", ticker: "AAPL", amountEur: 50, riskFingerprint: "false|50" };
+  const k = decisionDedupeKey(base);
+  assert.notEqual(k, decisionDedupeKey({ ...base, riskFingerprint: "true|50" })); // kill-switch flipped
+  assert.notEqual(k, decisionDedupeKey({ ...base, amountEur: 25 }));
+  assert.notEqual(k, decisionDedupeKey({ ...base, ticker: "MSFT" }));
+  assert.equal(k, decisionDedupeKey(base)); // identical request still dedupes
+});
+
+test("P1-1: in-flight lock — concurrent duplicate waits, failure releases", async () => {
+  resetDecisionCacheForTests();
+  const leader = claimDecision("k1");
+  assert.equal(leader.leader, true);
+  const follower = claimDecision("k1");
+  assert.equal(follower.leader, false);
+  if (leader.leader) leader.finish({ decision: "NO_TRADE" });
+  if (!follower.leader) assert.equal((await follower.wait)?.decision, "NO_TRADE");
+  const leader2 = claimDecision("k2");
+  const follower2 = claimDecision("k2");
+  if (leader2.leader) leader2.finish(null); // unrecorded: waiter must retry
+  if (!follower2.leader) assert.equal(await follower2.wait, null);
+  assert.equal(claimDecision("k2").leader, true);
+  resetDecisionCacheForTests();
+});
+
+test("P1-4: AI_DAILY_CALL_CAP 0 = no calls; garbage/negative fail closed", () => {
+  resetDecisionCacheForTests();
+  assert.equal(parseAiDailyCallCap({} as NodeJS.ProcessEnv).limit, 200); // unset default
+  assert.equal(aiSpendAllowed({ AI_DAILY_CALL_CAP: "0" } as NodeJS.ProcessEnv), false);
+  for (const bad of ["-5", "banana", "2.5", "", "  ", "10abc", "Infinity"]) {
+    const env = { AI_DAILY_CALL_CAP: bad } as NodeJS.ProcessEnv;
+    assert.equal(parseAiDailyCallCap(env).ok, false, bad);
+    assert.equal(aiSpendAllowed(env), false, bad);
+  }
+  assert.equal(aiSpendAllowed({ AI_DAILY_CALL_CAP: " 3 " } as NodeJS.ProcessEnv), true);
+  resetDecisionCacheForTests();
+});
+
+test("P1-2: risk seed is SET NX + re-GET; seed error fails closed; mirror not mutated on failed save", async () => {
+  const env = { UPSTASH_REDIS_REST_URL: "https://x", UPSTASH_REDIS_REST_TOKEN: "t" } as NodeJS.ProcessEnv;
+  const stored = { dailyLossLimitPct: 3, maxPositionEur: 50, maxPositionPct: 5, killSwitch: true, killSwitchReason: "other instance" };
+  const calls: string[][] = [];
+  let gets = 0;
+  const raceFetch = async (_u: string, init: { body: string }) => {
+    const args = JSON.parse(init.body) as string[];
+    calls.push(args);
+    if (args[0] === "GET") { gets++; return new Response(JSON.stringify({ result: gets === 1 ? null : JSON.stringify(stored) }), { status: 200 }); }
+    return new Response(JSON.stringify({ result: null }), { status: 200 }); // NX lost the race
+  };
+  const raced = await loadRiskState(env, raceFetch as typeof fetch);
+  assert.equal(raced.durability, "durable");
+  assert.equal(raced.risk.killSwitch, true); // other instance's state wins, not overwritten
+  assert.ok(calls.some((c) => c[0] === "SET" && c.includes("NX")));
+  // Seed write error: unavailable + buyAllowed false, never durable.
+  let gets2 = 0;
+  const seedFail = async (_u: string, init: { body: string }) => {
+    const args = JSON.parse(init.body) as string[];
+    if (args[0] === "GET" && ++gets2 === 1) return new Response(JSON.stringify({ result: null }), { status: 200 });
+    throw new Error("seed down");
+  };
+  const failed = await loadRiskState(env, seedFail as typeof fetch);
+  assert.equal(failed.durability, "unavailable");
+  assert.equal(failed.buyAllowed, false);
+  assert.equal(failed.risk.killSwitch, true);
+  // saveRiskState: failed durable write must not mutate the mirror.
+  const before = { ...state.risk };
+  const target = { ...before, killSwitch: !before.killSwitch, killSwitchReason: "test" };
+  const saveFail = await saveRiskState(target, env, (async () => { throw new Error("down"); }) as typeof fetch);
+  assert.equal(saveFail.ok, false);
+  assert.equal(state.risk.killSwitch, before.killSwitch);
+  const saveOk = await saveRiskState(target, env,
+    (async () => new Response(JSON.stringify({ result: "OK" }), { status: 200 })) as typeof fetch);
+  assert.equal(saveOk.ok, true);
+  assert.equal(state.risk.killSwitch, target.killSwitch);
+  state.risk = before;
+});
+
+test("P1-2/SEC-08: stream snapshot hides activity/kill-switch from anonymous", () => {
+  const snap = { ts: "t", killSwitch: true, paperTrades: 3, activity: [{ x: 1 }] };
+  const anon = gatedStreamSnapshot(false, snap);
+  assert.equal("killSwitch" in anon, false);
+  assert.equal("activity" in anon, false);
+  assert.equal("paperTrades" in anon, false);
+  const authed = gatedStreamSnapshot(true, snap);
+  assert.equal(authed.killSwitch, true);
+});
+
+test("P1-6/REL-05: future-dated price_as_of is stale/invalid", () => {
+  const now = new Date("2026-12-13T12:00:00Z");
+  assert.equal(priceIsStale("2026-12-20T00:00:00Z", now), true);
+  assert.equal(priceIsStale("2026-12-13T11:00:00Z", now), false);
+  assert.equal(priceIsStale("not-a-date", now), true);
+});
+
+test("P2: ledger export requires owner when OWNER_ETORO_SUB set; agents list only running agents", () => {
+  process.env.APP_SECRET = "test-secret-at-least-32-characters-long!!";
+  try {
+    const mk = (u: string) => fernetEncrypt(JSON.stringify({
+      t: "tok", u, exp: Math.floor(Date.now() / 1000) + 3600, a: "real",
+    }));
+    const req = new Request("https://app.example/api/ledger/export");
+    const env = { OWNER_ETORO_SUB: "owner-1", CRON_SECRET: "cron-secret-value" } as NodeJS.ProcessEnv;
+    assert.equal(isLedgerAuthorized(req, mk("someone-else"), env), false);
+    assert.equal(isLedgerAuthorized(req, mk("owner-1"), env), true);
+    const cronReq = new Request("https://app.example/api/ledger/export", {
+      headers: { authorization: "Bearer cron-secret-value" },
+    });
+    assert.equal(isLedgerAuthorized(cronReq, null, env), true);
+  } finally {
+    delete process.env.APP_SECRET;
+  }
+  const ids = AGENT_LIST.map((a) => a.id);
+  assert.deepEqual(ids, ["news", "fundamentals", "scout", "skeptic", "chief", "risk", "jury"]);
 });
