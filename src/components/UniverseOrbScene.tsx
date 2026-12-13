@@ -120,7 +120,6 @@ export default function UniverseOrbScene({
     orb.rotation.x = 0.35;
     scene.add(orb);
 
-
     // Points: one Points cloud per category so the legend can dim the rest.
     const { positions, ranges } = orbPointPositions(entries);
     const sprite = roundSprite();
@@ -320,10 +319,8 @@ export default function UniverseOrbScene({
       canvas.remove();
     };
     // entriesKey captures entries; theme/coverage rebuild intentionally.
-    // coverage is read once at build: a priced-count change between polls
-  // must not tear down the WebGL context. The caption carries the exact
-  // current numbers.
-  }, [entriesKey, theme]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [entriesKey, theme, coverage]);
 
   return <div ref={hostRef} className="absolute inset-0" aria-hidden="true" />;
 }
