@@ -26,7 +26,7 @@ with the evidence shown for every claim.
   crosshair OHLC readout, rendered with TradingView Lightweight Charts
   (see Third-party notices). OHLCV comes from `/api/history`.
 - **`/login` portal** — a dedicated sign-in page (not a dashboard section).
-  eToro OAuth SSO + PKCE, JWKS-validated ID token, access token only in an
+  eToro OAuth + PKCE, registered read scopes only, userinfo identity, access token only in an
   encrypted httpOnly cookie. After connecting you land on `/portfolio?connected=1`
   with your balance, positions and trades — never on raw JSON; errors
   land on `/login?error=<code>`. Your **Real account is the default view,

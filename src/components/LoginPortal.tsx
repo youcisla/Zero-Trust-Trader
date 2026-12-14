@@ -242,7 +242,7 @@ export function LoginPortal() {
         <ul className="space-y-1.5 text-muted-foreground">
           {[
             "You sign in on eToro's own page. We never see or store your password.",
-            "Sign-in asks eToro for openid only. Your Real portfolio is read by default, and Demo only if you choose it. This app does not use any trading, withdrawal or account-creation permission.",
+            "Sign-in asks eToro for your email and profile, and read-only access to your Real and Demo portfolios, balances and market data. eToro grants read access to both; this app shows Real first unless you switch to Demo. This app does not use any trading, withdrawal or account-creation permission. It does not store your email or profile.",
             "The access token lives only in an encrypted, httpOnly cookie in your browser (1 hour). No token in a database, log or repo.",
             "Session lasts about 1 hour. When it expires, reconnecting returns you to the page you were on; your positions do not change.",
             "Disconnect revokes the token at eToro and deletes the cookie. You can also revoke the app in eToro at any time.",

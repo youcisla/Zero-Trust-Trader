@@ -31,29 +31,38 @@ function stubFetch(handler: (url: string) => Response) {
   return { calls, restore: () => { globalThis.fetch = original; } };
 }
 
-test("S7 scopes: openid only today, exact prefixed names are future guidance", () => {
-  // PR #37 requested the prefixed scopes and owner sign-in failed
-  // silently (registration holds unprefixed names, no callback).
-  // openid only is the pre-PR37 request that worked. The prefixed
-  // names stay named for a future re-enable after portal proof,
-  // and must not be claimed as requested meanwhile.
-  assert.deepEqual([...ETORO_OAUTH_SCOPES], ["openid"]);
-  assert.equal(ETORO_SCOPE_PARAM, "openid");
+test("S7 scopes: only exact registered scopes, no openid", () => {
+  // Builders Portal inspection 2026-12-14 proved the prefixed read
+  // scopes are registered; openid alone never returned, and eToro
+  // docs require openid plus API scopes for an ID token.
+  assert.deepEqual([...ETORO_OAUTH_SCOPES], [
+    "email",
+    "profile",
+    "etoro-public:trade.real:read",
+    "etoro-public:trade.demo:read",
+    "etoro-public:market-data:read",
+    "etoro-public:money.balance:read",
+  ]);
+  assert.equal(
+    ETORO_SCOPE_PARAM,
+    "email profile etoro-public:trade.real:read etoro-public:trade.demo:read etoro-public:market-data:read etoro-public:money.balance:read",
+  );
+  assert.ok(!ETORO_SCOPE_PARAM.includes("openid"));
   assert.deepEqual([...ETORO_FUTURE_READ_SCOPES], [
     "etoro-public:trade.real:read",
     "etoro-public:trade.demo:read",
     "etoro-public:market-data:read",
+    "etoro-public:money.balance:read",
   ]);
-  assert.ok(!ETORO_SCOPE_PARAM.includes("etoro-public:"));
+  assert.ok(ETORO_SCOPE_PARAM.includes("etoro-public:trade.real:read"));
   assert.ok(!ETORO_SCOPE_PARAM.includes("write"));
-  assert.ok(!ETORO_SCOPE_PARAM.includes("money.balance"));
-  // Wired into authorize + health, not just documented. Health
-  // separates requested from future-not-requested.
+  assert.ok(ETORO_SCOPE_PARAM.includes("money.balance:read"));
+  // Wired into authorize + health, not just documented.
   const connect = readFileSync("src/app/api/connect/route.ts", "utf8");
   assert.match(connect, /scope: ETORO_SCOPE_PARAM/);
   const health = readFileSync("src/app/api/etoro/health/route.ts", "utf8");
   assert.match(health, /scopes_requested: ETORO_OAUTH_SCOPES/);
-  assert.match(health, /scopes_future_read_not_requested: ETORO_FUTURE_READ_SCOPES/);
+  assert.match(health, /scopes_read_requested: ETORO_FUTURE_READ_SCOPES/);
   assert.match(health, /aggregate-portfolio/);
 });
 

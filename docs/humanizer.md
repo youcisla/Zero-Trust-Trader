@@ -64,7 +64,7 @@ or the only candidates were protected labels, titles or legal text.
 
 | Surface | Files | Result |
 |---|---|---|
-| Sign-in | `src/app/login/page.tsx`, `src/app/login/ConnectErrorBanner.tsx`, `src/components/LoginPortal.tsx`, `src/components/AuthJourney.tsx`, `src/components/connect-errors.ts`, `src/lib/auth-journey.ts` | Edited. Headline and intro rewritten, dash-joined clauses split, permission line now states openid only. New unfinished-sign-in and retry copy written to the same standard. |
+| Sign-in | `src/app/login/page.tsx`, `src/app/login/ConnectErrorBanner.tsx`, `src/components/LoginPortal.tsx`, `src/components/AuthJourney.tsx`, `src/components/connect-errors.ts`, `src/lib/auth-journey.ts` | Edited. Headline and intro rewritten, dash-joined clauses split, permission line now states the exact registered scopes requested, including email/profile and both portfolios. New unfinished-sign-in and retry copy written to the same standard. |
 | Overview | `src/app/(app)/page.tsx`, `src/components/Dashboard.tsx`, `src/components/JourneyBar.tsx`, `src/components/AppShell.tsx` | Edited. Connected banners and exception lines split into plain sentences. The "what changed / what needs attention / next step" structure stays, because those are the literal sections on the page. |
 | Markets | `src/app/(app)/markets/*`, `src/components/UniverseBrowser.tsx`, `src/components/StrategyChooser.tsx`, `src/components/UniverseOrb.tsx`, `src/components/UniverseOrbScene.tsx` | Edited in UniverseBrowser, StrategyChooser and MarketsClient. Orb copy is mostly counts and labels, reviewed with no edit. |
 | Decide | `src/app/(app)/decide/[symbol]/*`, `src/components/AiPanel.tsx`, `src/components/HeroChart.tsx`, `src/components/NewsFeed.tsx`, `src/components/PaperTicket.tsx` | Edited in DecideClient, AiPanel and PaperTicket. Chart and news copy reviewed with no edit; it is labels, counts and source names. |
@@ -73,7 +73,7 @@ or the only candidates were protected labels, titles or legal text.
 | Risk | `src/app/(app)/risk/*`, `src/components/RiskActivity.tsx`, `src/components/SetupChecklist.tsx` | Edited. Unknown-state copy now says the app does not guess, in plain words. |
 | Legal | `src/app/(app)/privacy/page.tsx`, `src/app/(app)/terms/page.tsx`, `src/app/(app)/mentions-legales/page.tsx` | Punctuation only in privacy and terms. Mentions légales placeholders left untouched. No legal meaning changed. |
 | Shell and errors | `src/app/layout.tsx`, `src/app/error.tsx`, `src/app/global-error.tsx`, `src/app/opengraph-image.tsx`, `src/app/providers.tsx`, `src/components/Logo.tsx`, `src/components/ui/*`, `src/components/format.ts` | Edited in error and global-error. Metadata, logo and UI primitives reviewed with no edit. |
-| API messages shown in the UI | `src/lib/etoro.ts` error messages, `src/app/api/connect/route.ts` messages | Reviewed. Scope guidance rewritten for the openid-only restore. Error messages already name what happened and that nothing was traded. |
+| API messages shown in the UI | `src/lib/etoro.ts` error messages, `src/app/api/connect/route.ts` messages | Reviewed. Scope guidance rewritten for registered-scopes-only sign-in with userinfo identity. Error messages already name what happened and that nothing was traded. |
 
 Not covered by this pass, on purpose: code comments, internal docs,
 test names, and strings that never reach a user. Those follow the

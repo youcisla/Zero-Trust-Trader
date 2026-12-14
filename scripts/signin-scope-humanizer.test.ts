@@ -1,8 +1,8 @@
-// Sign-in scope restore (openid only), unfinished-sign-in detection,
-// visible error + retry, and the humanizer / UI-UX standing rules.
-// Context: PR #37 requested exact prefixed eToro scopes and owner
-// sign-in failed silently with no callback. These tests pin the
-// restore and the honest guidance so it cannot drift back.
+// Sign-in scopes (openid + exact registered read scopes),
+// unfinished-sign-in detection, visible error + retry, humanizer /
+// UI-UX standing rules. Builders Portal inspection 2026-12-14:
+// app Active, redirect exact, prefixed read scopes registered,
+// openid not listed and not requested; identity via userinfo.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -21,18 +21,29 @@ import {
 
 const read = (rel: string) => readFileSync(rel, "utf8");
 
-test("authorize scope is openid only, the pre-PR37 request that worked", () => {
-  assert.deepEqual([...ETORO_OAUTH_SCOPES], ["openid"]);
-  assert.equal(ETORO_SCOPE_PARAM, "openid");
+test("authorize scope is only exact registered scopes, no openid", () => {
+  assert.deepEqual([...ETORO_OAUTH_SCOPES], [
+    "email",
+    "profile",
+    "etoro-public:trade.real:read",
+    "etoro-public:trade.demo:read",
+    "etoro-public:market-data:read",
+    "etoro-public:money.balance:read",
+  ]);
+  assert.equal(
+    ETORO_SCOPE_PARAM,
+    "email profile etoro-public:trade.real:read etoro-public:trade.demo:read etoro-public:market-data:read etoro-public:money.balance:read",
+  );
+  assert.ok(!ETORO_SCOPE_PARAM.includes("openid"));
   for (const scope of ETORO_FUTURE_READ_SCOPES) {
-    assert.ok(!ETORO_SCOPE_PARAM.includes(scope), `${scope} must not be requested today`);
+    assert.ok(ETORO_SCOPE_PARAM.includes(scope), `${scope} is requested today`);
   }
+  assert.ok(!ETORO_SCOPE_PARAM.includes("write"));
   const connect = read("src/app/api/connect/route.ts");
   assert.match(connect, /scope: ETORO_SCOPE_PARAM/);
-  assert.ok(!connect.includes("etoro-public:"), "connect route must not name prefixed scopes as requested");
 });
 
-test("guidance names exact prefixed scopes as future, in re-enable order", () => {
+test("guidance names exact registered scopes and the openid gap", () => {
   for (const scope of [
     "etoro-public:trade.real:read",
     "etoro-public:trade.demo:read",
@@ -41,13 +52,13 @@ test("guidance names exact prefixed scopes as future, in re-enable order", () =>
     assert.ok(ETORO_SCOPE_GUIDANCE.includes(scope), `guidance names ${scope}`);
     assert.ok(OPERATOR_SCOPE_WARNING.includes(scope), `operator warning names ${scope}`);
   }
-  assert.match(ETORO_SCOPE_GUIDANCE, /openid only/);
-  assert.match(ETORO_SCOPE_GUIDANCE, /Do not narrow the registration yet/);
-  assert.match(OPERATOR_SCOPE_WARNING, /do not narrow the registration yet/);
+  assert.match(ETORO_SCOPE_GUIDANCE, /only scopes registered/);
+  assert.match(ETORO_SCOPE_GUIDANCE, /openid is not registered/);
+  assert.match(OPERATOR_SCOPE_WARNING, /openid is not registered and is not requested/);
   const doc = read("docs/etoro-integration.md");
-  assert.match(doc, /Requested at sign-in today: `openid` only/);
-  assert.match(doc, /not requested/);
-  assert.match(doc, /Re-enable order/);
+  assert.match(doc, /Requested at sign-in today: only scopes registered/);
+  assert.match(doc, /Never used/);
+  assert.match(doc, /After a live sign-in passes/);
   // No surface may claim the exact scopes are requested today.
   for (const rel of ["src/lib/etoro.ts", "src/lib/auth-journey.ts", "docs/etoro-integration.md"]) {
     assert.ok(
@@ -160,8 +171,48 @@ test("copy pass preserved labels, risk lines and scope honesty", () => {
   assert.match(portal, /Demo account · optional/);
   assert.match(portal, /Paper trading · no real orders/);
   assert.match(portal, /Not financial advice\. You can lose money\./);
-  assert.match(portal, /openid only/);
+  assert.match(portal, /your email and profile, and read-only access/);
   const login = read("src/app/login/page.tsx");
   assert.match(login, /Nothing traded for you\./);
   assert.match(login, /Real is the default\. Demo is optional\./);
+});
+
+test("no ID token: userinfo subject creates session, failure fails closed", async () => {
+  const { processCallback, buildOAuthStatePayload, oauthFlowCookieName } =
+    await import("../src/lib/callback.ts");
+  const payload = buildOAuthStatePayload({
+    state: "state-token-123456",
+    verifier: "verifier-token-123456",
+    account: "real",
+    returnTo: "/portfolio",
+    nonce: null,
+  });
+  const cookie = {
+    name: oauthFlowCookieName("state-token-123456"),
+    value: `${encodeURIComponent(payload)}.sig`,
+  };
+  const base = {
+    exchangeCode: async () => ({ access_token: "access-token-value" }),
+    validateIdToken: async () => { throw new Error("must not be called"); },
+    encryptSession: (plain: string) => `enc:${plain}`,
+    verifySigned: () => true,
+    hashSubject: (sub: string) => `hash:${sub}`,
+  };
+  const ok = await processCallback(
+    { code: "code-value", state: "state-token-123456", oauthCookies: [cookie] },
+    { ...base, fetchUserinfoSubject: async () => "user-subject-1" },
+  );
+  assert.ok(ok.sessionCookie, "userinfo subject creates a session");
+  assert.match(ok.location, /\/portfolio\?connected=1/);
+  const bad = await processCallback(
+    { code: "code-value", state: "state-token-123456", oauthCookies: [cookie] },
+    { ...base, fetchUserinfoSubject: async () => { throw new Error("userinfo down"); } },
+  );
+  assert.equal(bad.sessionCookie, null);
+  assert.match(bad.location, /error=id_token_missing/);
+  const none = await processCallback(
+    { code: "code-value", state: "state-token-123456", oauthCookies: [cookie] },
+    base,
+  );
+  assert.equal(none.sessionCookie, null, "no identity source fails closed");
 });

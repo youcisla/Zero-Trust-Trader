@@ -26,8 +26,8 @@
 // action=start, sent in authorize params, stored via
 // buildOAuthStatePayload, forwarded to validateIdToken.
 //
-// Diagnostic A/B flag ETORO_OAUTH_NONCE (server-side only): default
-// ON — unset, "on", or any value other than "off" keeps the nonce
+// Diagnostic flag ETORO_OAUTH_NONCE (server-side only): default
+// OFF (no openid scope) — unset, "on", or any value other than "off" keeps the nonce
 // exactly as above, so a typo cannot silently disable it. Only
 // ETORO_OAUTH_NONCE=off (trimmed, case-insensitive) drops the nonce:
 // no authorize `nonce` parameter is sent and the signed state
@@ -64,6 +64,9 @@ export type CallbackDeps = {
   /** expectedNonce is null only for a legacy pre-nonce state cookie
    *  or a flow started with ETORO_OAUTH_NONCE=off. */
   validateIdToken: (idToken: string, expectedNonce: string | null) => Promise<string>;
+  /** Identity when no ID token is returned (no openid scope):
+   *  userinfo subject for the access token. Fail closed if absent. */
+  fetchUserinfoSubject?: (accessToken: string) => Promise<string>;
   encryptSession: (plain: string) => string;
   verifySigned: (payload: string, sig: string) => boolean;
   hashSubject: (sub: string) => string;
@@ -134,11 +137,10 @@ export function generateOidcNonce(): string {
   return Buffer.from(bytes).toString("base64url");
 }
 
-/** ETORO_OAUTH_NONCE A/B flag: default ON. Only an exact "off"
- *  (trimmed, case-insensitive) disables the nonce; unset, "on", or
- *  any other value keeps it, so a typo fails safe. */
+/** ETORO_OAUTH_NONCE flag: default OFF (no openid scope, so no
+ *  OIDC nonce). Only an exact "on" enables it for diagnosis. */
 export function oauthNonceEnabled(value: string | null | undefined): boolean {
-  return value?.trim().toLowerCase() !== "off";
+  return value?.trim().toLowerCase() === "on";
 }
 
 /** The nonce for a new sign-in flow: a fresh nonce by default, or
@@ -577,15 +579,107 @@ export async function processCallback(
       duration_ms: Date.now() - startedAt,
     });
 
-    // ID token is REQUIRED (scope=openid): no validated identity, no session.
-    if (typeof tok.id_token !== "string" || !tok.id_token) {
-      const diagnostic = emit({
-        stage: "id_token_check",
-        outcome: "failed",
-        failure_category: "id_value_missing",
+    const finishWithSubject = async (sub: string): Promise<CallbackResult> => {
+      let sessionCookie: string;
+      try {
+        const nowSec = Math.floor(Date.now() / 1000);
+        const encrypted = deps.encryptSession(
+          JSON.stringify({
+            t: tok.access_token,
+            u: deps.hashSubject(sub),
+            iat: nowSec,
+            exp: nowSec + 3600,
+            a: account,
+          }),
+        );
+        if (typeof encrypted !== "string" || !encrypted) throw new Error("empty session value");
+        sessionCookie = encodeURIComponent(encrypted);
+      } catch {
+        const diagnostic = emit({
+          stage: "session_create",
+          outcome: "failed",
+          failure_category: "encrypt_failed",
+          account,
+        });
+        return fail("callback_failed", returnTo, account, { clearCookieNames: clearMatched, diagnostic });
+      }
+      emit({ stage: "session_create", outcome: "ok", failure_category: null, account });
+      if (deps.verifySessionCookie) {
+        const check = deps.verifySessionCookie(sessionCookie, account);
+        const diagnostic = emit({
+          stage: "cookie_persistence_precheck",
+          outcome: check.ok ? "ok" : "failed",
+          failure_category: check.failure_category,
+          account,
+          value_bytes: check.value_bytes,
+        });
+        if (!check.ok)
+          return fail("session_cookie_failed", returnTo, account, {
+            clearCookieNames: clearMatched,
+            diagnostic,
+          });
+      }
+      return {
+        location: connectedLanding(account, returnTo),
+        sessionCookie,
         account,
+        returnTo,
+        clearCookieNames: clearMatched,
+        diagnostic: {
+          stage: "cookie_persistence_precheck",
+          outcome: "ok",
+          failure_category: null,
+          account,
+          duration_ms: Date.now() - startedAt,
+        },
+      };
+    };
+    // Identity is REQUIRED: a validated ID token when eToro returns
+    // one, otherwise the userinfo subject for the access token
+    // (sign-in requests only registered scopes, no openid). No
+    // verified identity, no session — fail closed either way.
+    if (typeof tok.id_token !== "string" || !tok.id_token) {
+      if (!deps.fetchUserinfoSubject) {
+        const diagnostic = emit({
+          stage: "id_token_check",
+          outcome: "failed",
+          failure_category: "id_value_missing",
+          account,
+        });
+        return fail("id_token_missing", returnTo, account, { clearCookieNames: clearMatched, diagnostic });
+      }
+      let userinfoSub: string;
+      try {
+        userinfoSub = await deps.fetchUserinfoSubject(tok.access_token);
+      } catch {
+        const diagnostic = emit({
+          stage: "id_token_check",
+          outcome: "failed",
+          failure_category: "userinfo_failed",
+          account,
+        });
+        return fail("id_token_missing", returnTo, account, { clearCookieNames: clearMatched, diagnostic });
+      }
+      if (typeof userinfoSub !== "string" || !userinfoSub || userinfoSub.length > 256 || hasControlOrSpace(userinfoSub)) {
+        const diagnostic = emit({
+          stage: "id_token_check",
+          outcome: "failed",
+          failure_category: "subject_malformed",
+          account,
+        });
+        return fail("id_token_invalid", returnTo, account, { clearCookieNames: clearMatched, diagnostic });
+      }
+      emit({
+        stage: "id_token_check",
+        outcome: "ok",
+        failure_category: null,
+        account,
+        claim_absent: true,
+        legacy_flow: matched!.name === LEGACY_OAUTH_COOKIE,
+        claim_expected: false,
       });
-      return fail("id_token_missing", returnTo, account, { clearCookieNames: clearMatched, diagnostic });
+      // Skip ID-token validation; session creation below uses sub.
+      return finishWithSubject(userinfoSub);
     }
     if (tok.id_token.length > 16384 || hasControlOrSpace(tok.id_token)) {
       const diagnostic = emit({
@@ -649,66 +743,7 @@ export async function processCallback(
       claim_expected: trusted.nonce !== null,
     });
 
-    let sessionCookie: string;
-    try {
-      const nowSec = Math.floor(Date.now() / 1000);
-      const encrypted = deps.encryptSession(
-        JSON.stringify({
-          t: tok.access_token,
-          u: deps.hashSubject(sub),
-          iat: nowSec,
-          exp: nowSec + 3600,
-          a: account,
-        }),
-      );
-      if (typeof encrypted !== "string" || !encrypted) throw new Error("empty session value");
-      sessionCookie = encodeURIComponent(encrypted);
-    } catch {
-      const diagnostic = emit({
-        stage: "session_create",
-        outcome: "failed",
-        failure_category: "encrypt_failed",
-        account,
-      });
-      return fail("callback_failed", returnTo, account, { clearCookieNames: clearMatched, diagnostic });
-    }
-    emit({ stage: "session_create", outcome: "ok", failure_category: null, account });
-
-    // Cookie persistence pre-check BEFORE redirect: the exact value
-    // must fit the browser cookie limit and round-trip as a valid
-    // session for the chosen account. The route then verifies the
-    // browser actually stored and returns it (session-check hop)
-    // before landing on the dashboard.
-    if (deps.verifySessionCookie) {
-      const check = deps.verifySessionCookie(sessionCookie, account);
-      const diagnostic = emit({
-        stage: "cookie_persistence_precheck",
-        outcome: check.ok ? "ok" : "failed",
-        failure_category: check.failure_category,
-        account,
-        value_bytes: check.value_bytes,
-      });
-      if (!check.ok)
-        return fail("session_cookie_failed", returnTo, account, {
-          clearCookieNames: clearMatched,
-          diagnostic,
-        });
-    }
-
-    return {
-      location: connectedLanding(account, returnTo),
-      sessionCookie,
-      account,
-      returnTo,
-      clearCookieNames: clearMatched,
-      diagnostic: {
-        stage: "cookie_persistence_precheck",
-        outcome: "ok",
-        failure_category: null,
-        account,
-        duration_ms: Date.now() - startedAt,
-      },
-    };
+    return finishWithSubject(sub);
   } catch {
     const diagnostic = emit({
       stage: "callback_received",

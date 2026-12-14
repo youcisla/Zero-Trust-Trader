@@ -1,6 +1,7 @@
 // eToro OAuth SSO (OpenID Connect + PKCE) and portfolio reads.
 // Same flow as the FastAPI app: discovery → authorize (code + PKCE S256)
-// → token exchange (Basic auth) → JWKS-validated ID token (RS256, issuer
+// → token exchange (Basic auth) → userinfo subject (or JWKS-validated
+// ID token if returned, RS256, issuer
 // https://www.etoro.com, audience = client id) → access token kept ONLY
 // in an encrypted httpOnly cookie. No token in a database, log, or repo.
 // The ID-token nonce claim is checked against the signed state cookie
@@ -21,59 +22,49 @@ export const DEMO_AGGREGATE = "https://public-api.etoro.com/api/v1/trading/info/
 export const REAL_AGGREGATE = "https://public-api.etoro.com/api/v1/trading/info/aggregate-portfolio";
 
 /**
- * OAuth scope requested at sign-in: `openid` only.
+ * OAuth scopes requested at sign-in: ONLY scopes registered on the
+ * eToro app (owner decision 2026-12-14 — do not add an `openid`
+ * registration). Builders Portal inspection that day: app Active,
+ * redirect URI exact, 47 scopes registered. Every scope below was
+ * verified in that list: `email`, `profile`,
+ * `etoro-public:trade.real:read`, `etoro-public:trade.demo:read`,
+ * `etoro-public:market-data:read`,
+ * `etoro-public:money.balance:read`. `openid` is NOT registered,
+ * and requesting it (alone, or with read scopes) never returned
+ * from eToro, so it is not requested.
  *
- * Why not the exact read scopes? PR #37 requested
- * `etoro-public:trade.real:read`, `etoro-public:trade.demo:read` and
- * `etoro-public:market-data:read` (the prefixed names in eToro's
- * primary API docs) and owner sign-in then failed silently at eToro,
- * with no callback. The owner confirmed the app registration holds
- * unprefixed scope names, so it likely lacks those exact prefixed
- * scopes, and eToro refuses an authorize request that names a scope
- * the registration does not contain. `openid` only is the request
- * that worked before PR #37 against the original broad registration,
- * so it is restored until the portal registration is proven to hold
- * the exact prefixed names. Do not claim the read scopes below are
- * requested while this list says otherwise.
- *
- * Future re-enable (ETORO_FUTURE_READ_SCOPES, verified against
- * eToro's primary API portal, OpenAPI v1.461.0, 2026-12-14; each
- * operation lists alternative scopes and a token needs only ONE):
- * - Real portfolio + Real aggregate: `etoro-public:trade.real:read`
- *   (portfolio also accepts real:read; aggregate accepts ONLY
- *   trade.real:read, so requesting both pairs would be broader).
- * - Demo portfolio + Demo aggregate: `etoro-public:trade.demo:read`.
- * - Instrument names/rates enrichment: `etoro-public:market-data:read`.
- * `etoro-public:money.balance:read` stays out: it gates only the
- * aggregated-balances endpoint, which this app does not call.
- * No write, trading, transfer or withdrawal scope is ever requested,
- * and there is no order endpoint for one to be exercised through.
- * Re-enable order: (1) add or confirm the exact prefixed names in
- * the Builders Portal registration and keep proof, (2) change this
- * list in a PR and verify a live sign-in on Preview/production,
- * (3) only then remove every other scope from the registration and
- * rotate the client secret. See docs/etoro-integration.md.
+ * Without `openid` there is no ID token. Identity comes from the
+ * userinfo endpoint in eToro's discovery document
+ * (https://www.etoro.com/api/sso/v1/userinfo), called with the
+ * access token; a session is created only when it returns a
+ * subject (`sub`). If eToro returns an ID token anyway, it is
+ * still validated. No identity, no session — fail closed.
+ * No write, trading, transfer or withdrawal scope is requested.
+ * After a live sign-in passes, remove every other registered
+ * scope and rotate the client secret. See docs/etoro-integration.md.
  */
-export const ETORO_OAUTH_SCOPES = ["openid"] as const;
-export const ETORO_SCOPE_PARAM = ETORO_OAUTH_SCOPES.join(" ");
-/** Exact prefixed read scopes for a future re-enable. NOT requested
- *  today; see the note above. Kept named so guidance, health output
- *  and tests cannot drift from the names the portal must contain. */
-export const ETORO_FUTURE_READ_SCOPES = [
+export const ETORO_READ_SCOPES = [
   "etoro-public:trade.real:read",
   "etoro-public:trade.demo:read",
   "etoro-public:market-data:read",
+  "etoro-public:money.balance:read",
 ] as const;
+export const ETORO_OAUTH_SCOPES = [
+  "email",
+  "profile",
+  ...ETORO_READ_SCOPES,
+] as const;
+export const ETORO_SCOPE_PARAM = ETORO_OAUTH_SCOPES.join(" ");
+/** Back-compat alias for health/tests. */
+export const ETORO_FUTURE_READ_SCOPES = ETORO_READ_SCOPES;
 export const ETORO_SCOPE_GUIDANCE =
-  "Sign-in currently requests openid only, because requesting the exact " +
-  "prefixed read scopes failed silently when the app registration did not " +
-  "contain them. Do not narrow the registration yet. First add or confirm " +
-  "these exact names in the eToro Builders Portal registration: " +
-  ETORO_FUTURE_READ_SCOPES.join(", ") +
-  " (plus openid), and keep proof. Then a code change can request them, a " +
-  "live sign-in must pass, and only after that should every other scope " +
-  "(write, trading, transfer, withdrawal and the unused " +
-  "etoro-public:money.balance:read) be removed and the client secret rotated.";
+  "Sign-in requests only scopes registered on the eToro app: " +
+  ETORO_OAUTH_SCOPES.join(", ") +
+  ". openid is not registered and is not requested, so identity is " +
+  "read from eToro's userinfo endpoint with the access token. After " +
+  "a live sign-in passes, remove every other registered scope " +
+  "(write, trading, transfer, withdrawal and the rest) and rotate " +
+  "the client secret. This app never uses those scopes.";
 
 /** Portfolio polling is 30 s in the UI; three missed polls = stale. */
 export const ETORO_STALE_AFTER_SECONDS = 90;
@@ -187,8 +178,8 @@ export async function discovery(): Promise<Discovery> {
     typeof disc !== "object" ||
     disc.issuer !== "https://www.etoro.com" ||
     ![disc.authorization_endpoint, disc.token_endpoint, disc.revocation_endpoint, disc.jwks_uri].every(pinned) ||
-    // userinfo is unused today; pin it too when present so a future
-    // caller cannot be steered off-domain by a poisoned document.
+    // userinfo carries identity (no openid scope); pin it so a
+    // poisoned document cannot steer the access token off-domain.
     (disc.userinfo_endpoint != null && !pinned(disc.userinfo_endpoint))
   ) {
     throw new Error("eToro discovery document failed endpoint pinning — refusing to use it");
@@ -231,6 +222,27 @@ export async function validateIdToken(
   if (typeof payload.sub !== "string" || !payload.sub || payload.sub.length > 256)
     throw new Error("ID token has no sub");
   return payload.sub;
+}
+
+/** Identity without openid: call userinfo with the access token and
+ *  return its subject. Fail closed on any non-2xx, malformed body,
+ *  or missing/oversized sub. Only `sub` is read; email/profile
+ *  claims are never stored or logged. */
+export async function fetchUserinfoSubject(accessToken: string): Promise<string> {
+  if (typeof accessToken !== "string" || !accessToken || accessToken.length > 8192 || hasControlOrSpace(accessToken))
+    throw new Error("access token is malformed");
+  const disc = await discovery();
+  if (!disc.userinfo_endpoint) throw new Error("eToro discovery has no userinfo endpoint");
+  const res = await fetch(disc.userinfo_endpoint, {
+    headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error(`eToro userinfo HTTP ${res.status}`);
+  const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  const sub = body?.sub;
+  if (typeof sub !== "string" || !sub || sub.length > 256 || hasControlOrSpace(sub))
+    throw new Error("eToro userinfo returned no subject");
+  return sub;
 }
 
 export async function exchangeCode(
