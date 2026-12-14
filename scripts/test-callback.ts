@@ -42,6 +42,6 @@ const denied = await processCallback(
   { code: "", state: "", rawCookie: "", providerError: "access_denied" },
   deps,
 );
-assert.equal(denied.location, "/login?error=etoro_denied&returnTo=%2Fportfolio&account=real");
+assert.equal(denied.location, "/login?error=etoro_denied&returnTo=%2Fportfolio&account=real&provider_error=access_denied");
 
 console.log("test-callback: PASS (success -> /portfolio?connected=1&account=real|demo + cookie; failures -> /login?error=…)");

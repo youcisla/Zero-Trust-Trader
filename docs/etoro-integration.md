@@ -15,11 +15,50 @@ No live Real trading, no auto live orders, no broker order endpoint.
   `authorization_code` + `code_verifier`) → JWKS-validated ID token
   (RS256, issuer `https://www.etoro.com`, audience = client id) →
   access token stored **only** in an encrypted, httpOnly cookie
-  (`ztt_etoro`, 1 hour, carrying the chosen account) → **302 redirect
+  (`ztt_etoro`, 1 hour, carrying the chosen account) → cookie
+  persistence verified (below) → **302 redirect
   to `/portfolio?connected=1&account=real`** (or `account=demo` when
   Demo was explicitly chosen). Failures redirect to
   `/login?error=<code>` with a human-readable
-  banner. The browser never lands on raw JSON.
+  banner. The browser never lands on raw JSON. When eToro itself
+  refuses, its error code and description show under the banner
+  (for example "eToro reported: invalid_scope. …"), so a scope or
+  grant problem can be told apart from a cancel. Only
+  `access_denied` is shown as a cancel. Provider text is untrusted:
+  `src/lib/provider-error.ts` sanitises it before the redirect and
+  the login page sanitises it again before rendering. Codes must
+  look like OAuth codes and descriptions must be short plain
+  sentences. Anything with a URL, address, phone number, long
+  token-like string or secret in it is dropped whole. `error_uri`
+  is never forwarded, and the banner strips the provider detail
+  from the URL once it has read it.
+- Multi-tab safe: each pending sign-in gets its own signed state
+  cookie (`ztt_oauth_<issued-at>_<hash of state>`, 10 min, sign-in
+  path only; at most 5 pending, oldest/expired pruned at start), so
+  starting sign-in in a second tab cannot overwrite the first tab's
+  state/PKCE verifier/nonce. The callback consumes and expires only
+  the flow whose state matches; an unmatched callback expires
+  nothing. The legacy single `ztt_oauth` cookie is still accepted
+  for flows started before this change.
+- Cookie persistence is verified before the dashboard redirect:
+  the exact session-cookie value must fit the ~4096-byte browser
+  cookie limit and decrypt round-trip for the chosen account, the
+  `Set-Cookie` header must be present on the response, and the
+  browser must return the cookie on the `action=session-check` hop.
+  A cookie the browser silently dropped lands on
+  `/login?error=session_cookie_failed` instead of a signed-out
+  dashboard with no explanation.
+- Stage diagnostics: every sign-in stage (`authorize_start`,
+  `callback_received`, `state_check`, `token_exchange`,
+  `id_token_check`, `session_create`,
+  `cookie_persistence_precheck`, `cookie_persistence_check`) logs
+  one structured, redacted JSON line (`etoro_auth_stage`) with an
+  allowlisted `failure_category` (for example `state_mismatch`,
+  `flow_cookie_missing`, `invalid_grant`, `provider_http_5xx`,
+  `expired`, `audience_mismatch`, `claim_mismatch`,
+  `value_too_large`, `value_not_returned`). Codes, state, nonces,
+  tokens, subjects, cookie values and raw provider messages are
+  never logged; mapping lives in `src/lib/auth-diagnostics.ts`.
 - Disconnect (`action=disconnect`) revokes the token at eToro
   (best-effort) and deletes the cookie.
 
@@ -178,5 +217,12 @@ streaming; delayed is not live.
 `ETORO_REDIRECT_URI=https://youcisla-trade-bot.vercel.app/api/connect?action=callback`,
 `APP_SECRET` (32+ random chars), `DEEPSEEK_API_KEY`,
 `OPENROUTER_API_KEY`. Values are never shown in the UI or health API.
+Optional diagnostic: `ETORO_OAUTH_NONCE=off` drops the authorize
+`nonce` parameter and the expected-nonce check, to A/B test
+whether the nonce itself breaks sign-in. Unset (the default) keeps
+the nonce on. Do not leave it off after the test. The
+`authorize_start` log line records which side of the test a flow
+started on (`claim_mode`), and `id_token_check` records
+`claim_expected`, so the two runs can be compared in the logs.
 
 Preview retry: local `npm run build`, lint and tsc pass on this commit; if Vercel still fails, read the deployment build log in the dashboard (the log text is not exposed via the API/email).
