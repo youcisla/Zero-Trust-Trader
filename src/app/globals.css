@@ -117,7 +117,7 @@
   --radius: 0.625rem;
 
   /* Motion tokens for hand-written transitions. */
-  --duration-fast: 120ms;
+  --duration-fast: 150ms; /* floor: nothing interactive moves faster */
   --duration-base: 180ms;
   --duration-slow: 280ms;
   --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
@@ -219,7 +219,7 @@
   html {
     scroll-padding-top: 7rem;
     /* Keep focused content clear of the mobile bottom nav. */
-    scroll-padding-bottom: 5rem;
+    scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom));
     -webkit-text-size-adjust: 100%;
   }
 
@@ -262,6 +262,12 @@
 
   ::selection {
     background: color-mix(in oklch, var(--accent) 28%, transparent);
+    color: var(--foreground);
+  }
+
+  /* No grey tap flash over the designed press states. */
+  :where(a, button, [role="button"]) {
+    -webkit-tap-highlight-color: transparent;
   }
 
   /* Anchored sections must clear the sticky header. */

@@ -45,7 +45,7 @@ export default function ErrorPage({
   }, [error, chunkError]);
 
   return (
-    <main className="mx-auto flex min-h-screen w-full max-w-md flex-col items-start justify-center gap-4 px-4">
+    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col items-start justify-center gap-4 px-4">
       <h1 className="text-2xl font-semibold tracking-tight">
         {chunkError ? "A new version was deployed" : "Something went wrong"}
       </h1>

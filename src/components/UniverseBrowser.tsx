@@ -106,8 +106,9 @@ export function UniverseBrowser() {
   };
 
   // Category buttons are toggle buttons, not tabs (there is one shared
-  // results region, no tab panels). Arrow keys move focus between them so
-  // the group is one Tab stop; Enter or Space chooses, as buttons do.
+  // results region, no tab panels). Every category is its own Tab stop,
+  // so keyboard users can reach each one by tabbing; arrow keys also
+  // move focus between them, and Enter or Space chooses, as buttons do.
   const onTabKeyDown = (e: React.KeyboardEvent, index: number) => {
     const last = TABS.length - 1;
     let next: number | null = null;
@@ -126,16 +127,16 @@ export function UniverseBrowser() {
   return (
     <Card id="universe">
       <CardHeader className="pb-2">
-        <CardTitle className="flex items-center gap-2">
-          <Search className="size-5" aria-hidden="true" /> Search the catalogue
+        <CardTitle className="flex items-center gap-2 tracking-tight">
+          <Search className="size-5 text-muted-foreground" aria-hidden="true" /> Search the catalogue
         </CardTitle>
-        <CardDescription>
+        <CardDescription className="max-w-3xl leading-relaxed">
           Forex, crypto, companies, ETFs, indices, commodities and bonds, by name or ticker.
           Open a symbol for its chart, safety checks, AI votes and paper ticket. A listing is
           not a recommendation.
         </CardDescription>
         {data && (
-          <p className="flex flex-wrap gap-x-3 gap-y-0.5 pt-1 text-xs text-muted-foreground">
+          <p className="flex flex-wrap gap-x-3 gap-y-1 pt-1.5 text-xs leading-relaxed text-muted-foreground">
             <span><span className="tnum font-medium text-foreground">{data.universe_total.toLocaleString()}</span> symbols catalogued</span>
             <span>Prices: Yahoo Finance delayed closes, refreshed every 60s</span>
             <span>This page priced <span className="tnum">{data.scanned} of {data.scanned_of}</span> shown</span>
@@ -144,7 +145,7 @@ export function UniverseBrowser() {
           </p>
         )}
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent className="space-y-4">
         <form
           className="flex flex-wrap items-end gap-2"
           role="search"
@@ -167,11 +168,11 @@ export function UniverseBrowser() {
                 autoComplete="off"
                 enterKeyHint="search"
                 aria-describedby="universe-q-hint"
-                className="h-11 w-full min-w-0 rounded-md border border-input bg-transparent pl-9 pr-12 text-base placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm [&::-webkit-search-cancel-button]:hidden"
+                className="h-11 w-full min-w-0 rounded-md border border-input bg-transparent pl-9 pr-12 text-base shadow-sm transition-shadow motion-reduce:transition-none placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm [&::-webkit-search-cancel-button]:hidden"
               />
               <kbd
                 aria-hidden="true"
-                className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-input px-1.5 py-0.5 text-[11px] leading-none text-muted-foreground sm:block"
+                className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-input bg-muted/60 px-1.5 py-0.5 font-sans text-[11px] leading-none text-muted-foreground shadow-sm sm:block"
               >
                 /
               </kbd>
@@ -195,7 +196,7 @@ export function UniverseBrowser() {
               id="universe-sort"
               value={sort}
               onChange={(e) => setSort(e.target.value)}
-              className="h-11 rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-11 rounded-md border border-input bg-background px-2 text-sm shadow-sm transition-shadow motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <option value="catalogue">Catalogue order</option>
               <option value="momentum">Momentum</option>
@@ -204,15 +205,14 @@ export function UniverseBrowser() {
           </div>
         </form>
 
-        <div className="flex flex-wrap gap-1" role="group" aria-label="Market category">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Market category">
           {TABS.map(([id, label], index) => (
             <Button
               key={id}
               ref={(el) => { tabRefs.current[index] = el; }}
               size="sm"
-              className="min-h-11 px-3 text-[13px]"
+              className="min-h-11 px-3 text-[13px] transition-[background-color,color,box-shadow] motion-reduce:transition-none"
               aria-pressed={category === id}
-              tabIndex={category === id ? 0 : -1}
               variant={category === id ? "default" : "outline"}
               onClick={() => { setCategory(id); setPage(1); }}
               onKeyDown={(e) => onTabKeyDown(e, index)}
@@ -226,7 +226,7 @@ export function UniverseBrowser() {
         </div>
 
         {category === "crypto" && (
-          <p role="note" className="flex items-start gap-2 rounded-lg border border-warn/40 p-3 text-sm">
+          <p role="note" className="flex items-start gap-2.5 rounded-lg border border-warn/40 bg-warn/5 p-3.5 text-sm leading-relaxed">
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden="true" />
             <span>
               Crypto, especially meme coins, is extremely high risk: extreme volatility, thin
@@ -276,7 +276,7 @@ export function UniverseBrowser() {
         )}
         {data && data.items.length > 0 && (
           <div
-            className="max-h-[70vh] overflow-auto rounded-md border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="max-h-[70dvh] overflow-auto rounded-lg border shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             tabIndex={0}
             role="region"
             aria-label="Market universe table"
@@ -288,8 +288,8 @@ export function UniverseBrowser() {
                 Prices are delayed closes from Yahoo Finance. Activate a symbol to open its decision page.
               </caption>
               <thead className="sticky top-0 z-10 bg-card">
-                <tr className="border-b text-xs font-medium text-muted-foreground">
-                  <th scope="col" className="py-2 pl-3 pr-2">Symbol</th>
+                <tr className="border-b text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+                  <th scope="col" className="py-2.5 pl-3 pr-2">Symbol</th>
                   <th scope="col" className="px-2 py-2">Name</th>
                   <th scope="col" className="px-2 py-2">Category</th>
                   <th scope="col" className="px-2 py-2 text-right">Price</th>
@@ -306,7 +306,7 @@ export function UniverseBrowser() {
                     <tr
                       key={r.ticker}
                       onClick={() => pick(r.ticker)}
-                      className={`cursor-pointer border-b last:border-0 motion-safe:transition-colors hover:bg-secondary/60 focus-within:bg-secondary/60 ${selected ? "bg-secondary" : ""}`}
+                      className={`cursor-pointer border-b last:border-0 motion-safe:transition-colors hover:bg-secondary/50 focus-within:bg-secondary/50 ${selected ? "bg-secondary/80" : ""}`}
                     >
                       <td className={`py-0 pl-3 pr-2 ${selected ? "shadow-[inset_3px_0_0_var(--accent)]" : ""}`}>
                         <button
@@ -321,23 +321,23 @@ export function UniverseBrowser() {
                         {r.risk && <Badge variant="warn" className="ml-1.5 align-middle">meme · high risk</Badge>}
                       </td>
                       <td className="max-w-64 px-2 py-1.5">
-                        <span className="block truncate" title={r.label}>{r.label}</span>
+                        <span className="block truncate leading-snug" title={r.label}>{r.label}</span>
                         {r.tags?.length ? (
-                          <span className="block truncate text-xs text-muted-foreground" title={r.tags.join(" · ")}>
+                          <span className="mt-0.5 block truncate text-xs leading-snug text-muted-foreground" title={r.tags.join(" · ")}>
                             {r.tags.join(" · ")}
                           </span>
                         ) : null}
                       </td>
                       <td className="whitespace-nowrap px-2 py-1.5 text-muted-foreground">{categoryLabel(r.category)}</td>
                       {r.available ? (<>
-                        <td className="tnum whitespace-nowrap px-2 py-1.5 text-right font-medium">
+                        <td className="tnum whitespace-nowrap px-2 py-1.5 text-right font-semibold tracking-tight">
                           {r.price === null || r.price === undefined
                             ? <span className="text-muted-foreground">—</span>
                             : formatPrice(r.ticker, r.price, r.price < 1 ? 4 : 2)}
                         </td>
                         <td className="tnum whitespace-nowrap px-2 py-1.5 text-right"><SignedPct value={r.ret12mPct} /></td>
                         <td className="tnum whitespace-nowrap px-2 py-1.5 text-right"><SignedPct value={r.ret1mPct} /></td>
-                        <td className="tnum whitespace-nowrap px-2 py-1.5 text-right font-medium"><SignedPct value={r.momentumPct} arrow /></td>
+                        <td className="tnum whitespace-nowrap px-2 py-1.5 text-right font-semibold tracking-tight"><SignedPct value={r.momentumPct} arrow /></td>
                         <td className="whitespace-nowrap py-1.5 pl-2 pr-3 text-xs">
                           {r.above200d === null || r.above200d === undefined ? (
                             <span className="text-muted-foreground">No 200-day average yet</span>
@@ -362,7 +362,7 @@ export function UniverseBrowser() {
         )}
 
         {data && data.pages > 1 && (
-          <nav aria-label="Catalogue pages" className="flex flex-wrap items-center gap-2 text-sm">
+          <nav aria-label="Catalogue pages" className="flex flex-wrap items-center gap-2.5 text-sm">
             <Button size="sm" className="min-h-11 px-3" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>
               Previous
             </Button>
@@ -373,7 +373,7 @@ export function UniverseBrowser() {
           </nav>
         )}
         {data && (
-          <p className="text-xs text-muted-foreground">{data.source} {data.note}</p>
+          <p className="border-t pt-3 text-xs leading-relaxed text-muted-foreground">{data.source} {data.note}</p>
         )}
       </CardContent>
     </Card>

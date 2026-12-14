@@ -202,6 +202,9 @@ audit-ai-design-slop (MengTo/Skills via ui-skills.com),
 apple-design (dickwu), ux-discovery-interviewer (JacobLinCool),
 figma-ai-bridge principles (renfei-design; the executable bridge
 is never installed without fresh owner approval after review),
+ibelick/ui-skills + ibelick/skills (baseline-ui, improve-ui,
+fixing-accessibility, fixing-metadata, fixing-motion-performance;
+registry/CLI/MCP never installed),
 plus discovery through ui-skills.com, claudeskills.info UI/UX,
 aiuxplayground and tommyjepsen/awesome-ux-skills. No blind
 executable installs, ever. Provenance, pinned commits, licences,

@@ -14,6 +14,7 @@ import { usePathname } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Check, CircleDashed } from "lucide-react";
 import { api, type StatusResponse } from "@/lib/client";
+import { isAccount, type Account } from "@/lib/account";
 import {
   JOURNEY_STORAGE_KEY,
   UNKNOWN_KNOWN_STATE,
@@ -40,18 +41,57 @@ function persist(snapshot: JourneySnapshot) {
   }
 }
 
+/** The one validated source for the connection account, shared by the
+ *  shell badges, dashboard, portfolio and risk page (all import this):
+ *  `connection_account` is authoritative and `account` must agree with
+ *  it. Anything else — a value that is not "real"/"demo", the two
+ *  fields disagreeing, a connected session with no account, or an
+ *  account while disconnected — is a mismatch. A mismatch is an error
+ *  state; no Real/Demo label is ever guessed from the other field, the
+ *  view toggle, or a default. */
+export function validatedConnectionAccount(
+  status: StatusResponse | undefined,
+): { account: Account | null; mismatch: boolean } {
+  if (!status) return { account: null, mismatch: false };
+  const primary: unknown = status.connection_account;
+  const crossCheck: unknown = status.account;
+  if (typeof status.connected !== "boolean") return { account: null, mismatch: true };
+  if (primary !== undefined && primary !== null && !isAccount(primary)) {
+    return { account: null, mismatch: true };
+  }
+  if (crossCheck !== undefined && crossCheck !== null && !isAccount(crossCheck)) {
+    return { account: null, mismatch: true };
+  }
+  if (isAccount(primary) && isAccount(crossCheck) && primary !== crossCheck) {
+    return { account: null, mismatch: true };
+  }
+  if (!status.connected) {
+    return isAccount(primary) || isAccount(crossCheck)
+      ? { account: null, mismatch: true }
+      : { account: null, mismatch: false };
+  }
+  // Connected: the authoritative field must name the account, and the
+  // cross-check field, when the server sends it, must not contradict it
+  // (an explicit null next to a named account is a contradiction).
+  if (!isAccount(primary)) return { account: null, mismatch: true };
+  if (crossCheck === null) return { account: null, mismatch: true };
+  return { account: primary, mismatch: false };
+}
+
 function knownFromStatus(status: StatusResponse | undefined): JourneyKnownState {
   if (!status) return UNKNOWN_KNOWN_STATE;
   const deepseek = status.configured?.deepseek;
   const jev = status.configured?.jev_openrouter;
+  const { account, mismatch } = validatedConnectionAccount(status);
   return {
-    connected: typeof status.connected === "boolean" ? status.connected : null,
-    account:
-      status.connection_account === "real" || status.connection_account === "demo"
-        ? status.connection_account
-        : status.account === "real" || status.account === "demo"
-          ? status.account
-          : null,
+    // A mismatched account makes the connection itself untrusted:
+    // unknown, never "connected" under a guessed Real/Demo label.
+    connected: mismatch
+      ? null
+      : typeof status.connected === "boolean"
+        ? status.connected
+        : null,
+    account,
     killSwitch: typeof status.risk?.killSwitch === "boolean" ? status.risk.killSwitch : null,
     aiReady:
       typeof deepseek === "boolean" && typeof jev === "boolean" ? deepseek && jev : null,
@@ -68,10 +108,25 @@ type Session = {
 
 export function JourneyBar() {
   const pathname = usePathname() ?? "/";
-  const { data: status, error: statusError } = useQuery({
+  const {
+    data: status,
+    error: statusError,
+    dataUpdatedAt: statusAt,
+  } = useQuery({
     queryKey: ["status"],
     queryFn: () => api<StatusResponse>("/api/status"),
   });
+  const [now, setNow] = useState(() => Date.now());
+  // Tick so the state lines can go stale honestly between polls.
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 10_000);
+    return () => clearInterval(id);
+  }, []);
+  const { mismatch: statusMismatch } = validatedConnectionAccount(status);
+  // Fresh means a recent successful read. A failed refetch makes the
+  // retained status last-known/stale at once, not at the 90s mark.
+  const statusFresh = Boolean(status) && !statusError && statusAt > 0 && now - statusAt < 90_000;
+  const statusStale = Boolean(status) && !statusFresh;
   const [snapshot, setSnapshot] = useState<JourneySnapshot | null>(null);
   const [session, setSession] = useState<Session>({
     isFirstRun: false,
@@ -126,11 +181,15 @@ export function JourneyBar() {
     }
   }, [pathname]);
 
-  // Fold each status read into the snapshot; unknown fields never
-  // overwrite known ones (mergeKnownState enforces that).
+  // Fold each fresh status read into the snapshot; unknown fields never
+  // overwrite known ones (mergeKnownState enforces that). A stale or
+  // account-mismatched read is not folded in: it must not refresh the
+  // last-known timestamp or overwrite a known account with a guess.
   const known = knownFromStatus(status);
   const knownKey = JSON.stringify(known);
+  const mergeable = statusFresh && !statusMismatch;
   useEffect(() => {
+    if (!mergeable) return;
     const current = snapshotRef.current;
     if (!current) return;
     const next = mergeKnownState(current, JSON.parse(knownKey) as JourneyKnownState, Date.now());
@@ -139,19 +198,55 @@ export function JourneyBar() {
       setSnapshot(next);
       persist(next);
     }
-  }, [knownKey]);
+  }, [knownKey, mergeable]);
 
   if (HIDDEN_ON.some((p) => pathname === p || pathname.startsWith(`${p}/`))) return null;
 
-  const view = deriveJourney({
+  const derived = deriveJourney({
     snapshot,
     isFirstRun: session.isFirstRun,
     previousKnown: session.previousKnown,
     awayMs: session.awayMs,
     known,
     pathname,
-    statusError: Boolean(statusError),
+    statusError: Boolean(statusError) || statusMismatch,
   });
+  // Qualify every status-derived line with its freshness. Last-known
+  // state is labelled stale, a failed first read is unknown (never
+  // "Checking…" forever, never a false OFF), and an account mismatch
+  // is named as an error with no Real/Demo label guessed.
+  const view = {
+    ...derived,
+    stateLines: derived.stateLines.map((line) => {
+      if (line.label === "Recent symbols") return line;
+      if (line.label === "Connection" && statusMismatch) {
+        return {
+          ...line,
+          value: "Unknown — account mismatch in status; no Real/Demo label guessed",
+        };
+      }
+      if (statusStale) return { ...line, value: `Last known (stale): ${line.value}` };
+      if (!status && statusError && line.value === "Checking…") {
+        return { ...line, value: "Unknown — status could not be loaded" };
+      }
+      return line;
+    }),
+    nextAction: {
+      ...derived.nextAction,
+      reason: statusMismatch
+        ? `Status returned a mismatched account, so the connection state is unknown and no Real/Demo label is guessed. ${derived.nextAction.reason}`
+        : statusStale
+          ? `Status is stale, so this step is based on the last known state, not a current check. ${derived.nextAction.reason}`
+          : derived.nextAction.reason,
+    },
+    delta:
+      statusStale && derived.delta.length > 0
+        ? [
+            "Current status is stale; the changes below compare your last visit with the last known state.",
+            ...derived.delta,
+          ]
+        : derived.delta,
+  };
 
   const onDismissFirstRun = () => {
     const current = snapshotRef.current;
@@ -165,7 +260,11 @@ export function JourneyBar() {
       /* ignore */
     }
     const fresh = {
-      snapshot: mergeKnownState(beginVisit(null, Date.now()).snapshot, known, Date.now()),
+      snapshot: mergeKnownState(
+        beginVisit(null, Date.now()).snapshot,
+        mergeable ? known : UNKNOWN_KNOWN_STATE,
+        Date.now(),
+      ),
     };
     setSession({ isFirstRun: true, previousKnown: null, awayMs: null });
     snapshotRef.current = fresh.snapshot;
@@ -175,18 +274,25 @@ export function JourneyBar() {
 
   return (
     <section aria-label="Your state and next safe step">
-      <Card className="overflow-hidden">
-        {/* Accent rule marks this as the orientation strip, not a data panel. */}
-        <div aria-hidden="true" className="h-1 bg-accent" />
-        <CardContent className="space-y-4 p-5">
+      <Card>
+        <CardContent className="space-y-5 p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Your state
-              </p>
-              <p className="mt-1 text-lg font-semibold leading-snug tracking-tight">{view.headline}</p>
+              <p className="text-caption font-medium text-muted-foreground">Your state</p>
+              <p className="mt-1 text-xl font-semibold leading-snug tracking-tight">{view.headline}</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                Paper trading · no real orders. Not financial advice. You can lose money.
+                {!status
+                  ? statusError
+                    ? "Live trading status unknown — not assumed OFF."
+                    : "Checking trading status…"
+                  : known.liveTradingEnabled === true
+                    ? `${statusStale ? "Last known (stale): " : ""}Live trading reported ON — do not trade.`
+                    : known.liveTradingEnabled === false && statusStale
+                      ? "Last known (stale): paper trading · no real orders."
+                      : known.liveTradingEnabled === false
+                        ? "Paper trading · no real orders."
+                        : `${statusStale ? "Last known (stale): " : ""}Live trading status unknown — not assumed OFF.`}{" "}
+                Not financial advice. You can lose money.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -201,17 +307,17 @@ export function JourneyBar() {
             </div>
           </div>
 
-          <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 rounded-lg border bg-muted/50 px-3.5 py-3 text-sm leading-relaxed">
+          <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 border-t pt-4 text-sm leading-relaxed">
             <span className="shrink-0 rounded-md bg-secondary px-2 py-0.5 text-xs font-semibold">
               Next safe step
             </span>
             <span className="min-w-0">{view.nextAction.reason}</span>
           </p>
 
-          <dl className="grid grid-cols-1 gap-2.5 min-[480px]:grid-cols-2 lg:grid-cols-5">
+          <dl className="grid grid-cols-1 gap-x-6 gap-y-4 min-[480px]:grid-cols-2 lg:grid-cols-5">
             {view.stateLines.map((line) => (
-              <div key={line.label} className="rounded-lg border bg-background/50 px-3 py-2.5">
-                <dt className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <div key={line.label} className="border-t pt-2.5">
+                <dt className="text-caption font-medium text-muted-foreground">
                   {line.label}
                 </dt>
                 <dd className="tnum mt-1 break-words text-sm font-semibold leading-snug">{line.value}</dd>
@@ -220,7 +326,7 @@ export function JourneyBar() {
           </dl>
 
           {view.delta.length > 0 && (
-            <div className="rounded-lg border border-dashed px-3.5 py-3 text-sm">
+            <div className="border-t pt-4 text-sm">
               <p className="font-semibold">Since your last visit</p>
               <ul className="mt-1.5 list-disc space-y-1 pl-4 leading-relaxed text-muted-foreground marker:text-accent">
                 {view.delta.map((line) => (
@@ -231,9 +337,9 @@ export function JourneyBar() {
           )}
 
           {view.firstRunSteps.length > 0 && (
-            <ol className="space-y-2 text-sm">
+            <ol className="divide-y border-y text-sm">
               {view.firstRunSteps.map((step, i) => (
-                <li key={step.id} className="flex items-start gap-3 rounded-lg border px-3.5 py-2.5">
+                <li key={step.id} className="flex items-start gap-3 py-3">
                   <span
                     className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border ${
                       step.done === true
@@ -253,7 +359,7 @@ export function JourneyBar() {
                   <span className="min-w-0 leading-relaxed">
                     <Link
                       href={step.href}
-                      className="rounded-sm font-semibold underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                      className="-my-2 inline-flex min-h-11 items-center rounded-sm font-semibold underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                     >
                       {i + 1}. {step.title}
                     </Link>
@@ -272,9 +378,7 @@ export function JourneyBar() {
 
           {view.recentSymbols.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                Recent symbols
-              </span>
+              <span className="text-caption font-medium text-muted-foreground">Recent symbols</span>
               {view.recentSymbols.map((entry) => (
                 <Button key={entry.symbol} size="sm" variant="outline" className="tnum min-h-11 px-3.5 font-mono text-xs font-semibold tracking-wide" asChild>
                   <Link

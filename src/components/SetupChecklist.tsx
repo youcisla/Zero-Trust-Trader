@@ -37,21 +37,21 @@ export function SetupChecklist({
     {
       label: "eToro connected",
       ok: status?.connected,
-      hint: "Not connected yet. Sign in and your Real account shows read-only, with Demo optional.",
+      hint: "Not connected yet. Sign in to see your Real account · read-only, with Demo account · optional in the toggle.",
       action:
         signInReady && status && !status.connected
           ? { href: "/login?returnTo=%2Fportfolio", label: "Sign in with eToro" }
           : undefined,
     },
     {
-      label: "DeepSeek — AI vote 1",
+      label: "DeepSeek, AI vote 1",
       ok: status?.configured.deepseek,
-      hint: "Not configured. Until it is, AI decisions come back NO_TRADE.",
+      hint: "Not set up yet. Without this vote, decisions come back NO_TRADE.",
     },
     {
-      label: "Jev — AI vote 2, probability",
+      label: "Jev, AI vote 2 (probability)",
       ok: status?.configured.jev_openrouter,
-      hint: "Not configured. Until it is, AI decisions come back NO_TRADE.",
+      hint: "Not set up yet. Without this vote, decisions come back NO_TRADE.",
     },
   ];
   const readyCount = items.filter((it) => it.ok === true).length;
@@ -72,7 +72,9 @@ export function SetupChecklist({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
-        {!checking && (
+        {checking ? (
+          <div aria-hidden="true" className="h-2 w-full rounded-full bg-secondary/50" />
+        ) : (
           <div
             className="h-2 w-full overflow-hidden rounded-full bg-secondary"
             role="progressbar"
@@ -83,17 +85,17 @@ export function SetupChecklist({
             aria-valuetext={`${readyCount} of ${items.length} ready`}
           >
             <div
-              className="h-full rounded-full bg-up transition-[width] duration-300 motion-reduce:transition-none"
-              style={{ width: `${(readyCount / items.length) * 100}%` }}
+              className="h-full w-full origin-left rounded-full bg-up transition-transform duration-200 ease-out motion-reduce:transition-none"
+              style={{ transform: `scaleX(${items.length > 0 ? readyCount / items.length : 0})` }}
             />
           </div>
         )}
         <ol className="divide-y">
           {items.map((it, i) => (
-            <li key={it.label} className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
+            <li key={it.label} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
               <span
                 aria-hidden="true"
-                className="tnum mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-medium text-muted-foreground"
+                className="tnum mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border border-border-strong text-xs font-medium text-muted-foreground"
               >
                 {i + 1}
               </span>
@@ -102,17 +104,17 @@ export function SetupChecklist({
                   <strong className="font-medium">{it.label}</strong>
                   {it === next && <Badge variant="warn">Next step</Badge>}
                 </p>
-                {it.ok === false && <p className="mt-0.5 text-muted-foreground">{it.hint}</p>}
+                {it.ok === false && <p className="mt-1 max-w-prose leading-6 text-muted-foreground">{it.hint}</p>}
                 {it.ok === false && it.action && (
                   <a
                     href={it.action.href}
-                    className="mt-1 inline-flex min-h-11 items-center rounded font-medium underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    className="-ml-1 mt-0.5 inline-flex min-h-11 items-center rounded px-1 font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     {it.action.label}
                   </a>
                 )}
               </div>
-              <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium">
+              <span className="mt-0.5 flex shrink-0 items-center gap-1.5 text-data font-medium">
                 {it.ok === undefined ? (
                   <>
                     <CircleDashed className="size-4 text-muted-foreground" aria-hidden="true" />

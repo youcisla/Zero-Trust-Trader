@@ -21,8 +21,8 @@ export function MarketsClient() {
   return (
     <>
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Markets</h1>
-        <p className="text-sm text-muted-foreground">
+        <h1 className="text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl">Markets</h1>
+        <p className="mt-1.5 max-w-prose text-sm leading-6 text-muted-foreground">
           The catalogue covers forex, crypto, companies, ETFs, indices, commodities and
           bonds. Pick one to open its decision page. A listing here is a catalogue entry, not a
           recommendation.
@@ -41,7 +41,7 @@ export function MarketsClient() {
                   onRetry={() => refetch()}
                 />
               ) : (
-                <div aria-busy="true" className="space-y-2">
+                <div role="status" aria-busy="true" className="space-y-2">
                   <span className="sr-only">{isLoading ? "Loading trend list…" : "Trend list unavailable."}</span>
                   <Skeleton className="h-5 w-48" />
                   <Skeleton className="h-4 w-full" />

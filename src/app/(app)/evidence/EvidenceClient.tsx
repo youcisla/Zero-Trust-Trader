@@ -32,8 +32,8 @@ export function EvidenceClient() {
   return (
     <>
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Evidence</h1>
-        <p className="mt-1 max-w-prose text-sm text-muted-foreground">
+        <h1 className="text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl">Evidence</h1>
+        <p className="mt-1.5 max-w-prose text-sm leading-6 text-muted-foreground">
           Is any of this actually working? The ledger below answers that, slowly. Until it has
           enough resolved decisions, the answer stays “not proven”.
         </p>
@@ -49,16 +49,16 @@ export function EvidenceClient() {
         <CardContent className="space-y-4 text-sm">
           <ol className="grid gap-4 sm:grid-cols-2">
             {RULES.map((rule, i) => (
-              <li key={rule.title} className="rounded-lg border p-3">
-                <p className="font-medium">
+              <li key={rule.title} className="rounded-lg border p-3.5">
+                <h3 className="font-medium">
                   <span className="mr-2 text-muted-foreground tnum">{i + 1}.</span>
                   {rule.title}
-                </p>
-                <p className="mt-1 text-muted-foreground">{rule.body}</p>
+                </h3>
+                <p className="mt-1 leading-6 text-muted-foreground">{rule.body}</p>
               </li>
             ))}
           </ol>
-          <p className="max-w-prose text-muted-foreground">
+          <p className="max-w-prose leading-6 text-muted-foreground">
             Research context: Wang et al. (arXiv 2611.19530) found 0 of 91 LLM trading-agent runs
             had significant risk-adjusted alpha. Most of the return was market exposure. That is
             why the burden of proof here sits on the ledger, not on the models.
@@ -66,7 +66,7 @@ export function EvidenceClient() {
           <p className="flex flex-wrap gap-x-2 gap-y-1">
             <Link
               href="/risk"
-              className="inline-flex min-h-11 items-center underline underline-offset-4"
+              className="inline-flex min-h-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               See the activity log and risk controls
             </Link>
@@ -75,7 +75,7 @@ export function EvidenceClient() {
             </span>
             <Link
               href="/markets"
-              className="inline-flex min-h-11 items-center underline underline-offset-4"
+              className="inline-flex min-h-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               Pick a symbol and ask the AI
             </Link>

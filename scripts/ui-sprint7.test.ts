@@ -128,6 +128,69 @@ test("tabular: counts, pagination, pending and cash lines use .tnum", () => {
   const port = read("src/components/PortfolioPanel.tsx");
   assert.ok(port.includes('className="tnum text-xs text-muted-foreground">{s.pendingOrders}'));
   assert.ok(port.includes('<caption className="sr-only">'), "positions table caption (UX-18 slice)");
-  assert.ok(read("src/components/Dashboard.tsx").includes('className="tnum mt-1 text-sm'),
+  assert.ok(read("src/components/Dashboard.tsx").includes('className="tnum mt-2.5 text-sm'),
     "cash/positions line tabular");
+});
+
+test("review blockers: every market category is tabbable, arrows still move", () => {
+  const uni = read("src/components/UniverseBrowser.tsx");
+  assert.ok(!uni.includes("tabIndex={category === id ? 0 : -1}"),
+    "roving tabindex removed: unselected categories stay in the tab order");
+  assert.ok(uni.includes("Every category is its own Tab stop"));
+  assert.ok(uni.includes("aria-pressed={category === id}"), "toggle-button semantics kept");
+  assert.ok(uni.includes("onTabKeyDown"), "arrow-key movement kept as an enhancement");
+});
+
+test("review blockers: confirm flows return focus instead of dropping it", () => {
+  const risk = read("src/components/RiskActivity.tsx");
+  assert.ok(risk.includes("triggerRef.current?.focus()"), "kill-switch confirm returns focus to its trigger");
+  assert.ok(risk.includes("onClick={closeConfirm}"), "cancel closes via the focus-returning path");
+  assert.ok(risk.includes('e.key === "Escape" && !toggle.isPending'), "Escape closes the kill-switch confirm");
+  assert.ok(risk.includes("if (confirmingOff) returnFocusRef.current = true"),
+    "confirmed kill-switch-off also returns focus to the trigger");
+
+  const portal = read("src/components/LoginPortal.tsx");
+  assert.ok(portal.includes("disconnectTriggerRef.current?.focus()"),
+    "disconnect cancel/Escape returns focus to the Disconnect button");
+  assert.ok(portal.includes("signInRef.current?.focus()"),
+    "successful disconnect moves focus to sign-in once it renders");
+  assert.ok(portal.includes("onSuccess: disconnectConfirmed"), "both disconnect paths use it");
+  assert.ok(portal.includes("onClick={closeConfirm}"), "cancel closes via the focus-returning path");
+
+  const strat = read("src/components/StrategyChooser.tsx");
+  assert.ok(strat.includes("selectedRef.current.focus()"),
+    "choosing a strategy hands focus to the Selected badge that replaces the button");
+  assert.ok(strat.includes("chooseRefs.current.get(id)?.focus()"),
+    "a failed choice hands focus back to its Choose button");
+
+  const paper = read("src/components/PaperTicket.tsx");
+  assert.ok(paper.includes("resultRef.current?.focus()"),
+    "recording hands focus to the result, not the disabled Record button");
+});
+
+test("review blockers: pending verdict/result are guarded by ticker", () => {
+  const ai = read("src/components/AiPanel.tsx");
+  assert.ok(ai.includes("if (d.ticker === t) setDecision(d)"),
+    "only the verdict for the asked ticker is stored");
+  assert.ok(ai.includes("decisionState?.ticker === ticker ? decisionState : null"),
+    "a verdict resolving after a ticker change is never shown under the new ticker");
+  assert.ok(ai.includes("{ask.variables ?? ticker}"),
+    "pending text names the requested ticker, not the edited input");
+  assert.ok(ai.includes("ask.isError && ask.variables === ticker"),
+    "a stale error is not shown under a different ticker");
+
+  const paper = read("src/components/PaperTicket.tsx");
+  assert.ok(paper.includes("record.mutate({ ticker, side, amountEur: amt, confirm })"),
+    "the ticket is snapshotted at click time");
+  assert.ok(paper.includes("ticker: ticket.ticker"), "the result is tagged with its ticker");
+  assert.ok(paper.includes("result && result.ticker === ticker"),
+    "a result resolving after a ticker change is never shown for the new ticket");
+});
+
+test("review blockers: Evidence Stat puts its label first in the DOM", () => {
+  const ev = read("src/components/EvidencePanel.tsx");
+  const stat = ev.slice(ev.indexOf("function Stat"), ev.indexOf("function CountBar"));
+  assert.ok(stat.indexOf("{label}") >= 0 && stat.indexOf("{label}") < stat.indexOf("{value}"),
+    "label precedes value in DOM order, so AT reads meaning before number");
+  assert.ok(!/order-[123]/.test(stat), "no flex order reversing DOM order");
 });

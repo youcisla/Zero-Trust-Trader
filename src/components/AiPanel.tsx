@@ -32,12 +32,12 @@ const GATE_LABEL = {
 
 function VoteCard({ name, children }: { name: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-lg border p-3">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
+    <div className="rounded-lg border p-4">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <span className="font-medium">{name}</span>
-        <span className="text-xs text-muted-foreground">Vote only</span>
+        <span className="text-xs font-medium text-muted-foreground">Vote only</span>
       </div>
-      <div className="mt-1 text-muted-foreground">{children}</div>
+      <div className="mt-1.5 leading-6 text-muted-foreground">{children}</div>
     </div>
   );
 }
@@ -47,7 +47,7 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
   const ticker = symbol ?? storeTicker;
   const setTicker = useUi((s) => s.setTicker);
   const [input, setInput] = useState(ticker);
-  const [decision, setDecision] = useState<Decision | null>(null);
+  const [decisionState, setDecision] = useState<Decision | null>(null);
   // A verdict is only valid for its ticker: clear it when the ticker changes
   // so a stale BUY/NO_TRADE is never read as belonging to the new symbol.
   const [prevTicker, setPrevTicker] = useState(ticker);
@@ -58,8 +58,20 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
   }
   const ask = useMutation({
     mutationFn: (t: string) => api<Decision>(`/api/decision?ticker=${encodeURIComponent(t)}`),
-    onSuccess: (d) => setDecision(d),
+    // Only the verdict for the ticker that was actually asked about is
+    // stored; a mismatched payload is dropped, never relabelled.
+    onSuccess: (d, t) => {
+      if (d.ticker === t) setDecision(d);
+    },
   });
+  // A request can still be pending when the ticker changes underneath
+  // it, and its verdict then resolves after the clear above. Guard at
+  // render too: a verdict whose ticker is not the current ticker is
+  // never shown under this heading. (Editing the input without asking
+  // keeps decision.ticker === ticker, so the mismatch warning below
+  // still covers that case.)
+  const decision = decisionState?.ticker === ticker ? decisionState : null;
+  const askErrorForTicker = ask.isError && ask.variables === ticker;
 
   const counts = decision
     ? {
@@ -80,8 +92,8 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
   return (
     <Card id="ai">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <ListChecks className="size-5" aria-hidden="true" /> Decision for {ticker}
+        <CardTitle className="flex flex-wrap items-center gap-2 break-words">
+          <ListChecks className="size-5 shrink-0" aria-hidden="true" /> Decision for {ticker}
         </CardTitle>
         <CardDescription>
           Safety checks decide. DeepSeek and Jev each cast one vote, and neither can approve,
@@ -91,6 +103,7 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
       </CardHeader>
       <CardContent className="space-y-4">
         <form
+          aria-busy={ask.isPending}
           className="flex flex-wrap items-end gap-2"
           onSubmit={(e) => {
             e.preventDefault();
@@ -114,7 +127,7 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
               placeholder="USO, AI.PA, PSX…"
               autoComplete="off"
               spellCheck={false}
-              className="h-11 w-40 rounded-md border border-input bg-transparent px-3 text-base tnum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
+              className="h-11 w-40 max-w-full rounded-md border border-input bg-transparent px-3 text-base tnum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
             />
           </div>
           <Button type="submit" className="min-h-11" disabled={ask.isPending || !input.trim()}>
@@ -127,31 +140,30 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
           </Button>
         </form>
 
-        {ask.isError && (
+        {askErrorForTicker && (
           <ErrorBanner
             message={`Decision unavailable: ${friendlyError(ask.error, "the AI decision could not be loaded. No verdict is shown rather than a guessed one.")}`}
             onRetry={() => {
-              const t = input.trim().toUpperCase();
-              if (t) ask.mutate(t);
+              // Retry the ticker that failed, not whatever is typed now.
+              if (ask.variables) ask.mutate(ask.variables);
             }}
           />
         )}
 
-        {!decision && !ask.isPending && !ask.isError && (
+        {!decision && !ask.isPending && !askErrorForTicker && (
           <EmptyState title={`No verdict for ${ticker} yet`}>
-            Press <strong>Ask the AI</strong> and you get three things, in this order: the
-            verdict, which safety checks passed or blocked it, and what each AI voted.
-            Asking is always your click. It never runs by itself.
+            Press <strong>Ask the AI</strong> to see the verdict first, then the safety
+            checks behind it and what each AI voted. It only runs when you click.
           </EmptyState>
         )}
         {ask.isPending && (
-          <p className="text-sm text-muted-foreground" role="status">
-            Running the safety checks and collecting both AI votes for {input.trim().toUpperCase() || ticker}…
+          <p className="text-sm leading-6 text-muted-foreground" role="status">
+            Running the safety checks and collecting both AI votes for {ask.variables ?? ticker}…
           </p>
         )}
 
         {decision && input.trim().toUpperCase() !== decision.ticker && (
-          <p className="rounded-lg border border-warn/40 p-3 text-sm text-warn" role="status">
+          <p className="rounded-lg border border-warn/40 bg-warn/5 p-4 text-sm leading-6" role="status">
             The verdict below is for {decision.ticker}, not {input.trim().toUpperCase() || "the ticker you typed"}. Press Ask the AI for a fresh decision.
           </p>
         )}
@@ -161,28 +173,28 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
             {/* Verdict first: the answer, what it means, and its limits,
                 before any supporting detail. */}
             <div
-              className={`rounded-lg border p-4 ${decision.decision === "BUY" ? "border-up/40" : "border-border"}`}
+              className={`rounded-lg border p-4 sm:p-5 ${decision.decision === "BUY" ? "border-up/40 bg-up/5" : "border-border"}`}
             >
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <span className="text-2xl font-bold tracking-tight">
+                <span className={`text-2xl font-bold leading-none tracking-tight ${decision.decision === "BUY" ? "text-up" : ""}`}>
                   {decision.decision === "BUY" ? "BUY" : "NO_TRADE"}
                 </span>
                 <span className="text-lg font-medium text-muted-foreground">{decision.ticker}</span>
                 <Badge variant="outline">Paper trading · no real orders</Badge>
               </div>
-              <p className="mt-2 text-sm">
+              <p className="mt-2.5 max-w-prose text-sm leading-6">
                 {decision.decision === "BUY"
                   ? "Every safety check passed, so a paper buy is suggested. No order is placed, and this is not a promise that the price will rise."
                   : "No trade is suggested. The evidence did not clear every safety check, so the safe answer stands."}
                 {plain ? ` ${plain}` : ""}
               </p>
               {blockers.length > 0 && (
-                <p className="mt-2 text-sm">
+                <p className="mt-2 max-w-prose text-sm leading-6">
                   <span className="font-medium">What blocked it:</span>{" "}
                   {blockers.map((g) => g.name).join(", ")}.
                 </p>
               )}
-              <p className="mt-2 text-xs text-muted-foreground">
+              <p className="tnum mt-2.5 text-data leading-5 text-muted-foreground">
                 Verdict at {new Date(decision.ts).toLocaleString()}
                 {(decision as { duplicate?: boolean }).duplicate
                   ? " · duplicate request, so the recorded verdict is shown and the AI was not asked again"
@@ -193,7 +205,7 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
 
             {/* Gates as one picture, then the detail behind it. */}
             <section aria-labelledby="ai-gates-heading" className="space-y-2">
-              <h3 id="ai-gates-heading" className="text-sm font-medium">
+              <h3 id="ai-gates-heading" className="text-sm font-semibold">
                 Safety checks: {counts.pass} passed
                 {counts.blocked ? `, ${counts.blocked} blocked` : ""}
                 {counts.not_run ? `, ${counts.not_run} not run` : ""}
@@ -201,7 +213,7 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
                 {decision.gates.length}
               </h3>
               <div
-                className="flex h-2 overflow-hidden rounded-full bg-secondary"
+                className="flex h-2.5 overflow-hidden rounded-full bg-secondary"
                 role="img"
                 aria-label={`${counts.pass} of ${decision.gates.length} safety checks passed, ${counts.blocked} blocked, ${counts.not_run} not run, ${counts.not_applicable} not applicable. Every applicable check must pass for a BUY.`}
               >
@@ -215,12 +227,12 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
                   <span className="bg-down" style={{ width: `${(counts.not_run / decision.gates.length) * 100}%` }} />
                 )}
               </div>
-              <p className="text-xs text-muted-foreground">
+              <p className="max-w-prose text-data leading-5 text-muted-foreground">
                 Every applicable check must pass for a BUY. The risk check can block the whole
                 thing on its own. A check that did not run counts against a BUY, never for it.
               </p>
               {decision.plain_reasons && decision.plain_reasons.length > 0 && (
-                <ul className="list-disc space-y-1 pl-5 text-sm">
+                <ul className="list-disc space-y-1.5 pl-5 text-sm leading-6">
                   {decision.plain_reasons.map((r, i) => (
                     <li key={`${i}-${r}`}>{r}</li>
                   ))}
@@ -230,7 +242,7 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
                 {decision.gates.map((g) => {
                   const state = gateState(g);
                   return (
-                    <li key={g.id ?? g.name} className="flex items-start gap-2.5 p-3 text-sm">
+                    <li key={g.id ?? g.name} className="flex items-start gap-3 p-3 text-sm leading-6 sm:p-3.5">
                       {state === "pass" ? (
                         <Check className="mt-0.5 size-4 shrink-0 text-up" aria-hidden="true" />
                       ) : state === "blocked" ? (
@@ -244,17 +256,17 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
                         <span className="font-medium">{g.name}</span>
                         <span className="text-muted-foreground"> — {g.plain ?? g.detail}</span>
                         {g.plain && g.plain !== g.detail && (
-                          <span className="block text-xs text-muted-foreground">{g.detail}</span>
+                          <span className="mt-0.5 block text-data leading-5 text-muted-foreground">{g.detail}</span>
                         )}
                         {typeof g.value === "number" && typeof g.threshold === "number" && (
-                          <span className="block text-xs text-muted-foreground tnum">
+                          <span className="mt-0.5 block text-data leading-5 text-muted-foreground tnum">
                             Measured {g.value} · needed {g.threshold}
                           </span>
                         )}
                       </span>
                       <Badge
                         variant={state === "pass" ? "up" : state === "blocked" ? "warn" : state === "not_run" ? "down" : "secondary"}
-                        className="shrink-0"
+                        className="mt-0.5 shrink-0"
                       >
                         {GATE_LABEL[state]}
                       </Badge>
@@ -265,10 +277,10 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
             </section>
 
             <section aria-labelledby="ai-votes-heading" className="space-y-2">
-              <h3 id="ai-votes-heading" className="text-sm font-medium">
+              <h3 id="ai-votes-heading" className="text-sm font-semibold">
                 The two AI votes
               </h3>
-              <div className="grid gap-2 text-sm sm:grid-cols-2">
+              <div className="grid gap-3 text-sm sm:grid-cols-2">
                 <VoteCard name="DeepSeek">
                   {deepseekVerdict === "not_run" ? (
                     <>Did not run. A missing vote fails closed, so it can only push the answer to NO_TRADE.</>
@@ -301,20 +313,20 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
 
             {decision.trace.length > 0 && (
               <details className="text-sm">
-                <summary className="min-h-11 cursor-pointer py-2 font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <summary className="-mx-1 min-h-11 cursor-pointer rounded px-1 py-3 font-medium leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                   How the checks ran, step by step
                 </summary>
-                <ol className="mt-1 space-y-1">
+                <ol className="mt-1 space-y-1.5 leading-6">
                   {decision.trace.map((t, i) => (
                     <li key={i} className="flex gap-2">
-                      <span className="font-medium capitalize">{t.agent}:</span>
+                      <span className="shrink-0 font-medium capitalize">{t.agent}:</span>
                       <span className="text-muted-foreground">{t.verdict} — {t.detail}</span>
                     </li>
                   ))}
                 </ol>
               </details>
             )}
-            <div className="space-y-1 text-xs text-muted-foreground">
+            <div className="max-w-prose space-y-1.5 text-data leading-5 text-muted-foreground">
               <p>{decision.researchNote}</p>
               <p>{decision.note}</p>
             </div>

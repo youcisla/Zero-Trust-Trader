@@ -27,7 +27,7 @@ Checked 2026-12-14 against each upstream repo at the pinned commit.
 | frontend-design | anthropics/skills, `skills/frontend-design` | `c82f95bc9d46711013adb11f692bcd915f559ce0` | Apache-2.0 (per-skill `LICENSE.txt`) | Distinctive, production-grade interfaces. Distinctiveness comes from the evidence and data, never from decoration. |
 | design-taste-frontend, redesign-existing-projects | Leonxlnx/taste-skill | `952435f63acece7d2fcb4b4d3c1786c1c43603e0` | MIT, Leonxlnx | Taste checks and redesign discipline: audit the existing screen first, keep what works, no generic template look. |
 | emil-design-eng, improve-animations | emilkowalski/skills | `8660acef2380863cd8a6f40febd208e4f396d0d2` | MIT, Emil Kowalski | Animation only where it explains a state change. Short, interruptible, ease-out for entry. No motion theatre. |
-| impeccable | pbakaus/impeccable | `f62fb69834780a3794a15656a1121ed51e915c05` | Apache-2.0 | Design critique pass: hierarchy, spacing, type and detail held to a professional bar. |
+| impeccable | pbakaus/impeccable | `89ec34a4efffac19526fce5f85c65ab91acb0a57` | Apache-2.0 | Design critique pass: hierarchy, spacing, type and detail held to a professional bar. |
 | ui-ux-pro-max | nextlevelbuilder/ui-ux-pro-max-skill | `dc798091282c826f85948d65968ac75492e62b9d` | MIT, Next Level Builder | Reference for styles, palettes, type pairings and chart types. The existing design tokens win over generated palettes. Its scripts are not run. |
 | web-design-guidelines | vercel-labs/agent-skills | `18e8440f8e9eebe072fe1617bf19af957e942a97` | No licence file found at repo root | Summary only. Web interface guidelines: focus states, hit targets, form behaviour, no layout shift. |
 | accessibility (WCAG 2.2) | addyosmani/web-quality-skills | `afa8da942115f2961fdbfa80807ea0b232ff6c00` | MIT, Addy Osmani | WCAG 2.2 AA as the floor: contrast, keyboard path, visible focus, target size, reduced motion, labels that survive a screen reader. |
@@ -98,3 +98,40 @@ Figma bridge checks ran as principles only. No discovery interview
 ran, because the owner specified the fix. Visual verification of
 the Preview still needs the owner's eyes after G6, since sign-in
 cannot be exercised from here without the owner's eToro account.
+
+## Applied: Impeccable whole-app polish (2026-12-14)
+
+Owner asked to use https://github.com/pbakaus/impeccable across the
+whole UI. Vetted at commit
+`89ec34a4efffac19526fce5f85c65ab91acb0a57`, Apache-2.0, by Paul
+Bakaus. No installer, hook, engine binary, live-mode overlay or
+telemetry was installed or run; its critique/audit/polish/typeset/
+layout/animate method was applied as instructions, subordinate to
+unslop, humanizer and the stricter rules above.
+
+Changes: nested cards flattened to hairline dividers, glass/blur
+and decorative accent rules removed, type hierarchy and spacing
+rhythm unified, 44px targets including small buttons, interaction
+states at 150ms+ with reduced-motion retained, heading hierarchy
+fixed, kill-switch badge colours corrected (ON is the safe stop),
+portfolio loading/error states no longer render blank, consent
+journey labelled by step, legal measure tightened to prose width.
+Safety labels and legal wording preserved verbatim.
+
+## ibelick/ui-skills (added 2026-12-14)
+
+Owner asked to use https://github.com/ibelick/ui-skills. That repo
+is the registry/site (MIT, pinned
+`bbe29a27eeddca76ed1a5759e74b523aa7a4aedc`); the skills themselves
+live in ibelick/skills (MIT, pinned
+`9cbc21ecaadc099e4ba6478b051b615cbe9d066a`). No CLI, MCP server or
+installer was run. Relevant skills applied as instructions:
+baseline-ui, improve-ui (evidence-gated findings), fixing-
+accessibility, fixing-metadata and fixing-motion-performance,
+subordinate to safety, unslop, humanizer and stricter rules.
+Conflicts resolved: existing Radix primitives and design tokens
+win over baseline-ui's Base UI/motion-library preferences (no new
+dependencies for polish); label letter-spacing is part of the
+shipped type system, so baseline-ui's no-tracking default does
+not strip it; bar animations use compositor transforms at
+200ms or less; fixed chrome respects safe-area insets.

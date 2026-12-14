@@ -1,33 +1,84 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { api, type PortfolioResponse, type StatusResponse } from "@/lib/client";
+import { isAccount, type Account } from "@/lib/account";
 import { useUi } from "@/lib/store";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
 import { AccountToggle } from "./AccountToggle";
 import { friendlyError } from "./format";
 import { EmptyState, ErrorBanner, LoadingState } from "./ui/states";
+import { validatedConnectionAccount } from "./JourneyBar";
 import { Skeleton } from "./ui/skeleton";
 
 export function usePortfolio() {
   const account = useUi((s) => s.account);
-  const { data: status, error: statusError, refetch: refetchStatus } = useQuery({
+  const [now, setNow] = useState(() => Date.now());
+  // Tick so a status read can go stale honestly between polls.
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 10_000);
+    return () => clearInterval(id);
+  }, []);
+  const {
+    data: status,
+    error: statusError,
+    refetch: refetchStatus,
+    dataUpdatedAt: statusAt,
+  } = useQuery({
     queryKey: ["status"],
     queryFn: () => api<StatusResponse>("/api/status"),
     refetchInterval: 30_000,
   });
-  // Tri-state: undefined = still checking (or status failed) — never render
-  // a false "not connected" before the first status response lands.
-  const connected: boolean | undefined = status ? status.connected : undefined;
+  const { mismatch: statusMismatch } = validatedConnectionAccount(status);
+  // Fresh means a recent successful read. A failed refetch makes the
+  // retained status last-known/stale at once, not at the 90s mark.
+  const statusFresh = Boolean(status) && !statusError && statusAt > 0 && now - statusAt < 90_000;
+  const statusStale = Boolean(status) && !statusFresh;
+  // Tri-state: undefined = still checking (or status failed, or the
+  // account fields mismatch) — never render a false "not connected",
+  // and never fetch figures under a connection we cannot label.
+  const connected: boolean | undefined =
+    status && !statusMismatch ? status.connected : undefined;
   const portfolio = useQuery({
     queryKey: ["portfolio", account],
     queryFn: () => api<PortfolioResponse>(`/api/connect?action=portfolio&account=${account}`),
     enabled: connected === true,
     refetchInterval: 30_000,
   });
-  return { ...portfolio, status, statusError, refetchStatus, connected, account };
+  // One source for the figures' label: the portfolio response itself,
+  // validated as "real"/"demo" AND equal to the account that was
+  // requested. An invalid or different account is a mismatch error —
+  // the figures are hidden and no label is guessed from the toggle.
+  const responseAccount: unknown = portfolio.data?.account;
+  const portfolioAccountError: string | null =
+    portfolio.data && !statusMismatch
+      ? !isAccount(responseAccount)
+        ? "The portfolio response did not name a valid Real or Demo account, so its figures are not shown and no account label is guessed."
+        : responseAccount !== account
+          ? `The portfolio response named a different account than the one requested, so its figures are not shown under either label. Nothing was substituted.`
+          : null
+      : null;
+  const viewedAccount: Account | null =
+    portfolio.data && !portfolioAccountError && !statusMismatch && isAccount(responseAccount)
+      ? responseAccount
+      : null;
+  return {
+    ...portfolio,
+    status,
+    statusError,
+    refetchStatus,
+    statusAt,
+    statusFresh,
+    statusStale,
+    statusMismatch,
+    connected,
+    account,
+    viewedAccount,
+    portfolioAccountError,
+  };
 }
 
 const ALLOC_COLORS = ["bg-chart-1", "bg-chart-2", "bg-chart-3", "bg-chart-4", "bg-chart-5", "bg-chart-6"];
@@ -78,10 +129,16 @@ function Pnl({ v, pct, currency }: { v: number | null; pct?: number | null; curr
 }
 
 export function PortfolioPanel() {
-  const { connected, account, data, isLoading, error, refetch, isFetching, statusError, refetchStatus } = usePortfolio();
+  const {
+    connected, account, data, isLoading, error, refetch, isFetching,
+    statusError, refetchStatus, statusStale, statusMismatch,
+    viewedAccount, portfolioAccountError,
+  } = usePortfolio();
   const setAccount = useUi((s) => s.setAccount);
-  const s = data?.summary;
-  const viewed = data?.account ?? account;
+  // Figures render only from the one validated source (viewedAccount);
+  // a mismatch hides them instead of relabelling them.
+  const s = viewedAccount ? data?.summary : undefined;
+  const viewed = viewedAccount;
   const errCode = (error as { code?: string; status?: number } | null)?.code;
   const errStatus = (error as { status?: number } | null)?.status;
   const canFallback = errStatus !== 401 && errCode !== "not_connected" && errCode !== "etoro_token_expired";
@@ -111,33 +168,66 @@ export function PortfolioPanel() {
   return (
     <Card id="portfolio">
       <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle>Your eToro {viewed === "real" ? "Real account · read-only" : "Demo account · optional"}</CardTitle>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+          <CardTitle>
+            {viewed === "real"
+              ? "Your eToro Real account · read-only"
+              : viewed === "demo"
+                ? "Your eToro Demo account · optional"
+                : statusMismatch || portfolioAccountError
+                  ? "Your eToro account — account unknown"
+                  : connected
+                    ? `Your eToro ${account === "real" ? "Real account · read-only" : "Demo account · optional"}`
+                    : "Your eToro account"}
+          </CardTitle>
           {connected && <AccountToggle />}
         </div>
-        <CardDescription>
+        <CardDescription className="max-w-prose leading-6">
           {viewed === "real"
             ? "Balance, positions and trades from eToro, read-only. Demo is optional in the toggle. "
-            : "Virtual money. Your Real account is the default view. "}
+            : viewed === "demo"
+              ? "Virtual money. Your Real account is the default view. "
+              : statusMismatch || portfolioAccountError
+                ? "The account could not be verified, so no Real or Demo label is shown and no figures are displayed under a guessed label. "
+                : "Real is the default view on connection, read-only; Demo is optional in the toggle. "}
           {s?.currencyNote ? `${s.currencyNote} ` : ""}Total value is an estimate: available cash
           + invested + unrealized P&amp;L.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        {connected === undefined && !statusError && (
+        {connected === undefined && !statusError && !statusMismatch && (
           <LoadingState label="Checking whether eToro is connected…">
             <Skeleton className="h-10 w-40" /><Skeleton className="h-4 w-3/4" />
           </LoadingState>
         )}
-        {connected === undefined && statusError && (
+        {statusMismatch && (
+          <ErrorBanner
+            message="Account mismatch: the status check did not return one consistent Real or Demo account, so the connection state is unknown, no account label is guessed, and no balance is shown. Sign in again if this persists."
+            onRetry={() => refetchStatus()}
+          />
+        )}
+        {connected === undefined && statusError && !statusMismatch && (
           <ErrorBanner
             message={`Whether eToro is connected could not be checked: ${friendlyError(statusError, "the status check failed.")} No balance is shown until it succeeds.`}
             onRetry={() => refetchStatus()}
           />
         )}
+        {statusStale && !statusMismatch && (
+          <p className="rounded-lg border border-warn/40 bg-warn/5 p-4 text-sm leading-6" role="status">
+            Connection state below is last known and may be stale
+            {statusError ? " — the latest status check failed" : " — the last status check is not fresh"}.
+            It is not a current check.
+          </p>
+        )}
+        {portfolioAccountError && (
+          <ErrorBanner
+            message={`Account mismatch: ${portfolioAccountError}`}
+            onRetry={() => refetch()}
+          />
+        )}
         {connected === false && (
           <EmptyState title="Not connected, so there is no balance to show">
-            <a href="/login?returnTo=%2Fportfolio" className="rounded underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Sign in with eToro</a> and you
+            <a href="/login?returnTo=%2Fportfolio" className="rounded font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Sign in with eToro</a> and you
             will land back here with your balance and open trades, read-only — Real by default, Demo
             optional. Nothing is invented while you are not connected.
           </EmptyState>
@@ -148,15 +238,15 @@ export function PortfolioPanel() {
           </LoadingState>
         )}
         {connected && error && (
-          <div className="rounded-lg border border-destructive/40 p-3 text-sm">
+          <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm leading-6">
             <p role="alert">
               Your {account === "real" ? "Real" : "Demo"} account could not be read:{" "}
               {friendlyError(error, "eToro did not return your portfolio.")} Nothing was
               substituted with other data.{" "}
-              <a href="/login?returnTo=%2Fportfolio" className="rounded underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Sign in again</a>
-              {data?.fetched_at ? ` The figures below are your last snapshot from ${new Date(data.fetched_at).toLocaleTimeString()}. They may be out of date.` : ""}
+              <a href="/login?returnTo=%2Fportfolio" className="rounded font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Sign in again</a>
+              {viewed && data?.fetched_at ? ` The figures below are your last snapshot from ${new Date(data.fetched_at).toLocaleTimeString()}. They may be out of date.` : ""}
             </p>
-            <div className="mt-2 flex flex-wrap gap-2">
+            <div className="mt-3 flex flex-wrap gap-2">
               <Button variant="outline" size="sm" className="min-h-11" disabled={isFetching} onClick={() => refetch()}>
                 {isFetching ? "Trying again…" : "Try again"}
               </Button>
@@ -165,6 +255,7 @@ export function PortfolioPanel() {
                   variant="outline"
                   size="sm"
                   className="min-h-11"
+                  aria-label={account === "real" ? "View Demo account · optional instead" : "View Real account · read-only instead"}
                   onClick={() => setAccount(account === "real" ? "demo" : "real")}
                 >
                   View {account === "real" ? "Demo · optional" : "Real account"} instead
@@ -173,36 +264,36 @@ export function PortfolioPanel() {
             </div>
           </div>
         )}
-        {connected && s && (
+        {connected && s && data && (
           <>
             {/* One number leads. Cash, invested and P&L explain it, so
                 they sit a step down instead of competing with it. */}
-            <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-4">
+            <dl className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
               <div className="sm:col-span-2 lg:col-span-1">
                 <dt className="text-xs font-medium text-muted-foreground">Total value (estimate)</dt>
-                <dd className="tnum mt-0.5 text-4xl font-bold tracking-tight">{money(s.equityEstimate, s.currency)}</dd>
+                <dd className="tnum mt-1 break-words text-3xl font-bold leading-none tracking-tight sm:text-4xl">{money(s.equityEstimate, s.currency)}</dd>
               </div>
               <div>
                 <dt className="text-xs font-medium text-muted-foreground">Available cash</dt>
-                <dd className="tnum mt-0.5 text-xl font-semibold">{money(s.cash, s.currency)}</dd>
+                <dd className="tnum mt-1 break-words text-xl font-semibold leading-tight">{money(s.cash, s.currency)}</dd>
               </div>
               <div>
                 <dt className="text-xs font-medium text-muted-foreground">Invested</dt>
-                <dd className="tnum mt-0.5 text-xl font-semibold">{money(s.invested, s.currency)}</dd>
+                <dd className="tnum mt-1 break-words text-xl font-semibold leading-tight">{money(s.invested, s.currency)}</dd>
               </div>
               <div>
                 <dt className="text-xs font-medium text-muted-foreground">Unrealized P&amp;L</dt>
-                <dd className="mt-0.5 text-xl font-semibold"><Pnl v={s.unrealizedPnl} currency={s.currency} /></dd>
+                <dd className="mt-1 break-words text-xl font-semibold leading-tight"><Pnl v={s.unrealizedPnl} currency={s.currency} /></dd>
                 <p className="tnum text-xs text-muted-foreground">{s.pendingOrders} pending {s.pendingOrders === 1 ? "order" : "orders"}</p>
               </div>
             </dl>
 
             {s.allocation.length > 0 && (
               <section aria-labelledby="allocation-heading">
-                <h3 id="allocation-heading" className="mb-2 text-sm font-medium">Allocation</h3>
+                <h3 id="allocation-heading" className="mb-2 text-sm font-semibold">Allocation</h3>
                 {/* One bar, one encoding: width is share. A second chart
                     of the same shares only competed with it. */}
-                <div className="flex h-4 w-full overflow-hidden rounded" role="img"
+                <div className="flex h-4 w-full gap-px overflow-hidden rounded-md bg-card" role="img"
                   aria-label={s.allocation.map((a) => `${a.label} ${a.pct.toFixed(1)}%`).join(", ")}>
                   {s.allocation.map((a, i) => (
                     <div key={a.label} style={{ width: `${a.pct}%` }}
@@ -211,15 +302,15 @@ export function PortfolioPanel() {
                 </div>
                 <ul className="mt-2 divide-y text-sm">
                   {s.allocation.map((a, i) => (
-                    <li key={a.label} className="flex items-baseline gap-2 py-1.5">
+                    <li key={a.label} className="flex items-baseline gap-2.5 py-2 leading-6">
                       <span aria-hidden="true" className={`size-2.5 shrink-0 translate-y-px rounded-sm ${ALLOC_COLORS[i % ALLOC_COLORS.length]}`} />
-                      <span className="min-w-0 flex-1 truncate">{a.label}</span>
-                      <span className="tnum text-muted-foreground">{money(a.value, s.currency)}</span>
-                      <span className="tnum w-16 text-right font-medium">{a.pct.toFixed(1)}%</span>
+                      <span className="min-w-0 flex-1 truncate" title={a.label}>{a.label}</span>
+                      <span className="tnum whitespace-nowrap text-muted-foreground">{money(a.value, s.currency)}</span>
+                      <span className="tnum w-14 shrink-0 text-right font-medium">{a.pct.toFixed(1)}%</span>
                     </li>
                   ))}
                 </ul>
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mt-1.5 max-w-prose text-data leading-5 text-muted-foreground">
                   {s.allocationDenominator} Pending orders
                   {s.pendingAmount === null ? " (amount not returned)" : `: ${money(s.pendingAmount, s.currency)} reserved, excluded above`}.
                   Colour marks the category only. Profit and loss are signed numbers in the table below.
@@ -228,42 +319,46 @@ export function PortfolioPanel() {
             )}
 
             {s.positions.length === 0 ? (
-              <EmptyState title={`No open positions in this ${account === "real" ? "Real" : "Demo"} account`}>
+              <EmptyState title={`No open positions in this ${viewed === "demo" ? "Demo" : "Real"} account`}>
                 The cash balance above is what eToro returned. Positions you open on eToro will
-                show up here, read-only.
+                show up here, read-only. In the meantime you can{" "}
+                <a href="/markets" className="rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  browse markets and record a paper trade
+                </a>
+                ; no real order is placed here.
               </EmptyState>
             ) : (
               <section aria-labelledby="positions-heading">
-              <h3 id="positions-heading" className="mb-1 text-sm font-medium">
+              <h3 id="positions-heading" className="mb-1.5 text-sm font-semibold">
                 Open positions <span className="tnum font-normal text-muted-foreground">({s.positions.length})</span>
               </h3>
               <div className="overflow-x-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} role="region" aria-label="Open positions table">
                 <table className="w-full min-w-[36rem] text-left text-sm">
                   <caption className="sr-only">
-                    Open positions in your {viewed === "real" ? "Real account, read-only" : "Demo account, optional"}.
+                    Open positions in your {viewed === "demo" ? "Demo account, optional" : "Real account, read-only"}.
                     {data.fetched_at ? ` Fetched from eToro at ${new Date(data.fetched_at).toLocaleString()}.` : ""}
                   </caption>
                   <thead>
-                    <tr className="border-b text-xs font-medium text-muted-foreground">
-                      <th scope="col" className="py-2 pr-2">Instrument</th><th scope="col" className="pr-2">Direction</th>
-                      <th scope="col" className="pr-2 text-right">Units</th><th scope="col" className="pr-2 text-right">Open</th>
-                      <th scope="col" className="pr-2 text-right">Current</th><th scope="col" className="pr-2 text-right">Invested</th><th scope="col" className="text-right">P&amp;L</th>
+                    <tr className="border-b text-xs text-muted-foreground">
+                      <th scope="col" className="whitespace-nowrap py-2.5 pr-3 font-medium">Instrument</th><th scope="col" className="whitespace-nowrap pr-3 font-medium">Direction</th>
+                      <th scope="col" className="whitespace-nowrap pr-3 text-right font-medium">Units</th><th scope="col" className="whitespace-nowrap pr-3 text-right font-medium">Open</th>
+                      <th scope="col" className="whitespace-nowrap pr-3 text-right font-medium">Current</th><th scope="col" className="whitespace-nowrap pr-3 text-right font-medium">Invested</th><th scope="col" className="whitespace-nowrap text-right font-medium">P&amp;L</th>
                     </tr>
                   </thead>
                   <tbody>
                     {s.positions.map((p) => (
-                      <tr key={p.id} className="border-b last:border-0 hover:bg-accent/10">
-                        <td className="py-2 pr-2 font-medium">
+                      <tr key={p.id} className="border-b align-top transition-colors duration-150 last:border-0 hover:bg-accent/10 motion-reduce:transition-none">
+                        <td className="py-2.5 pr-3 font-medium leading-6">
                           {p.symbol ?? p.name ?? (p.instrumentId ? `#${p.instrumentId}` : "—")}
                           {p.name && p.symbol ? <span className="block text-xs font-normal text-muted-foreground">{p.name}</span> : null}
                           {p.mirror && <span className="block text-xs text-muted-foreground">copy / mirror</span>}
                         </td>
-                        <td className="pr-2 capitalize">{p.direction ?? "—"}</td>
-                        <td className="tnum pr-2 text-right">{num(p.units)}</td>
-                        <td className="tnum pr-2 text-right">{num(p.openPrice)}</td>
-                        <td className="tnum pr-2 text-right">{num(p.currentPrice)}</td>
-                        <td className="tnum pr-2 text-right">{money(p.invested, s.currency)}</td>
-                        <td className="text-right"><Pnl v={p.pnl} pct={p.pnlPct} currency={s.currency} /></td>
+                        <td className="py-2.5 pr-3 capitalize leading-6">{p.direction ?? "—"}</td>
+                        <td className="tnum whitespace-nowrap py-2.5 pr-3 text-right leading-6">{num(p.units)}</td>
+                        <td className="tnum whitespace-nowrap py-2.5 pr-3 text-right leading-6">{num(p.openPrice)}</td>
+                        <td className="tnum whitespace-nowrap py-2.5 pr-3 text-right leading-6">{num(p.currentPrice)}</td>
+                        <td className="tnum whitespace-nowrap py-2.5 pr-3 text-right leading-6">{money(p.invested, s.currency)}</td>
+                        <td className="whitespace-nowrap py-2.5 text-right leading-6"><Pnl v={p.pnl} pct={p.pnlPct} currency={s.currency} /></td>
                       </tr>
                     ))}
                   </tbody>
@@ -272,10 +367,10 @@ export function PortfolioPanel() {
               </section>
             )}
             {(data.warnings?.length ?? 0) > 0 && (
-              <p className="text-xs text-warn">{data.warnings!.join(" ")}</p>
+              <p className="max-w-prose text-data font-medium leading-5 text-warn">{data.warnings!.join(" ")}</p>
             )}
             {data.fetched_at && (
-              <p className="tnum text-xs text-muted-foreground">
+              <p className="tnum text-data leading-5 text-muted-foreground">
                 Fetched from eToro at {new Date(data.fetched_at).toLocaleString()}
                 {data.source ? ` · ${data.source}` : ""}
                 {isFetching && !isLoading ? " · Refreshing…" : ""}
@@ -286,56 +381,56 @@ export function PortfolioPanel() {
             )}
             {s.closedTrades.length > 0 && (
               <div>
-                <h3 className="mb-1 text-sm font-medium">
+                <h3 className="mb-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm font-semibold">
                   Closed trades <span className="tnum font-normal text-muted-foreground">({s.closedTrades.length})</span>
                   {s.realizedPnl !== null ? <> · realized P&amp;L <Pnl v={s.realizedPnl} currency={s.currency} /></> : null}
                 </h3>
                 <ul className="divide-y text-sm">
                   {s.closedTrades.slice(0, 20).map((t) => (
-                    <li key={t.id} className="flex items-baseline gap-3 py-1.5">
-                      <span className="min-w-0 flex-1 truncate font-medium">{t.symbol ?? (t.instrumentId ? `#${t.instrumentId}` : "—")}</span>
-                      {t.closeDate && <span className="tnum text-xs text-muted-foreground">{t.closeDate.slice(0, 10)}</span>}
+                    <li key={t.id} className="flex items-baseline gap-3 py-2 leading-6">
+                      <span className="min-w-0 flex-1 truncate font-medium" title={t.symbol ?? undefined}>{t.symbol ?? (t.instrumentId ? `#${t.instrumentId}` : "—")}</span>
+                      {t.closeDate && <span className="tnum whitespace-nowrap text-data text-muted-foreground">{t.closeDate.slice(0, 10)}</span>}
                       <span className="text-right"><Pnl v={t.pnl} currency={s.currency} /></span>
                     </li>
                   ))}
                 </ul>
                 {s.closedTrades.length > 20 && (
-                  <p className="tnum mt-1 text-xs text-muted-foreground">Showing the first 20 of {s.closedTrades.length} closed trades eToro returned.</p>
+                  <p className="tnum mt-1.5 text-data leading-5 text-muted-foreground">Showing the first 20 of {s.closedTrades.length} closed trades eToro returned.</p>
                 )}
               </div>
             )}
             {s.pendingOrderRows.length > 0 && (
-              <p className="tnum text-xs text-muted-foreground">
+              <p className="tnum text-data leading-5 text-muted-foreground">
                 Pending: {s.pendingOrderRows.map((o) => `${o.direction ?? "order"} ${num(o.amount)} @ ${num(o.rate)}`).join(" · ")}
               </p>
             )}
             {s.incomplete.length > 0 && (
-              <p className="text-xs text-warn" role="note">
+              <p className="max-w-prose text-data leading-5 text-warn" role="note">
                 Some totals cover only part of the account, because eToro left values out:{" "}
                 {s.incomplete.join(", ")}. Treat those totals as partial.
               </p>
             )}
             {s.duplicatesRemoved > 0 && (
-              <p className="tnum text-xs text-muted-foreground">
+              <p className="tnum text-data leading-5 text-muted-foreground">
                 {s.duplicatesRemoved} duplicate {s.duplicatesRemoved === 1 ? "row was" : "rows were"} counted once, not twice.
               </p>
             )}
             {s.missing.length > 0 && (
-              <p className="text-xs text-muted-foreground">
+              <p className="max-w-prose text-data leading-5 text-muted-foreground">
                 eToro did not return: {s.missing.join(", ")} — shown as “—” above, not guessed.
               </p>
             )}
             {sanitised?.truncated === true && (
-              <p className="text-xs text-warn" role="note">
+              <p className="max-w-prose text-data leading-5 text-warn" role="note">
                 Sanitised eToro response below is truncated
                 {truncationParts.length > 0 ? `: ${truncationParts.join("; ")}` : ""}. The
                 summary above is computed server-side from the full eToro response.
               </p>
             )}
             <details>
-              <summary className="flex min-h-11 cursor-pointer items-center rounded text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">eToro response (sanitised{sanitised?.truncated === true ? ", truncated" : ""}, for checking)</summary>
+              <summary className="flex min-h-11 cursor-pointer items-center rounded text-data font-medium text-muted-foreground transition-colors duration-150 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none">eToro response (sanitised{sanitised?.truncated === true ? ", truncated" : ""}, for checking)</summary>
               <pre
-                className="mt-2 max-h-64 overflow-auto rounded-lg bg-secondary p-3 text-xs tnum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="mt-2 max-h-64 overflow-auto rounded-lg bg-secondary p-3 text-xs leading-5 tnum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 tabIndex={0}
                 role="region"
                 aria-label="Sanitised eToro response"

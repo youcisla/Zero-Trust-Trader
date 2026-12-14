@@ -16,6 +16,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { friendlyError } from "./format";
+import { ErrorBanner } from "./ui/states";
 
 type Cohort = {
   n: number;
@@ -114,11 +115,13 @@ function signedPct(v: number | null | undefined): string {
   return `${v > 0 ? "+" : ""}${(v * 100).toFixed(2)}%`;
 }
 
-/** CSS bar width, clamped. Bars are decoration next to the printed
- *  number, so they are aria-hidden and the text carries the value. */
-function barWidth(n: number, total: number): string {
-  if (total <= 0) return "0%";
-  return `${Math.min(100, Math.max(0, (n / total) * 100))}%`;
+/** Bar fill as a scaleX fraction, clamped to [0, 1]. Transform only, so
+ *  the bar animates on the compositor instead of laying out each frame.
+ *  Bars are decoration next to the printed number, so they are
+ *  aria-hidden and the text carries the value. */
+function barScale(n: number, total: number): number {
+  if (total <= 0 || !Number.isFinite(n)) return 0;
+  return Math.min(1, Math.max(0, n / total));
 }
 
 function formatAsOf(iso: string | undefined): string | null {
@@ -132,7 +135,7 @@ function Skeleton() {
     <div className="space-y-3" role="status" aria-busy="true">
       <span className="sr-only">Loading evidence…</span>
       <div className="h-24 rounded-lg bg-muted motion-safe:animate-pulse" />
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {[0, 1, 2, 3, 4, 5].map((i) => (
           <div key={i} className="h-16 rounded-lg bg-muted motion-safe:animate-pulse" />
         ))}
@@ -143,24 +146,26 @@ function Skeleton() {
 }
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  // Label first in the DOM, so assistive tech reads what the number
+  // means before the number itself; the visual order is the same.
   return (
-    <div className="rounded-lg border p-3">
-      <div className="text-lg font-semibold tnum">{value}</div>
-      <div className="text-muted-foreground">{label}</div>
-      {hint ? <div className="mt-0.5 text-xs text-muted-foreground">{hint}</div> : null}
+    <div className="flex flex-col rounded-lg border p-4">
+      <div className="text-xs font-medium text-muted-foreground">{label}</div>
+      <div className="mt-1 text-xl font-semibold leading-tight tnum">{value}</div>
+      {hint ? <div className="mt-1 text-xs leading-5 text-muted-foreground">{hint}</div> : null}
     </div>
   );
 }
 
 function CountBar({ label, n, total }: { label: string; n: number; total: number }) {
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1">
-      <span>{label}</span>
-      <span className="tnum text-muted-foreground">{ofTotal(n, total)}</span>
-      <span aria-hidden="true" className="col-span-2 h-1.5 overflow-hidden rounded-full bg-muted">
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1.5">
+      <span className="leading-6">{label}</span>
+      <span className="tnum whitespace-nowrap text-data text-muted-foreground">{ofTotal(n, total)}</span>
+      <span aria-hidden="true" className="col-span-2 h-2 overflow-hidden rounded-full bg-muted">
         <span
-          className="block h-full rounded-full bg-foreground/70 motion-safe:transition-[width] motion-safe:duration-300"
-          style={{ width: barWidth(n, total) }}
+          className="block h-full w-full origin-left rounded-full bg-foreground/70 motion-safe:transition-transform motion-safe:duration-200"
+          style={{ transform: `scaleX(${barScale(n, total)})` }}
         />
       </span>
     </li>
@@ -226,7 +231,7 @@ export function EvidencePanel() {
     <Card id="evidence">
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
-          <FlaskConical className="size-5" aria-hidden="true" /> Recorded decisions
+          <FlaskConical className="size-5 shrink-0" aria-hidden="true" /> Recorded decisions
           <Badge variant="secondary">Paper trading · no real orders</Badge>
           {store && (
             <Badge variant={store.mode === "durable" ? "up" : "warn"}>
@@ -234,7 +239,7 @@ export function EvidencePanel() {
             </Badge>
           )}
         </CardTitle>
-        <CardDescription>
+        <CardDescription className="max-w-prose leading-6">
           Every decision goes in the ledger, including every “do not trade”, with its checks, AI
           votes and estimated costs. Outcomes are then measured against a benchmark. Until enough
           of them resolve, this page shows counts and makes no claim.
@@ -243,19 +248,15 @@ export function EvidencePanel() {
       <CardContent className="space-y-5 text-sm">
         {q.isLoading && <Skeleton />}
         {q.isError && (
-          <div className="space-y-2" role="alert">
-            <p className="text-destructive">
-              Evidence unavailable: {friendlyError(q.error, "the ledger summary could not be loaded.")}
-              {q.data ? " The figures below are the last ones loaded and may be stale." : ""}
-            </p>
-            <Button variant="outline" size="sm" className="min-h-11" onClick={() => q.refetch()}>
-              <RefreshCw aria-hidden="true" /> Retry
-            </Button>
-          </div>
+          <ErrorBanner
+            message={`Evidence unavailable: ${friendlyError(q.error, "the ledger summary could not be loaded.")}${q.data ? " The figures below are the last ones loaded and may be stale." : ""}`}
+            onRetry={() => q.refetch()}
+            retryLabel={q.isFetching ? "Trying again…" : "Try again"}
+          />
         )}
 
         {q.data && (
-          <p className="text-muted-foreground" aria-live="polite">
+          <p className="tnum leading-6 text-muted-foreground" aria-live="polite">
             {asOf ? (
               <>
                 Evidence as of <time dateTime={q.data.as_of}>{asOf}</time>
@@ -276,12 +277,12 @@ export function EvidencePanel() {
         {/* Verdict first. The claim text comes from the ledger itself;
             the headline never says more than it does. */}
         {ev && verdict && (
-          <section aria-label="Verdict" className="rounded-lg border bg-muted/40 p-4">
+          <section aria-label="Verdict" className="rounded-lg border bg-muted/40 p-4 sm:p-5">
             <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
               Verdict
             </p>
-            <p className="mt-1 text-xl font-semibold tracking-tight">{verdict}</p>
-            <p className="mt-1.5 max-w-prose text-muted-foreground" role="status">
+            <p className="mt-1.5 text-xl font-semibold leading-tight tracking-tight">{verdict}</p>
+            <p className="mt-2 max-w-prose leading-6 text-muted-foreground" role="status">
               {ev.claim}
             </p>
           </section>
@@ -289,10 +290,10 @@ export function EvidencePanel() {
 
         {store?.mode === "ephemeral" && (
           <p
-            className="flex gap-2 rounded-lg border border-warn/40 p-3 text-warn"
+            className="flex gap-2.5 rounded-lg border border-warn/40 bg-warn/5 p-4 leading-6"
             role="status"
           >
-            <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <TriangleAlert className="mt-1 size-4 shrink-0 text-warn" aria-hidden="true" />
             <span>
               This ledger is ephemeral.{" "}
               {ev ? <span className="tnum">{ev.n_decisions}</span> : "An unknown number of"}{" "}
@@ -311,12 +312,11 @@ export function EvidencePanel() {
         {ev && ev.n_decisions === 0 && (
           <div className="rounded-lg border border-dashed p-4">
             <p className="font-medium">No decisions recorded yet</p>
-            <p className="mt-1 max-w-prose text-muted-foreground">
+            <p className="mt-1 max-w-prose leading-6 text-muted-foreground">
               Ask the AI about a ticker and the verdict, whichever way it goes, becomes the first
-              row here. Until then “not enough evidence” is the honest answer, and the charts
-              below would be decoration, so there are none.
+              row here. Until then, “not enough evidence” is the honest answer.
             </p>
-            <Button asChild variant="outline" className="mt-3 min-h-11">
+            <Button asChild variant="outline" className="mt-4 min-h-11">
               <Link href="/markets">Pick a symbol and ask the AI</Link>
             </Button>
           </div>
@@ -325,7 +325,7 @@ export function EvidencePanel() {
         {ev && ev.n_decisions > 0 && (
           <>
             {/* Tearsheet numbers: n first, with denominators. */}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               <Stat label="Decisions recorded" value={String(ev.n_decisions)} />
               <Stat
                 label="Paper BUY suggestions"
@@ -346,24 +346,24 @@ export function EvidencePanel() {
               />
             </div>
 
-            <dl className="grid gap-3 rounded-lg border p-4 sm:grid-cols-3">
+            <dl className="grid gap-4 rounded-lg border p-4 sm:grid-cols-3">
               <div>
                 <dt className="font-medium">Benchmark</dt>
-                <dd className="mt-0.5 text-muted-foreground">
+                <dd className="mt-1 leading-6 text-muted-foreground">
                   World-market index (ACWI) for shares and ETFs, cash for everything else. ACWI is
                   converted into euros, so currency moves do not flatter or punish the result.
                 </dd>
               </div>
               <div>
                 <dt className="font-medium">Horizons</dt>
-                <dd className="mt-0.5 text-muted-foreground">
+                <dd className="mt-1 leading-6 text-muted-foreground">
                   Measured 1, 5, 21 and 63 trading days after the decision. The 21-day mark is
                   where cohorts and Jev forecasts are compared.
                 </dd>
               </div>
               <div>
                 <dt className="font-medium">Costs</dt>
-                <dd className="mt-0.5 text-muted-foreground">
+                <dd className="mt-1 leading-6 text-muted-foreground">
                   Estimated fees plus an assumed spread are deducted before any excess return is
                   computed. The fee schedule is unverified, and every row says so.
                 </dd>
@@ -371,20 +371,20 @@ export function EvidencePanel() {
             </dl>
 
             {(ev.corrupt_rows_excluded != null || ev.duplicate_rows_excluded != null) && (
-              <p className="text-muted-foreground">
+              <p className="max-w-prose leading-6 text-muted-foreground">
                 Rows excluded before counting:{" "}
                 <span className="tnum">{ev.corrupt_rows_excluded ?? 0}</span> corrupt,{" "}
-                <span className="tnum">{ev.duplicate_rows_excluded ?? 0}</span> duplicates. They
-                are counted here rather than silently dropped.
+                <span className="tnum">{ev.duplicate_rows_excluded ?? 0}</span> duplicates. Both
+                counts stay visible here.
               </p>
             )}
 
             <section aria-labelledby="evidence-ablation" className="space-y-2">
-              <h3 id="evidence-ablation" className="font-medium">
+              <h3 id="evidence-ablation" className="text-sm font-semibold">
                 Would the checks alone have done as well?
               </h3>
-              <p className="max-w-prose text-muted-foreground">{ev.ablation.note}</p>
-              <ul className="space-y-2.5">
+              <p className="max-w-prose leading-6 text-muted-foreground">{ev.ablation.note}</p>
+              <ul className="space-y-3">
                 {cohortRows.map((row) => (
                   <CountBar
                     key={row.label}
@@ -402,29 +402,29 @@ export function EvidencePanel() {
                   aria-label="Cohort comparison table"
                 >
                   <table className="w-full min-w-[30rem] border-collapse text-left">
-                    <caption className="py-1 text-left text-muted-foreground">
+                    <caption className="pb-2 pt-1 text-left leading-6 text-muted-foreground">
                       Resolved at 21 trading days, net of estimated costs, against the benchmark.
                       {ev.enough_evidence
                         ? ""
                         : " Performance figures stay hidden until at least 50 decisions have resolved on each side of the threshold."}
                     </caption>
                     <thead>
-                      <tr className="border-b text-muted-foreground">
-                        <th scope="col" className="py-1.5 pr-3 font-medium">Cohort</th>
-                        <th scope="col" className="py-1.5 pr-3 font-medium">Resolved n</th>
-                        <th scope="col" className="py-1.5 pr-3 font-medium">Beat benchmark</th>
-                        <th scope="col" className="py-1.5 font-medium">Mean net excess</th>
+                      <tr className="border-b text-xs text-muted-foreground">
+                        <th scope="col" className="whitespace-nowrap py-2.5 pr-3 font-medium">Cohort</th>
+                        <th scope="col" className="whitespace-nowrap py-2.5 pr-3 font-medium">Resolved n</th>
+                        <th scope="col" className="whitespace-nowrap py-2.5 pr-3 font-medium">Beat benchmark</th>
+                        <th scope="col" className="whitespace-nowrap py-2.5 font-medium">Mean net excess</th>
                       </tr>
                     </thead>
                     <tbody>
                       {cohortRows.map((row) => (
-                        <tr key={row.label} className="border-b last:border-0">
-                          <th scope="row" className="py-1.5 pr-3 font-normal">{row.label}</th>
-                          <td className="py-1.5 pr-3 tnum">{row.cohort?.n ?? "—"}</td>
-                          <td className="py-1.5 pr-3 tnum">
+                        <tr key={row.label} className="border-b align-top transition-colors duration-150 last:border-0 hover:bg-accent/10 motion-reduce:transition-none">
+                          <th scope="row" className="py-2.5 pr-3 font-normal leading-6">{row.label}</th>
+                          <td className="whitespace-nowrap py-2.5 pr-3 leading-6 tnum">{row.cohort?.n ?? "—"}</td>
+                          <td className="whitespace-nowrap py-2.5 pr-3 leading-6 tnum">
                             {ev.enough_evidence ? pct(row.cohort?.hit_rate) : "—"}
                           </td>
-                          <td className="py-1.5 tnum">
+                          <td className="whitespace-nowrap py-2.5 leading-6 tnum">
                             {ev.enough_evidence ? signedPct(row.cohort?.mean_net_excess) : "—"}
                           </td>
                         </tr>
@@ -434,23 +434,23 @@ export function EvidencePanel() {
                 </div>
               )}
               {ev.ablation.resolved_21d.cohort_restriction && (
-                <p className="max-w-prose text-xs text-muted-foreground">
+                <p className="max-w-prose text-data leading-5 text-muted-foreground">
                   {ev.ablation.resolved_21d.cohort_restriction}
                 </p>
               )}
             </section>
 
             <section aria-labelledby="evidence-calibration" className="space-y-2">
-              <h3 id="evidence-calibration" className="font-medium">
+              <h3 id="evidence-calibration" className="text-sm font-semibold">
                 Jev forecast accuracy
               </h3>
               {ev.jev.brier == null ? (
                 <div className="rounded-lg border border-dashed p-4">
-                  <p className="text-muted-foreground">
+                  <p className="max-w-prose leading-6 text-muted-foreground">
                     No resolved Jev forecasts yet ({ev.jev.n_resolved} resolved). When forecasts
-                    resolve at 21 trading days, this section shows a Brier score (lower is better)
-                    against the base rate, plus predicted-versus-actual bars by probability band.
-                    It stays empty until then rather than plotting nothing as if it were data.
+                    resolve at 21 trading days, this section will show a Brier score (lower is
+                    better) against the base rate, with predicted-versus-actual bars by
+                    probability band.
                   </p>
                   <div aria-hidden="true" className="mt-3 space-y-1.5">
                     {["0–50%", "50–55%", "55–65%", "65–80%", "80–100%"].map((range) => (
@@ -466,7 +466,7 @@ export function EvidencePanel() {
                 </div>
               ) : (
                 <>
-                  <p className="max-w-prose text-muted-foreground">
+                  <p className="max-w-prose leading-6 text-muted-foreground">
                     Brier score{" "}
                     <span className="tnum text-foreground">{ev.jev.brier.toFixed(3)}</span> over{" "}
                     <span className="tnum">{ev.jev.n_resolved}</span> resolved forecasts. Base
@@ -493,10 +493,10 @@ export function EvidencePanel() {
                           How often it actually happened
                         </span>
                       </p>
-                      <ul className="space-y-2.5">
+                      <ul className="space-y-3">
                         {buckets.map((b) => (
                           <li key={b.range}>
-                            <div className="flex flex-wrap items-baseline gap-x-3">
+                            <div className="flex flex-wrap items-baseline gap-x-3 leading-6">
                               <span className="w-16 shrink-0 tnum">{b.range}</span>
                               <span className="text-muted-foreground tnum">
                                 n = {b.n}
@@ -506,24 +506,24 @@ export function EvidencePanel() {
                                 predicted {pct(b.mean_p)} · happened {pct(b.event_rate)}
                               </span>
                             </div>
-                            <div aria-hidden="true" className="mt-1 space-y-1 pl-16 sm:pl-[4.75rem]">
-                              <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                            <div aria-hidden="true" className="mt-1.5 space-y-1 pl-16 sm:pl-[4.75rem]">
+                              <div className="h-2 overflow-hidden rounded-full bg-muted">
                                 <div
-                                  className="h-full rounded-full bg-foreground/70 motion-safe:transition-[width] motion-safe:duration-300"
-                                  style={{ width: barWidth(b.mean_p ?? 0, 1) }}
+                                  className="h-full w-full origin-left rounded-full bg-foreground/70 motion-safe:transition-transform motion-safe:duration-200"
+                                  style={{ transform: `scaleX(${barScale(b.mean_p ?? 0, 1)})` }}
                                 />
                               </div>
-                              <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                              <div className="h-2 overflow-hidden rounded-full bg-muted">
                                 <div
-                                  className="h-full rounded-full bg-info motion-safe:transition-[width] motion-safe:duration-300"
-                                  style={{ width: barWidth(b.event_rate ?? 0, 1) }}
+                                  className="h-full w-full origin-left rounded-full bg-info motion-safe:transition-transform motion-safe:duration-200"
+                                  style={{ transform: `scaleX(${barScale(b.event_rate ?? 0, 1)})` }}
                                 />
                               </div>
                             </div>
                           </li>
                         ))}
                       </ul>
-                      <p className="max-w-prose text-xs text-muted-foreground">
+                      <p className="max-w-prose text-data leading-5 text-muted-foreground">
                         Well-calibrated forecasts sit close to their band: an 80% forecast should
                         come true about 80% of the time. Bands with fewer than 10 resolved
                         forecasts are labelled “too few to read”, because one result swings them.
@@ -536,10 +536,10 @@ export function EvidencePanel() {
 
             {ev.top_failed_gates.length > 0 && (
               <section aria-labelledby="evidence-gates" className="space-y-2">
-                <h3 id="evidence-gates" className="font-medium">
+                <h3 id="evidence-gates" className="text-sm font-semibold">
                   Why most decisions end in “do not trade”
                 </h3>
-                <ul className="space-y-2.5">
+                <ul className="space-y-3">
                   {ev.top_failed_gates.map((g) => (
                     <CountBar
                       key={g.gate}
@@ -549,7 +549,7 @@ export function EvidencePanel() {
                     />
                   ))}
                 </ul>
-                <p className="text-xs text-muted-foreground">
+                <p className="max-w-prose text-data leading-5 text-muted-foreground">
                   One decision can fail several checks, so these counts overlap and do not add up
                   to the total.
                 </p>
@@ -579,21 +579,22 @@ export function EvidencePanel() {
               aria-hidden="true"
               className={mark.isPending ? "motion-safe:animate-spin" : ""}
             />
-            Measure outcomes now
+            {mark.isPending ? "Measuring…" : "Measure outcomes now"}
           </Button>
         </div>
-        <p className="text-muted-foreground">
+        <p className="max-w-prose leading-6 text-muted-foreground">
           Export and measuring outcomes need you to be signed in. Cost figures are estimates from
           an unverified fee schedule plus an assumed spread, labelled as such on every row. Not
           financial advice. You can lose money.
         </p>
         {mark.isSuccess && (
-          <p role="status">
-            Measured {mark.data.marked} new outcome(s); {mark.data.skipped_not_due} not due yet.
+          <p className="rounded-lg border border-up/40 bg-up/5 p-4 leading-6" role="status">
+            Measured {mark.data.marked} new {mark.data.marked === 1 ? "outcome" : "outcomes"};{" "}
+            {mark.data.skipped_not_due} not due yet.
           </p>
         )}
         {mark.isError && (
-          <p className="text-destructive" role="alert">
+          <p className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 leading-6" role="alert">
             {friendlyError(mark.error, "Outcomes could not be measured. Sign in and try again.")}
           </p>
         )}

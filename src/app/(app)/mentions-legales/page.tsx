@@ -1,20 +1,26 @@
 import type { Metadata } from "next";
-export const metadata: Metadata = { title: "Mentions légales — Zero-Trust Trader" };
+import { pageMetadata } from "@/lib/page-metadata";
+export const metadata: Metadata = pageMetadata({
+  title: "Mentions légales — Zero-Trust Trader",
+  description:
+    "Mentions légales en brouillon, en attente de revue juridique. Zero-Trust Trader est un outil de recherche et de paper trading, pas un conseil financier. Aucun ordre réel n'est placé.",
+  path: "/mentions-legales",
+});
 // Draft pending legal review (REG-08/09): publisher identity fields
 // must be completed by the owner; nothing is invented here. Canonical
 // labelling register: docs/ztt-2.0/legal-labelling.md (Sprint 7).
 export default function MentionsLegalesPage() {
   return (
-    <article className="mx-auto max-w-3xl space-y-4 text-sm leading-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Mentions légales</h1>
-      <p className="rounded-lg border border-warn/40 p-3">
+    <article lang="fr" className="mx-auto max-w-prose space-y-4 pb-4 text-sm leading-6">
+      <h1 className="text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl">Mentions légales</h1>
+      <p className="rounded-lg border border-warn/40 p-4 leading-6">
         Brouillon en attente de revue juridique — l&apos;identité de l&apos;éditeur, ses
         coordonnées et les coordonnées complètes de l&apos;hébergeur doivent être complétées par
         le propriétaire avant tout usage élargi. Aucune identité n&apos;est inventée sur cette
         page. Draft for legal review — no publisher identity is invented here.
       </p>
-      <h2 className="text-base font-semibold">Éditeur du site</h2>
-      <ul className="list-disc space-y-1 pl-5">
+      <h2 className="pt-4 text-base font-semibold leading-6 tracking-tight">Éditeur du site</h2>
+      <ul className="list-disc space-y-1.5 pl-5 marker:text-muted-foreground">
         <li>Nom / dénomination de l&apos;éditeur : à compléter par le propriétaire.</li>
         <li>Forme juridique et capital social (si applicable) : à compléter.</li>
         <li>Adresse du siège / de domiciliation : à compléter.</li>
@@ -22,12 +28,12 @@ export default function MentionsLegalesPage() {
         <li>Numéro d&apos;immatriculation (RCS / RNE / SIREN, si applicable) : à compléter.</li>
         <li>Directeur de la publication : à compléter.</li>
       </ul>
-      <h2 className="text-base font-semibold">Hébergement</h2>
+      <h2 className="pt-4 text-base font-semibold leading-6 tracking-tight">Hébergement</h2>
       <p>
         Hébergeur : Vercel. Dénomination complète, adresse et numéro de téléphone de
         l&apos;hébergeur : à compléter par le propriétaire et à vérifier en revue juridique.
       </p>
-      <h2 className="text-base font-semibold">Nature du service</h2>
+      <h2 className="pt-4 text-base font-semibold leading-6 tracking-tight">Nature du service</h2>
       <p>
         Zero-Trust Trader — outil de recherche et de paper trading. Pas un conseil financier.
         Aucun ordre réel n&apos;est placé ; le trading réel est désactivé. Le compte eToro réel

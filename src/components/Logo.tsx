@@ -3,9 +3,9 @@
 // Flat colour only: no gradient, no glow. The dark tile and teal line
 // read on both the light and dark themes, so the mark never needs a
 // theme swap.
-export function Logo({ className = "size-9" }: { className?: string }) {
+export function Logo({ className = "size-9", decorative = false }: { className?: string; decorative?: boolean }) {
   return (
-    <svg viewBox="0 0 64 64" className={className} role="img" aria-label="Zero-Trust Trader logo">
+    <svg viewBox="0 0 64 64" className={className} focusable="false" {...(decorative ? { "aria-hidden": true } : { role: "img" as const, "aria-label": "Zero-Trust Trader logo" })}>
       <rect x="2" y="2" width="60" height="60" rx="14" fill="#0e141e" />
       <rect x="2" y="2" width="60" height="60" rx="14" fill="none" stroke="#2dd4a8" strokeWidth="2" />
       {/* Shield outline, quieter than the chart line it protects. */}
