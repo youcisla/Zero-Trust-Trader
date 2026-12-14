@@ -74,3 +74,55 @@ Ledger export (`GET /api/ledger/export`) and outcome marking
   Evidence claims still wait for resolved outcomes (n ≥ 50), and the
   ablation (gates-only vs gates+LLM) and Jev calibration on
   `/evidence` remain descriptive until then.
+
+## Backup export, restore (dry-run → owner-gated apply), schedule design
+
+Export: `GET /api/ledger/export?format=backup` returns the versioned,
+sha256-checksummed envelope (`src/lib/ledger-backup.ts`). A truncated
+or corrupt-source export is labelled in its completeness flags and is
+**not** restorable as complete evidence.
+
+Restore: `POST /api/ledger/restore` with `{ backup, mode?, confirmation? }`.
+
+1. **Dry-run first** (the default): send `{ backup }`. Nothing is
+   written. The receipt shows the insert / skip-identical / conflict
+   plan and, when apply is possible, the exact `apply_confirmation`
+   for that envelope's checksum.
+2. **Apply**: re-send with `mode: "apply"` and that confirmation.
+   The confirmation is bound to the checksum, so approving one
+   backup cannot apply a different one.
+3. **Save the receipt** (`restore_id`, inserted counts, verification)
+   with the backup — it is the audit artifact; there is no durable
+   audit log yet.
+
+Gates, all fail-closed: `OWNER_ETORO_SUB` must be configured and the
+session must be that owner (a merely-connected session gets 503/403;
+`CRON_SECRET` is never accepted — no unattended restore); the store
+must be **durable** (restoring into ephemeral memory is refused);
+conflicts, orphan outcomes, corrupt/duplicate existing rows, or an
+existing ledger larger than the restore read caps (5,000 decisions /
+20,000 outcomes) block the whole apply. Apply is **insert-only**:
+identical rows skip, nothing is updated or deleted, and re-applying
+the same backup is a verified no-op. A mid-apply failure stops,
+reports `failed`/`not_attempted`, and re-applying resumes
+idempotently; post-apply verification re-reads the store and checks
+every backup row is present with identical content. Request bodies
+are capped at 32 MiB (the platform may reject smaller); a backup too
+large to post would need a chunked restore path, which does not
+exist yet.
+
+Scheduled / off-site backup is **design code only**
+(`resolveLedgerBackupSchedule`, `planBackupRetention`,
+`backupObjectKey` in `src/lib/ledger-backup.ts`): disabled by
+default, `can_run: false` always today, no cron entry, no upload, no
+deletion. Proposed slot `15 8 * * *` UTC (after scan + marking);
+retention plan is daily 14 / weekly 8 / monthly 12 verified copies
+with at least two verified copies in separate locations, and it only
+lists prune candidates. Owner follow-ups before any of it runs:
+provision an off-site destination, approve an upload adapter + cron
+wiring (`LEDGER_BACKUP_SCHEDULE_ENABLED=true`,
+`LEDGER_BACKUP_OFFSITE_DESTINATION=s3_compatible|vercel_blob`), then
+checksum-verify the first off-site copy and dry-run-restore it.
+Until then, manual owner export remains the backup path.
+
+Restore authenticity: the backup sha256 is integrity, not authenticity. Owner-only restore mitigates; HMAC signing is a future hardening item. Treat a restored envelope as owner-attested evidence only.

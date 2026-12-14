@@ -12,6 +12,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { friendlyError, formatPrice } from "./format";
+import { EmptyState, ErrorBanner, LoadingState } from "./ui/states";
+import { Skeleton } from "./ui/skeleton";
 
 const TABS = [
   ["all", "All"], ["forex", "Forex"], ["crypto", "Crypto"],
@@ -39,7 +41,7 @@ export function UniverseBrowser() {
     if (wanted && TABS.some(([id]) => id === wanted)) setCategory(wanted);
   }, []);
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["universe", q, category, page, sort],
     queryFn: () => api<UniverseResponse>(
       `/api/universe?q=${encodeURIComponent(q)}&category=${category}&page=${page}&pageSize=25&withPrices=1&sort=${sort}`),
@@ -58,7 +60,7 @@ export function UniverseBrowser() {
         <CardTitle className="flex items-center gap-2"><Search className="size-5" /> Search the catalogue</CardTitle>
         <CardDescription>
           {data
-            ? `${data.universe_total.toLocaleString()} symbols catalogued (${Object.entries(data.counts).filter(([k]) => k !== "all").map(([k, v]) => `${k} ${v}`).join(" · ")}). Prices from Yahoo Finance, fetched in batches — this page scanned ${data.scanned} of ${data.scanned_of} shown, fetched ${new Date(data.as_of).toLocaleTimeString()} — prices are delayed closes, refreshed every 60s. Click a row to open its decision page (chart, safety checks, AI votes, paper ticket).`
+            ? `${data.universe_total.toLocaleString()} symbols catalogued (${Object.entries(data.counts).filter(([k]) => k !== "all").map(([k, v]) => `${k} ${v}`).join(" · ")}). Prices from Yahoo Finance, fetched in batches — this page scanned ${data.scanned} of ${data.scanned_of} shown, fetched ${new Date(data.as_of).toLocaleString()} — prices are delayed closes, refreshed every 60s${isFetching && !isLoading ? " (refreshing now…)" : ""}. Click a row to open its decision page (chart, safety checks, AI votes, paper ticket).`
             : "Forex, crypto, companies, ETFs, indices, commodities and bonds — search by name or ticker."}
         </CardDescription>
       </CardHeader>
@@ -67,12 +69,12 @@ export function UniverseBrowser() {
           <label htmlFor="universe-q" className="sr-only">Search symbols</label>
           <input id="universe-q" value={input} onChange={(e) => setInput(e.target.value)}
             placeholder="Search symbols: Apple, EUR/USD, Bitcoin, CAC, gold…"
-            className="h-10 min-w-0 flex-1 rounded-md border border-input bg-transparent px-3 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+            className="h-11 min-w-0 flex-1 rounded-md border border-input bg-transparent px-3 text-base sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" />
           <Button type="submit">Search</Button>
           {q && <Button type="button" variant="outline" onClick={() => { setQ(""); setInput(""); setPage(1); }}>Clear</Button>}
           <label className="sr-only" htmlFor="universe-sort">Sort</label>
           <select id="universe-sort" value={sort} onChange={(e) => setSort(e.target.value)}
-            className="h-10 rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            className="h-11 rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <option value="catalogue">Catalogue order</option>
             <option value="momentum">Momentum (this page)</option>
             <option value="price">Price (this page, mixes currencies)</option>
@@ -84,7 +86,7 @@ export function UniverseBrowser() {
             <Button key={id} size="sm" className="min-h-11" aria-pressed={category === id}
               variant={category === id ? "default" : "outline"}
               onClick={() => { setCategory(id); setPage(1); }}>
-              {label}{data?.counts[id] ? ` (${data.counts[id]})` : ""}
+              {label}{data?.counts[id] != null ? <> (<span className="tnum">{data.counts[id].toLocaleString()}</span>)</> : ""}
             </Button>
           ))}
         </div>
@@ -97,10 +99,21 @@ export function UniverseBrowser() {
           </p>
         )}
 
-        {isLoading && <p className="text-sm text-muted-foreground">Fetching prices for this page (batched, cached)…</p>}
-        {error && <p className="text-sm text-destructive" role="alert">Universe unavailable: {friendlyError(error, "the symbol catalogue could not be loaded. Please try again.")}</p>}
+        {isLoading && (
+          <LoadingState label="Fetching prices for this page (batched, cached)…">
+            <Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-5/6" /><Skeleton className="h-4 w-2/3" />
+          </LoadingState>
+        )}
+        {error && (
+          <ErrorBanner
+            message={`Universe unavailable: ${friendlyError(error, "the symbol catalogue could not be loaded. Please try again.")}${data ? ` Showing the last loaded page from ${new Date(data.as_of).toLocaleString()} — it may be stale.` : ""}`}
+            onRetry={() => refetch()} />
+        )}
         {data && data.items.length === 0 && (
-          <p className="text-sm text-muted-foreground">No symbols match “{q}” in this category. Try a ticker (AAPL, AI.PA, BTC-USD, EURUSD=X) or a company name.</p>
+          <EmptyState title={`No symbols match${q ? ` “${q}”` : ""} in this category`}>
+            Try a ticker (AAPL, AI.PA, BTC-USD, EURUSD=X) or a company name, or clear the search.
+          </EmptyState>
         )}
         {data && data.items.length > 0 && (
           <div className="overflow-x-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} role="region" aria-label="Market universe table">
@@ -116,14 +129,14 @@ export function UniverseBrowser() {
               </tr></thead>
               <tbody>
                 {data.items.map((r) => {
-                  const up = (r.momentumPct ?? 0) >= 0;
+                  const up = r.momentumPct != null && r.momentumPct >= 0;
                   return (
                     <tr key={r.ticker} onClick={() => pick(r.ticker)} className={`cursor-pointer border-b last:border-0 hover:bg-secondary/60 ${ticker === r.ticker ? "bg-secondary" : ""}`}
                       title="Open decision page">
                       <td className="tnum py-2 pr-2 font-medium">
                         <button type="button" onClick={(e) => { e.stopPropagation(); pick(r.ticker); }}
                           aria-label={`Open ${r.ticker} decision page${ticker === r.ticker ? " (selected)" : ""}`}
-                          className="rounded px-1 py-0.5 text-left font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                          className="tnum inline-flex min-h-11 items-center rounded px-1 py-0.5 text-left font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                           {r.ticker}
                         </button>
                         {ticker === r.ticker && <span className="sr-only">(selected)</span>}
@@ -152,7 +165,7 @@ export function UniverseBrowser() {
         {data && (
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <Button size="sm" className="min-h-11" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button>
-            <span>Page {data.page} of {data.pages} · {data.total.toLocaleString()} matching symbols</span>
+            <span className="tnum">Page {data.page} of {data.pages} · {data.total.toLocaleString()} matching symbols</span>
             <Button size="sm" className="min-h-11" variant="outline" disabled={page >= data.pages} onClick={() => setPage(page + 1)}>Next</Button>
             <span className="text-xs text-muted-foreground">{data.source} {data.note}</span>
           </div>

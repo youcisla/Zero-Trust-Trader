@@ -319,3 +319,19 @@ deepseek-flash (V4.1-Flash-1214 cohort, new measurement arm, history
 not rewritten), thinking disabled, no temperature/tools. Direct API
 json_object only; strict local schema validation remains the
 json_schema equivalent — do not request unsupported modes.
+
+Sprint 7 plan — DOCS legal-labelling slice (2026-12-14, effective model
+Muse Spark): canonical register `legal-labelling.md` (AI Act Article 50
+transparency labelling; MiCA/AMF non-authorisation labelling — no
+PSCA/CASP authorisation, not AMF approved/supervised; approved EN/FR
+copy and prohibited claims), `/privacy` tracker inventory + AI
+processing disclosure, `/terms` AI-generated/MiCA-AMF/no-edge labels,
+`/mentions-legales` identity-field checklist (nothing invented),
+findings-register REG-01/06/07/08/09/11/15 notes + Sprint 7 plan.
+Docs/copy only; no count or score change claimed by this slice —
+proposed REG-07/09/11 deferred→partial only at integration after G5,
+merge only after G6. Legal classification (REG-01/03/04), owner
+identity fields and counsel review remain blockers to wider use.
+
+## Sprint 7 mega-swarm (2026-12-14, pending G5/G6)
+13 parallel worktree slices integrated: journey State & Next Safe Action, UI/unslop false-zero/skeleton/freshness, auth receipt, eToro exact scopes + aggregate/freshness API, risk concentration gate wired (gates-v3, provider-amplification guard), trace latencies/request-id, currency join, data provenance (unwired), e2e/axe harness (browser run unverified), alert delivery (unwired), ledger restore apply (owner-gated), quant trial-registry/anytime-valid/ablation (unwired methodology), legal labelling. Tests 524. Deploy precondition: confirm eToro Builders Portal registration contains openid + trade.real:read + trade.demo:read + market-data:read before deploy, verify live sign-in after. Unwired slices are not claimed live.

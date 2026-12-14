@@ -24,15 +24,19 @@
 // not a buy signal — every other gate (kill-switch, costs, news,
 // fundamentals, AI votes, durable risk state) still applies.
 //
-// WHAT THIS IS NOT: wired into /api/decision, scanning, or any route
-// by this slice, and not evidence of an edge. It cannot verify the
-// provenance of caller-supplied inputs, so the integrator MUST pin
-// them server-side, never accept them from the user: category/group
-// labels from universe metadata (splitting labels would game the
-// buckets), return series from the same price source/vintage for
-// every symbol, a broad benchmark id (not a benign hand-picked one),
-// and equity/positions from the read-only Real or paper book as
-// labelled. Real stays read-only: `accountMode: "real_read_only"`
+// WHAT THIS IS NOT: evidence of an edge. Since Sprint 7 it IS
+// wired into /api/decision as the risk_concentration gate, but
+// only through src/lib/risk-decision-gate.ts, the pinning layer
+// this header requires: category/group labels from universe
+// metadata (splitting labels would game the buckets), return
+// series aligned from the same price source/vintage for every
+// symbol, the broad ACWI benchmark pinned server-side (not a
+// benign hand-picked one), and positions from the instance paper
+// book (buys gross, sells never netted) against pinned €1,000
+// measurement equity, labelled as such — never the Real account.
+// This assessor still cannot verify provenance itself, so no
+// other caller may feed it request-supplied inputs. Real stays
+// read-only: `accountMode: "real_read_only"`
 // assesses a hypothetical candidate and can never authorise an
 // order; any live-trading mode string is invalid input. Missing,
 // stale, misaligned, constant, or otherwise invalid data vetoes —

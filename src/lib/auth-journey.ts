@@ -105,7 +105,10 @@ export function journeyState(
   return account === "demo" ? "connected-demo" : "connected-real";
 }
 
-export function firstRunChecklist(account: Account) {
+export function firstRunChecklist(
+  account: Account,
+  opts?: { expiresLabel?: string | null },
+) {
   return [
     {
       id: "mode",
@@ -128,7 +131,206 @@ export function firstRunChecklist(account: Account) {
       title: "Pick one next step",
       body: "Browse markets, ask the AI about a symbol, or read the evidence page. Paper trades are practice records, separate from eToro.",
     },
+    {
+      id: "session",
+      title: opts?.expiresLabel
+        ? `Session expires ${opts.expiresLabel}`
+        : "Session lasts about 1 hour",
+      body: "Expiry only ends this read-only view — your eToro positions do not change and nothing is traded. Reconnecting returns you to the page you were on. Disconnect revokes the token at eToro.",
+    },
   ] as const;
+}
+
+// ---------------------------------------------------------------------------
+// Auth receipt state machine (Sprint 7, UX-12 slice).
+//
+// One pure derivation for every login/auth surface, so the portal, the
+// first-run checklist and any future header agree on what state the
+// session is in. The server session (connectionAccount) is authoritative;
+// the UI toggle (selectedAccount) is only a view choice and a mismatch is
+// surfaced, never silently reset or relabelled. Expiry is a state with a
+// recovery action, not just a clock time. Nothing here enables trading.
+
+export const EXPIRING_SOON_MS = 5 * 60_000;
+
+export type AuthReceiptState =
+  | "checking"
+  | "setup-incomplete"
+  | "guest"
+  | "connect-failed"
+  | "connected-real"
+  | "connected-demo"
+  | "expiring-soon"
+  | "expired";
+
+export type AuthReceiptInput = {
+  /** undefined while the status check is still in flight. */
+  connected?: boolean;
+  /** Account stored in the server session — authoritative when present. */
+  connectionAccount?: Account | null;
+  /** Account chosen in the UI toggle — a view choice, not the session. */
+  selectedAccount?: Account | null;
+  sessionExpiresAt?: string | null;
+  needsSetup?: boolean;
+  /** Stable connect error code (e.g. etoro_token_expired), never raw text. */
+  errorCode?: string | null;
+  returnTo?: string | null;
+};
+
+export type AuthReceipt = {
+  state: AuthReceiptState;
+  headline: string;
+  detail: string;
+  /** Authoritative connected account, or null when there is no session. */
+  account: Account | null;
+  selectedAccount: Account | null;
+  /** Connected account and UI toggle disagree — must be shown, not hidden. */
+  accountMismatch: boolean;
+  /** Valid expiry instant, or null when unknown (never invented). */
+  expiresAtIso: string | null;
+  minutesRemaining: number | null;
+  recovery: {
+    action: "wait" | "finish-setup" | "connect" | "reconnect" | "none";
+    label: string;
+    /** Internal, returnTo-validated href, or null when no link applies. */
+    href: string | null;
+  };
+};
+
+function recoveryHref(account: Account, returnTo?: string | null): string {
+  return `/login?account=${account}&returnTo=${encodeURIComponent(validateReturnTo(returnTo))}`;
+}
+
+export function authReceipt(input: AuthReceiptInput, nowMs = Date.now()): AuthReceipt {
+  const selectedAccount = input.selectedAccount ?? null;
+  const expiresMs = input.sessionExpiresAt ? Date.parse(input.sessionExpiresAt) : NaN;
+  const expiresAtIso = Number.isFinite(expiresMs) ? new Date(expiresMs).toISOString() : null;
+  const minutesRemaining =
+    expiresAtIso && expiresMs > nowMs ? Math.ceil((expiresMs - nowMs) / 60_000) : null;
+  const base = { selectedAccount, expiresAtIso, minutesRemaining };
+
+  if (input.connected === undefined) {
+    return {
+      ...base, state: "checking", account: null, accountMismatch: false,
+      headline: "Checking your eToro connection…",
+      detail: "No claim is made about your account until the check returns.",
+      recovery: { action: "wait", label: "Checking…", href: null },
+    };
+  }
+
+  const account: Account | null = input.connected
+    ? (input.connectionAccount ?? "real")
+    : null;
+  const accountMismatch = Boolean(
+    account && selectedAccount && account !== selectedAccount,
+  );
+  const mismatchNote = accountMismatch
+    ? ` You are connected as ${account === "real" ? "Real" : "Demo"} but the view toggle says ${selectedAccount === "real" ? "Real" : "Demo"} — align the toggle before trusting any label.`
+    : "";
+
+  // Expiry beats a stale "connected" poll and a token-expired error code:
+  // both mean the read-only view has ended and reconnecting is the fix.
+  const expiredByClock = expiresAtIso !== null && expiresMs <= nowMs;
+  if (expiredByClock || input.errorCode === "etoro_token_expired") {
+    const recoveryAccount = account ?? input.connectionAccount ?? selectedAccount ?? "real";
+    return {
+      ...base, state: "expired", account, accountMismatch,
+      minutesRemaining: null,
+      headline: "Your eToro session has expired",
+      detail:
+        "Expiry only ends this read-only view — your eToro positions do not change and nothing was traded. Reconnect to return to the page you were on." +
+        mismatchNote,
+      recovery: {
+        action: "reconnect",
+        label: `Reconnect ${recoveryAccount === "real" ? "Real" : "Demo"}, read-only`,
+        href: recoveryHref(recoveryAccount, input.returnTo),
+      },
+    };
+  }
+
+  if (input.connected && account) {
+    const label = account === "real" ? "Real account · read-only" : "Demo account · optional";
+    if (expiresAtIso && expiresMs - nowMs <= EXPIRING_SOON_MS) {
+      return {
+        ...base, state: "expiring-soon", account, accountMismatch,
+        headline: `Connected — ${label}, expiring soon`,
+        detail:
+          `This session ends in about ${minutesRemaining} minute${minutesRemaining === 1 ? "" : "s"}. Reconnect now to keep the read-only view, or let it expire — positions do not change either way and nothing is traded.` +
+          mismatchNote,
+        recovery: {
+          action: "reconnect",
+          label: `Reconnect ${account === "real" ? "Real" : "Demo"} now, read-only`,
+          href: recoveryHref(account, input.returnTo),
+        },
+      };
+    }
+    return {
+      ...base,
+      state: account === "real" ? "connected-real" : "connected-demo",
+      account, accountMismatch,
+      headline: `Connected — ${label}`,
+      detail:
+        (expiresAtIso
+          ? "Paper trading in this app places no real orders."
+          : "Session expiry time is unknown, so none is shown. Paper trading in this app places no real orders.") +
+        mismatchNote,
+      recovery: { action: "none", label: "Continue", href: validateReturnTo(input.returnTo) },
+    };
+  }
+
+  if (input.needsSetup) {
+    return {
+      ...base, state: "setup-incomplete", account: null, accountMismatch: false,
+      headline: "eToro sign-in is not configured yet",
+      detail:
+        "The site owner needs to finish the eToro app setup before sign-in can start. You can still explore the dashboard in paper mode — no real orders are placed.",
+      recovery: { action: "finish-setup", label: "Explore in paper mode", href: "/" },
+    };
+  }
+
+  if (input.errorCode) {
+    const recoveryAccount = selectedAccount ?? "real";
+    return {
+      ...base, state: "connect-failed", account: null, accountMismatch: false,
+      headline: "Connecting to eToro did not complete",
+      detail: "Nothing was connected and nothing was traded. You can try connecting again.",
+      recovery: {
+        action: "connect",
+        label: `Try connecting ${recoveryAccount === "real" ? "Real" : "Demo"} again, read-only`,
+        href: recoveryHref(recoveryAccount, input.returnTo),
+      },
+    };
+  }
+
+  const guestAccount = selectedAccount ?? "real";
+  return {
+    ...base, state: "guest", account: null, accountMismatch: false,
+    headline: "Not connected",
+    detail:
+      "Connect eToro to see your Real balance, positions and trades here, read-only. Demo is optional. Paper trading in this app places no real orders.",
+    recovery: {
+      action: "connect",
+      label: `Sign in with eToro (${guestAccount === "real" ? "Real" : "Demo"}, read-only)`,
+      href: recoveryHref(guestAccount, input.returnTo),
+    },
+  };
+}
+
+/** Operator-only scope warning. It is instructions for whoever created the
+ *  eToro app behind this deployment, not for a guest deciding whether to
+ *  connect — showing it to every visitor is confusing copy at the exact
+ *  trust moment. Gate: only once setup is incomplete (the operator is
+ *  configuring the deployment) or a session is connected (the labelled
+ *  single-operator assumption in guards.ts). Guests on a configured
+ *  deployment never see it. */
+export const OPERATOR_SCOPE_WARNING =
+  "If you created the eToro app behind this deployment, first confirm its Builders Portal registration contains exactly the scopes this app requests: openid, etoro-public:trade.real:read, etoro-public:trade.demo:read and etoro-public:market-data:read. Requesting a scope the registration lacks fails sign-in, so confirm before deploying, verify a live sign-in, then remove every other scope (write, trading, withdrawal, money) — this app never uses them.";
+
+export function showOperatorScopeWarning(input: {
+  connected?: boolean;
+  needsSetup?: boolean;
+}): boolean {
+  return input.needsSetup === true || input.connected === true;
 }
 
 /** Honest freshness label: polling is not streaming, delayed is not live. */

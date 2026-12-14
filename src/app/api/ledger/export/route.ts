@@ -17,8 +17,8 @@ export const maxDuration = 60;
 // reject it as restorable. An invalid (e.g. legacy) row makes
 // createBackup refuse with a clear 422 for format=backup only —
 // format=json and format=csv are separate branches below and still
-// return the raw rows, so no export is lost. There is no restore
-// endpoint.
+// return the raw rows, so no export is lost. Restore is the
+// separate owner-gated POST /api/ledger/restore (dry-run default).
 export async function GET(req: Request) {
   const rl = rateLimit(req, "ledger-export", 20);
   if (!rl.ok) {

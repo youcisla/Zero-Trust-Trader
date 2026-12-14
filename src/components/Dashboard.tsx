@@ -112,7 +112,7 @@ export default function Dashboard() {
                   {scanError
                     ? `Scan unavailable: ${friendlyError(scanError, "the market scan could not be loaded.")}`
                     : top
-                      ? `${top.ticker} leads the scan at ${top.momentumPct == null ? "—" : fmtPct(top.momentumPct)} rising-trend strength (momentum); 12-month return ${top.ret12mPct == null ? "—" : fmtPct(top.ret12mPct)}. Weakest: ${bottom?.ticker} ${bottom?.momentumPct == null ? "—" : fmtPct(bottom.momentumPct)}.`
+                      ? `${top.ticker} leads the scan at ${top.momentumPct == null ? "—" : fmtPct(top.momentumPct)} rising-trend strength (momentum); 12-month return ${top.ret12mPct == null ? "—" : fmtPct(top.ret12mPct)}.${bottom ? ` Weakest: ${bottom.ticker} ${bottom.momentumPct == null ? "—" : fmtPct(bottom.momentumPct)}.` : ""}`
                       : "No scan data yet."}
                 </p>
               )}
@@ -211,11 +211,11 @@ export default function Dashboard() {
                         })
                       : `${portfolioData.summary.equityEstimate.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (currency not returned by eToro)`}
                 </div>
-                <p className="mt-1 text-sm text-muted-foreground">
+                <p className="tnum mt-1 text-sm text-muted-foreground">
                   Total value (equity estimate). Money not invested (cash){" "}
                   {portfolioData.summary.cash === null ? "—" : portfolioData.summary.cash.toFixed(2)} ·{" "}
                   {portfolioData.summary.positions.length} thing(s) you own (open positions) ·{" "}
-                  <Link href="/portfolio" className="underline">
+                  <Link href="/portfolio" className="rounded underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                     see balance &amp; trades
                   </Link>
                 </p>
@@ -284,7 +284,7 @@ export default function Dashboard() {
                 </div>
                 <div className="tnum text-lg font-bold">
                   {top ? (
-                    <Link href={`/decide/${encodeURIComponent(top.ticker)}`} className="underline-offset-4 hover:underline">
+                    <Link href={`/decide/${encodeURIComponent(top.ticker)}`} className="rounded underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                       {top.ticker} {top.momentumPct == null ? "—" : fmtPct(top.momentumPct)}
                     </Link>
                   ) : scanLoading ? (
@@ -292,8 +292,8 @@ export default function Dashboard() {
                   ) : (
                     "—"
                   )}
-                  {top &&
-                    ((top.momentumPct ?? 0) >= 0 ? (
+                  {top && top.momentumPct != null &&
+                    (top.momentumPct >= 0 ? (
                       <ArrowUpRight className="ml-1 inline size-4 text-up" aria-label="up" />
                     ) : (
                       <ArrowDownRight className="ml-1 inline size-4 text-down" aria-label="down" />
@@ -316,7 +316,7 @@ export default function Dashboard() {
         <div className="lg:col-span-2">
           <HeroChart />
           <p className="mt-2 text-sm">
-            <Link href={decideHref} className="underline underline-offset-4">
+            <Link href={decideHref} className="rounded underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               Open the {ticker} decision page — safety checks, AI votes and paper ticket →
             </Link>
           </p>
@@ -332,8 +332,9 @@ export default function Dashboard() {
               {scan ? `${available ?? scan.n} / ${universeTotal?.toLocaleString() ?? "—"}` : "Checking…"}
             </div>
             <p className="text-xs text-muted-foreground">
-              of the full catalogue — coverage, not live prices for every symbol.{" "}
-              <Link href="/markets" className="underline">Browse all markets</Link>
+              of the full catalogue — coverage, not live prices for every symbol.
+              {scan ? <> Scan as of <time dateTime={scan.as_of} className="tnum">{new Date(scan.as_of).toLocaleString()}</time>; polling every 30s, may be delayed.</> : ""}{" "}
+              <Link href="/markets" className="rounded underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Browse all markets</Link>
             </p>
           </div>
           <div>
@@ -351,8 +352,8 @@ export default function Dashboard() {
             <div className="text-lg font-bold">OFF</div>
             <p className="text-xs text-muted-foreground">
               Manual tickets only.{" "}
-              <Link href="/risk" className="underline">Risk controls</Link> ·{" "}
-              <Link href="/evidence" className="underline">Evidence</Link>
+              <Link href="/risk" className="rounded underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Risk controls</Link> ·{" "}
+              <Link href="/evidence" className="rounded underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Evidence</Link>
             </p>
           </div>
         </CardContent>

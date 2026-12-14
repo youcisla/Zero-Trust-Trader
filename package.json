@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "node --import ./scripts/test-register.mjs --test scripts/*.test.ts && node --import ./scripts/test-register.mjs scripts/test-callback.ts",
     "smoke": "node scripts/smoke.mjs",
-    "sbom": "node scripts/generate-sbom.mjs --output sbom.cdx.json"
+    "sbom": "node scripts/generate-sbom.mjs --output sbom.cdx.json",
+    "e2e": "node scripts/e2e.mjs"
   },
   "dependencies": {
     "@radix-ui/react-slot": "^1.5.3",

@@ -66,6 +66,9 @@ const GATE_LABEL: Record<string, string> = {
   deepseek: "DeepSeek vote",
   jev: "Jev probability",
   ledger_write_failed: "Ledger write failed",
+  risk_concentration: "Concentration / correlation risk",
+  risk_state_durability: "Risk state durability",
+  risk_recheck: "Risk recheck",
 };
 
 /** "12 of 40 (30%)" — every count that has a denominator shows it
@@ -178,7 +181,7 @@ export function EvidencePanel() {
 
         {store?.mode === "ephemeral" && (
           <p className="rounded-lg border border-warn/40 p-3 text-warn" role="status">
-            This ledger is ephemeral: {ev?.n_decisions ?? 0} decisions recorded on this server
+            This ledger is ephemeral: {ev ? <span className="tnum">{ev.n_decisions}</span> : "an unknown number of"} decisions recorded on this server
             instance since {new Date(store.since).toLocaleString()}
             {store.dropped_decisions > 0
               ? ` (${store.dropped_decisions} oldest dropped at the cap)`

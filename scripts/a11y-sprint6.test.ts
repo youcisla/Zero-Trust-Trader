@@ -39,9 +39,10 @@ test("UX-15 slice: sort select has the same focus ring as the search input", () 
   assert.ok(body.includes('<label className="sr-only" htmlFor="universe-sort">Sort</label>'));
   assert.ok(classAfter('id="universe-sort"').includes(RING), "sort select missing focus ring");
   assert.ok(classAfter('id="universe-q"').includes(RING), "search input missing focus ring");
-  // Same height as the search input beside it — one control row, one size.
-  assert.ok(classAfter('id="universe-sort"').includes("h-10"));
-  assert.ok(classAfter('id="universe-q"').includes("h-10"));
+  // Same height as the search input beside it — one control row, one size
+  // (h-11 = 44px target since Sprint 7, UX-15).
+  assert.ok(classAfter('id="universe-sort"').includes("h-11"));
+  assert.ok(classAfter('id="universe-q"').includes("h-11"));
 });
 
 test("UX-15 slice: no focusable element in UniverseBrowser drops its outline without the ring", () => {

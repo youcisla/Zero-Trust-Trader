@@ -1,31 +1,77 @@
 import type { Metadata } from "next";
 export const metadata: Metadata = { title: "Privacy — Zero-Trust Trader" };
-// Placeholder pending legal review (REG-06): factual description of
-// what the code does today, not a legal conclusion.
+// Draft pending legal review (REG-06/07): factual description of what
+// the code does today, not a legal conclusion. Canonical labelling
+// register: docs/ztt-2.0/legal-labelling.md (Sprint 7).
 export default function PrivacyPage() {
   return (
     <article className="mx-auto max-w-3xl space-y-4 text-sm leading-6">
       <h1 className="text-2xl font-semibold tracking-tight">Privacy</h1>
       <p className="rounded-lg border border-warn/40 p-3">
         Draft for legal review — not yet a final privacy notice. Do not rely on it as one.
+        Controller identity, retention periods and a rights contact still have to be completed
+        by the owner and checked by counsel before any wider use.
       </p>
+      <h2 className="text-base font-semibold">What the app does today</h2>
       <p>
-        What the app does today: eToro sign-in uses OAuth; the access token is kept only in an
-        encrypted, httpOnly cookie in your browser and is used to read your own portfolio
-        (Real read-only by default, Demo optional). The app places no orders and moves no money.
+        eToro sign-in uses OAuth; the access token is kept only in an encrypted, httpOnly cookie
+        in your browser and is used to read your own portfolio (Real read-only by default, Demo
+        optional). The app places no orders and moves no money. Disconnecting deletes the cookie
+        and asks eToro to revoke the token.
       </p>
       <p>
         Decision requests are recorded in a measurement ledger (symbol, gate results, AI verdict
-        hashes, costs) with no account identifiers, session data or raw headlines. Paper trades
-        and activity are in-memory per server instance unless durable storage is provisioned.
-        Theme and Real/Demo choice are stored in your browser local storage.
+        hashes, model/prompt versions, costs) with no account identifiers, session data or raw
+        headlines. Paper trades and activity are in-memory per server instance unless durable
+        storage is provisioned. Sanitised, bounded client-error and security (CSP) reports may
+        be logged without cookies or account data; rate limiting uses your IP address
+        transiently.
       </p>
+      <h2 className="text-base font-semibold">Cookies and browser storage</h2>
+      <ul className="list-disc space-y-1 pl-5">
+        <li>
+          <code>ztt_etoro</code> cookie (httpOnly, Secure, SameSite=Lax, 1 hour) — encrypted
+          eToro session so you stay signed in.
+        </li>
+        <li>
+          <code>ztt_oauth</code> cookie (httpOnly, Secure, SameSite=Lax, 10 minutes, sign-in
+          path only) — signed sign-in state that protects the OAuth redirect.
+        </li>
+        <li>
+          <code>ztt-theme</code> and <code>ztt-account-v2</code> in local storage — your theme
+          and Real/Demo view choice, kept until you clear site data (disconnect clears the
+          account choice).
+        </li>
+        <li>
+          <code>ztt-journey-v1</code> in local storage — first/last visit, recent symbols you
+          viewed, and last-known connection account (Real/Demo), emergency-stop and AI-readiness
+          state, so the app can show what changed since your last visit. No balances, positions
+          or secrets. Kept until you use “Clear saved journey”, clear site data, or disconnect
+          (disconnect clears it).
+        </li>
+        <li>A session-storage timestamp on error pages, only to stop reload loops.</li>
+      </ul>
+      <p>
+        No analytics or advertising tracker is used in the app today. Whether each item above
+        is exempt from consent is still under legal review; this list is disclosure, not that
+        conclusion.
+      </p>
+      <h2 className="text-base font-semibold">AI processing</h2>
+      <p>
+        When you ask for a decision, gate context — including sanitised news headlines — is sent
+        to DeepSeek and to Jev via OpenRouter for an AI vote. Account identifiers, session data
+        and your eToro portfolio are not sent; an aggregate concentration summary of the
+        in-app paper book (counts and percentages only, no symbols) may be included. AI output is labelled as AI-generated where it is shown
+        and can be wrong; deterministic safety checks and a Risk veto decide, and no AI alone
+        approves or places a trade.
+      </p>
+      <h2 className="text-base font-semibold">Third parties</h2>
       <p>
         Third parties involved when you use the app: eToro (sign-in/portfolio), Yahoo Finance
         (prices/news), Google News (headlines), SEC EDGAR (filings), DeepSeek and Jev via
-        OpenRouter (AI votes on gate context, which includes sanitised headlines), Vercel
-        (hosting), and Upstash if durable storage is provisioned. A processor/transfer map and
-        retention periods still need legal review before any wider use.
+        OpenRouter (AI votes), Vercel (hosting), and Upstash if durable storage is provisioned.
+        A processor/transfer map, retention periods and data-subject-rights details still need
+        legal review before any wider use.
       </p>
     </article>
   );

@@ -102,6 +102,55 @@ export function sanitizeRequestId(value: unknown): string | null {
   return sanitizeCorrelationId(value);
 }
 
+/** Sanitised request id from inbound headers (Sprint 7, OBS-02):
+ *  a valid x-correlation-id wins, else a valid x-request-id (same
+ *  precedence as log.ts correlationIdFromHeaders), else null.
+ *  Unlike that helper this never mints an id — the trace records
+ *  the caller's id when they supplied a usable one and honestly
+ *  records null otherwise; an invalid/secret-shaped value is
+ *  discarded, never echoed or truncated. Never throws. */
+export function requestIdFromHeaders(
+  headers: { get: (name: string) => string | null | undefined } | null | undefined,
+): string | null {
+  try {
+    if (!headers || typeof headers.get !== "function") return null;
+    return (
+      sanitizeRequestId(headers.get("x-correlation-id")) ??
+      sanitizeRequestId(headers.get("x-request-id"))
+    );
+  } catch {
+    return null;
+  }
+}
+
+/** Measured leg latency in whole ms from two clock readings
+ *  (Sprint 7, OBS-02), or null when the measurement is unusable:
+ *  non-finite/non-number readings, a clock that went backwards, or
+ *  a duration over MAX_LEG_LATENCY_MS are rejected, never clamped
+ *  or invented. Fractional readings floor to whole ms — the leg
+ *  took at least that long; nothing is rounded up. */
+export function legLatencyMs(startedAt: unknown, endedAt: unknown): number | null {
+  if (typeof startedAt !== "number" || typeof endedAt !== "number") return null;
+  if (!Number.isFinite(startedAt) || !Number.isFinite(endedAt)) return null;
+  const elapsed = Math.floor(endedAt - startedAt);
+  return elapsed < 0 || elapsed > MAX_LEG_LATENCY_MS ? null : elapsed;
+}
+
+/** Run one decision leg and measure its wall-clock latency.
+ *  The value (or thrown error) passes through untouched — timing
+ *  never changes leg behaviour; a leg that throws aborts the
+ *  decision as before, so no latency is recorded for it. Legs that
+ *  never run are simply never measured and stay latency_ms: null
+ *  in the trace, never 0. `now` is a test seam. */
+export async function measureLeg<T>(
+  run: () => Promise<T> | T,
+  now: () => number = () => performance.now(),
+): Promise<{ value: T; latency_ms: number | null }> {
+  const startedAt = now();
+  const value = await run();
+  return { value, latency_ms: legLatencyMs(startedAt, now()) };
+}
+
 export type AppBuildInfo = { app_version: string | null; commit_sha: string | null };
 
 /** Build identity from an env record. Only these keys are read —

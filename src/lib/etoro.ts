@@ -16,12 +16,77 @@ import { portfolioInstrumentIds, summarizePortfolio, type PortfolioSummary } fro
 export const DISCOVERY_URL = "https://www.etoro.com/.well-known/openid-configuration";
 export const DEMO_PORTFOLIO = "https://public-api.etoro.com/api/v1/trading/info/demo/portfolio";
 export const REAL_PORTFOLIO = "https://public-api.etoro.com/api/v1/trading/info/portfolio";
+export const DEMO_AGGREGATE = "https://public-api.etoro.com/api/v1/trading/info/demo/aggregate-portfolio";
+export const REAL_AGGREGATE = "https://public-api.etoro.com/api/v1/trading/info/aggregate-portfolio";
+
+/**
+ * Exact OAuth scopes requested at sign-in (verified against eToro's
+ * primary API portal, OpenAPI v1.461.0, 2026-12-14). Each operation
+ * lists alternative scopes and a token needs only ONE of them:
+ * - Real portfolio + Real aggregate: `etoro-public:trade.real:read`
+ *   (portfolio also accepts real:read; aggregate accepts ONLY
+ *   trade.real:read, so requesting both pairs would be broader).
+ * - Demo portfolio + Demo aggregate: `etoro-public:trade.demo:read`.
+ * - Instrument names/rates enrichment: `etoro-public:market-data:read`.
+ * `etoro-public:money.balance:read` is NOT requested: it gates only
+ * the aggregated-balances endpoint, which this app does not call —
+ * balances come from the portfolio/aggregate reads above. No write,
+ * trading, transfer or withdrawal scope is ever requested, and there
+ * is no order endpoint for one to be exercised through. The portal
+ * app registration must contain exactly these scopes; requesting a
+ * scope the registration lacks fails authorization, so update the
+ * registration before deploying a scope change (docs/etoro-integration.md).
+ */
+export const ETORO_OAUTH_SCOPES = [
+  "openid",
+  "etoro-public:trade.real:read",
+  "etoro-public:trade.demo:read",
+  "etoro-public:market-data:read",
+] as const;
+export const ETORO_SCOPE_PARAM = ETORO_OAUTH_SCOPES.join(" ");
+export const ETORO_SCOPE_GUIDANCE =
+  "Narrow the eToro app registration (Builders Portal) to exactly: " +
+  ETORO_OAUTH_SCOPES.join(", ") +
+  ". Remove every write/trading/transfer/withdrawal scope and " +
+  "etoro-public:money.balance:read (unused). Then rotate the client secret.";
+
+/** Portfolio polling is 30 s in the UI; three missed polls = stale. */
+export const ETORO_STALE_AFTER_SECONDS = 90;
+
+/** Freshness of a fetched-at / snapshot timestamp. Unknown or
+ *  future-dated (>60 s clock skew) timestamps are stale, never fresh. */
+export function etoroFreshness(
+  iso: string | null | undefined,
+  nowMs = Date.now(),
+): { ageSeconds: number | null; stale: boolean; staleAfterSeconds: number } {
+  const t = typeof iso === "string" ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(t)) return { ageSeconds: null, stale: true, staleAfterSeconds: ETORO_STALE_AFTER_SECONDS };
+  const ageSeconds = Math.round((nowMs - t) / 1000);
+  if (ageSeconds < -60) return { ageSeconds: null, stale: true, staleAfterSeconds: ETORO_STALE_AFTER_SECONDS };
+  const age = Math.max(0, ageSeconds);
+  return { ageSeconds: age, stale: age > ETORO_STALE_AFTER_SECONDS, staleAfterSeconds: ETORO_STALE_AFTER_SECONDS };
+}
+
+/** Error taxonomy: category drives UI recovery, retryable drives
+ *  whether an automatic/manual retry can plausibly succeed. */
+export type EtoroErrorCategory =
+  | "auth_expired" | "forbidden_scope" | "rate_limited"
+  | "provider_unavailable" | "network" | "bad_response"
+  | "bad_request" | "not_found" | "request_failed";
 
 /** Typed eToro error: status + a human message the UI can show as-is. */
 export class EtoroError extends Error {
   status: number; code: string;
-  constructor(status: number, code: string, message: string) {
+  category: EtoroErrorCategory; retryable: boolean;
+  retryAfterSeconds: number | null;
+  constructor(
+    status: number, code: string, message: string,
+    opts: { category?: EtoroErrorCategory; retryable?: boolean; retryAfterSeconds?: number | null } = {},
+  ) {
     super(message); this.status = status; this.code = code;
+    this.category = opts.category ?? "request_failed";
+    this.retryable = opts.retryable ?? false;
+    this.retryAfterSeconds = opts.retryAfterSeconds ?? null;
   }
 }
 export function etoroHumanError(status: number, what: string): EtoroError {
@@ -31,16 +96,28 @@ export function etoroHumanError(status: number, what: string): EtoroError {
   if (!Number.isInteger(status)) status = 0;
   if (status === 401)
     return new EtoroError(status, "etoro_token_expired",
-      "Your eToro sign-in expired or was revoked. Please sign in again — nothing was traded.");
+      "Your eToro sign-in expired or was revoked. Please sign in again — nothing was traded.",
+      { category: "auth_expired" });
   if (status === 403)
     return new EtoroError(status, "etoro_forbidden",
-      "eToro refused this read (HTTP 403). This is usually app scopes, not expiry: the app may not be allowed this data. Nothing was traded.");
+      "eToro refused this read (HTTP 403). This is usually app scopes, not expiry: the app may not be allowed this data. Nothing was traded.",
+      { category: "forbidden_scope" });
   if (status === 429)
     return new EtoroError(status, "etoro_rate_limited",
-      "eToro rate limit hit. Wait a minute and try again; your portfolio is unchanged.");
+      "eToro rate limit hit. Wait a minute and try again; your portfolio is unchanged.",
+      { category: "rate_limited", retryable: true });
+  if (status === 400 || status === 422)
+    return new EtoroError(status, "etoro_bad_request",
+      `eToro rejected the request (HTTP ${status}) while loading ${what}. Nothing was traded.`,
+      { category: "bad_request" });
+  if (status === 404)
+    return new EtoroError(status, "etoro_not_found",
+      `eToro could not find the account data (HTTP 404) while loading ${what}. Nothing was traded.`,
+      { category: "not_found" });
   if (status >= 500)
     return new EtoroError(status, "etoro_unavailable",
-      `eToro is unavailable right now (HTTP ${status}) while loading ${what}. Try again shortly.`);
+      `eToro is unavailable right now (HTTP ${status}) while loading ${what}. Try again shortly.`,
+      { category: "provider_unavailable", retryable: true });
   return new EtoroError(status, "etoro_request_failed",
     `eToro request failed (HTTP ${status}) while loading ${what}.`);
 }
@@ -206,15 +283,15 @@ async function etoroGet(accessToken: string, url: string, what = "data"): Promis
   // The token becomes a Bearer header: reject anything that could
   // smuggle header lines, and only ever call the pinned public API.
   if (typeof accessToken !== "string" || !accessToken || accessToken.length > 8192 || hasControlOrSpace(accessToken))
-    throw new EtoroError(401, "etoro_token_expired", "Your eToro sign-in expired or was revoked. Please sign in again — nothing was traded.");
+    throw new EtoroError(401, "etoro_token_expired", "Your eToro sign-in expired or was revoked. Please sign in again — nothing was traded.", { category: "auth_expired" });
   let target: URL;
   try {
     target = new URL(url);
   } catch {
-    throw new EtoroError(0, "etoro_bad_request", "Could not load eToro data. Please try again.");
+    throw new EtoroError(0, "etoro_bad_request", "Could not load eToro data. Please try again.", { category: "bad_request" });
   }
   if (target.protocol !== "https:" || target.hostname !== "public-api.etoro.com")
-    throw new EtoroError(0, "etoro_bad_request", "Could not load eToro data. Please try again.");
+    throw new EtoroError(0, "etoro_bad_request", "Could not load eToro data. Please try again.", { category: "bad_request" });
   let res: Response;
   try {
     res = await fetch(target, {
@@ -222,13 +299,23 @@ async function etoroGet(accessToken: string, url: string, what = "data"): Promis
       signal: AbortSignal.timeout(15000),
     });
   } catch {
-    throw new EtoroError(0, "etoro_network", `Could not reach eToro while loading ${what}. Check your connection and try again.`);
+    throw new EtoroError(0, "etoro_network", `Could not reach eToro while loading ${what}. Check your connection and try again.`,
+      { category: "network", retryable: true });
   }
-  if (!res.ok) throw etoroHumanError(res.status, what);
+  if (!res.ok) {
+    const err = etoroHumanError(res.status, what);
+    // eToro documents Retry-After (seconds) on 429; surface a bounded
+    // value so the UI can wait honestly instead of guessing a minute.
+    const retryAfter = Number(res.headers?.get?.("retry-after"));
+    if (Number.isFinite(retryAfter) && retryAfter > 0)
+      err.retryAfterSeconds = Math.min(3600, Math.ceil(retryAfter));
+    throw err;
+  }
   try {
     return await res.json();
   } catch {
-    throw new EtoroError(502, "etoro_bad_response", `eToro returned an unreadable response while loading ${what}. Try again shortly.`);
+    throw new EtoroError(502, "etoro_bad_response", `eToro returned an unreadable response while loading ${what}. Try again shortly.`,
+      { category: "bad_response", retryable: true });
   }
 }
 
@@ -449,6 +536,101 @@ export function sanitizeEtoroPortfolio(raw: unknown): SanitizedEtoroPortfolio {
   };
 }
 
+// --- Aggregate-portfolio sanitiser --------------------------------------
+// GET /api/v1/trading/info/{demo/,}aggregate-portfolio (primary docs
+// verified 2026-12-14, OpenAPI v1.461.0): account totals with defined
+// semantics (availableCash = balance − frozenCash reserved for pending
+// orders; totalValue = availableCash + totalUsedMargin + currentPnl),
+// per-instrument aggregates, mirror aggregates, and `timestamp` = when
+// eToro calculated the snapshot. Same SEC-09 rule as the portfolio:
+// allowlist only — `cid` and `mirrorId` (account/copy-trader identity)
+// never reach the browser. Missing fields stay absent, never invented.
+
+export type EtoroAggregate = {
+  /** eToro snapshot-calculation time (ISO), null if not returned/valid. */
+  snapshotAt: string | null;
+  accountCurrency: string | null;
+  accountTotals: Record<string, number>;
+  instrumentAggregates: Record<string, unknown>[];
+  mirrors: { totals: Record<string, number>; instrumentAggregates: Record<string, unknown>[] }[];
+  truncated: boolean;
+};
+
+const AGGREGATE_TOTAL_KEYS = [
+  "accountAvailableCash", "accountFrozenCash", "accountCurrentPnl",
+  "accountTotalValue", "accountTotalUsedMargin", "accountBalance",
+];
+const AGGREGATE_INSTRUMENT_KEYS = [
+  "totalMarginAccountCurrency", "totalFeesAcctCcy", "totalTaxesAcctCcy",
+  "accountCurrencyRoePercent", "netUnits", "netCurrentExposureAccountCurrency",
+  "netInitialExposureAccountCurrency", "accountCurrencyReturn",
+  "liquidationValueAccountCurrency", "avgLeverage", "avgOpenRate",
+];
+
+function sanitizeAggregateInstrument(v: unknown): Record<string, unknown> | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const row = v as Obj;
+  const out: Obj = {};
+  if (Number.isInteger(row.instrumentId) && (row.instrumentId as number) > 0)
+    out.instrumentId = row.instrumentId;
+  if (typeof row.assetCurrency === "string" && /^[A-Za-z]{3}$/.test(row.assetCurrency.trim()))
+    out.assetCurrency = row.assetCurrency.trim().toUpperCase();
+  pickNums(row, AGGREGATE_INSTRUMENT_KEYS, out);
+  return out;
+}
+
+export function sanitizeEtoroAggregate(raw: unknown): EtoroAggregate {
+  const root = asObj(raw);
+  const totals: Record<string, number> = {};
+  pickNums(asObj(root.accountTotals), AGGREGATE_TOTAL_KEYS, totals);
+  const ts = typeof root.timestamp === "string" && Number.isFinite(Date.parse(root.timestamp))
+    ? new Date(root.timestamp).toISOString() : null;
+  const currency = typeof root.accountCurrency === "string" &&
+    /^[A-Za-z]{3}$/.test(root.accountCurrency.trim())
+    ? root.accountCurrency.trim().toUpperCase() : null;
+  const instruments = asArr(root.instrumentAggregates, MAX_PORTFOLIO_ROWS)
+    .map(sanitizeAggregateInstrument)
+    .filter((r): r is Record<string, unknown> => r !== null);
+  let truncated = capHit(root.instrumentAggregates, MAX_PORTFOLIO_ROWS) ||
+    capHit(root.mirrors, MAX_MIRRORS);
+  const mirrors = asArr(root.mirrors, MAX_MIRRORS).map((m) => {
+    const mirror = asObj(m);
+    const mirrorTotals: Record<string, number> = {};
+    pickNums(mirror, ["mirrorAvailableCash", "mirrorClosedPositionsPnl"], mirrorTotals);
+    pickNums(asObj(mirror.mirrorTotals),
+      ["mirrorNetFunding", "mirrorPositionsPnl", "mirrorLiquidationValue",
+       "mirrorPositionsPnlPercent", "mirrorActiveMargin"], mirrorTotals);
+    if (capHit(mirror.instrumentAggregates, MAX_PORTFOLIO_ROWS)) truncated = true;
+    return {
+      totals: mirrorTotals,
+      instrumentAggregates: asArr(mirror.instrumentAggregates, MAX_PORTFOLIO_ROWS)
+        .map(sanitizeAggregateInstrument)
+        .filter((r): r is Record<string, unknown> => r !== null),
+    };
+  });
+  return {
+    snapshotAt: ts, accountCurrency: currency, accountTotals: totals,
+    instrumentAggregates: instruments, mirrors, truncated,
+  };
+}
+
+function aggregateUrl(account: "demo" | "real"): string {
+  if (account !== "demo" && account !== "real")
+    throw new EtoroError(400, "bad_account", "account must be real or demo", { category: "bad_request" });
+  return account === "demo" ? DEMO_AGGREGATE : REAL_AGGREGATE;
+}
+
+/** Aggregate totals read, sanitised for the browser. Read-only; needs
+ *  etoro-public:trade.{real,demo}:read (see ETORO_OAUTH_SCOPES). */
+export async function fetchAggregate(
+  accessToken: string,
+  account: "demo" | "real",
+): Promise<EtoroAggregate> {
+  return sanitizeEtoroAggregate(
+    await etoroGet(accessToken, aggregateUrl(account), "your aggregate portfolio"),
+  );
+}
+
 function portfolioUrl(account: "demo" | "real"): string {
   if (account !== "demo" && account !== "real")
     throw new EtoroError(400, "bad_account", "account must be real or demo");
@@ -512,11 +694,25 @@ export async function fetchPortfolioSummary(
   raw: SanitizedEtoroPortfolio;
   portfolio: SanitizedEtoroPortfolio;
   summary: PortfolioSummary;
+  /** When the portfolio read completed (not after enrichment). */
   fetchedAt: string;
+  /** Best-effort aggregate totals; null + warning when unavailable
+   *  (e.g. token lacks trade.*:read) — breakdown still served. */
+  aggregate: EtoroAggregate | null;
   warnings: string[];
 }> {
   const warnings: string[] = [];
   const raw = await fetchPortfolioRaw(accessToken, account);
+  const fetchedAt = new Date().toISOString();
+  let aggregate: EtoroAggregate | null = null;
+  try {
+    aggregate = await fetchAggregate(accessToken, account);
+  } catch (e) {
+    const code = e instanceof EtoroError ? e.code : "etoro_failed";
+    warnings.push(
+      `Aggregate account totals unavailable from eToro (${code}); showing the portfolio breakdown only.`,
+    );
+  }
   // Enrich open + mirror + pending + closed instruments, not just open
   // positions, so pending/closed rows get symbol/name too.
   const ids = portfolioInstrumentIds(raw);
@@ -550,7 +746,8 @@ export async function fetchPortfolioSummary(
     raw: portfolio,
     portfolio,
     summary: summarizePortfolio(raw, instruments, rates),
-    fetchedAt: new Date().toISOString(),
+    fetchedAt,
+    aggregate,
     warnings,
   };
 }

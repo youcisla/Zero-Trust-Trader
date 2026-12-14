@@ -63,7 +63,7 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
             value={input}
             onChange={(e) => setInput(e.target.value.toUpperCase())}
             placeholder="USO, AI.PA, PSX…"
-            className="h-10 w-40 rounded-md border border-input bg-transparent px-3 text-sm tnum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="h-11 w-40 rounded-md border border-input bg-transparent px-3 text-sm tnum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
           <Button type="submit" className="min-h-11" disabled={ask.isPending}>
             {ask.isPending ? <Loader2 className="animate-spin motion-reduce:animate-none" /> : <ArrowRight />}

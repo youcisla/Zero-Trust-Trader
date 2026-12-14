@@ -2,7 +2,10 @@ import { NextResponse } from "next/server";
 import { searchUniverse, UNIVERSE_COUNTS } from "@/lib/universe";
 import { scanInstruments } from "@/lib/yahoo";
 import { rateLimit, NO_STORE } from "@/lib/ratelimit";
-import { summarizeCostEligibility } from "@/lib/cost-eligibility";
+import {
+  summarizeCostEligibilityWithJoinedCurrency,
+  type CurrencySourceRow,
+} from "@/lib/cost-eligibility";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -30,9 +33,18 @@ export async function GET(req: Request) {
   // available = priced, unavailable[] = failures with errors.
   let available = 0;
   let unavailable: { ticker: string; error: string | null }[] = [];
+  // PERF-07 currency source: Yahoo chart meta.currency carried on each
+  // scan row (yahoo.ts parseYahooChart -> fetchCloses -> scanOne).
+  // Only successfully scanned rows join — an unavailable row's
+  // currency (usually null) is not treated as verified, and no extra
+  // catalogue-wide fan-out is fired to widen coverage.
+  let currencySource: CurrencySourceRow[] = [];
   if (withPrices) {
     const rows = await scanInstruments(slice);
     available = rows.filter((r) => r.available).length;
+    currencySource = rows
+      .filter((r) => r.available)
+      .map((r) => ({ symbol: r.ticker, currency: r.currency }));
     unavailable = rows.filter((r) => !r.available).map((r) => ({ ticker: r.ticker, error: r.error ?? null }));
     items = rows;
     if (sort === "momentum") items = [...rows].sort((a, b) =>
@@ -45,11 +57,18 @@ export async function GET(req: Request) {
     status: "ok", source: "Catalogue: Yahoo Finance symbols. Prices: Yahoo Finance chart API (no key). eToro market-data enriches portfolio instruments when connected.",
     q, category, page, pageSize, total, pages: Math.max(1, Math.ceil(total / pageSize)),
     counts: UNIVERSE_COUNTS, scanned, requested: scanned, available, unavailable,
-    // PERF-07: honest cost-gate eligibility over the filtered catalogue.
-    // Catalogue rows carry no currency, so eligible stays 0 with
-    // currency_unknown reasons until a currency source is joined —
-    // never inferred from symbol suffixes. Schedule unverified.
-    cost_eligibility: summarizeCostEligibility(all.map((i) => ({ symbol: i.symbol, category: i.category, kind: i.kind }))),
+    // PERF-07: honest cost-gate eligibility over the filtered catalogue,
+    // with currency joined by exact symbol from the scanned page rows
+    // above (Yahoo meta.currency). Without withPrices=1 nothing is
+    // joined and eligible stays 0 with currency_unknown reasons; with
+    // it, eligible is the confirmed subset among joined rows and
+    // currency_join reports coverage — never inferred from symbol
+    // suffixes, schedule still unverified.
+    cost_eligibility: summarizeCostEligibilityWithJoinedCurrency(
+      all.map((i) => ({ symbol: i.symbol, category: i.category, kind: i.kind })),
+      currencySource,
+      { source: withPrices ? "yahoo_chart_meta" : "none" },
+    ),
     scanned_of: scanned,
     universe_total: UNIVERSE_COUNTS.all, catalogue_total: UNIVERSE_COUNTS.all,
     items, as_of: new Date().toISOString(),
