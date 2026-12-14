@@ -9,6 +9,7 @@ import { useEffect } from "react";
 import {
   RELOAD_GUARD_KEY,
   isChunkLoadError,
+  reportClientError,
   shouldAutoReload,
 } from "@/lib/client-errors";
 
@@ -22,6 +23,10 @@ export default function ErrorPage({
   const chunkError = isChunkLoadError(error);
 
   useEffect(() => {
+    // OBS-05: bounded, sanitised beacon (no stack/query/account data)
+    // so client errors are visible server-side. Sent before any
+    // chunk-error auto-reload; sendBeacon survives the reload.
+    reportClientError(error, "route");
     if (!chunkError) return;
     let last: number | null = null;
     try {

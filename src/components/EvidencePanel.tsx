@@ -6,6 +6,7 @@
 // Data: GET /api/ledger/evidence (public summary, no account data).
 // Export + outcome marking need a signed-in session (server enforces).
 
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, FlaskConical, RefreshCw } from "lucide-react";
 import { api } from "@/lib/client";
@@ -67,6 +68,19 @@ const GATE_LABEL: Record<string, string> = {
   ledger_write_failed: "Ledger write failed",
 };
 
+/** "12 of 40 (30%)" — every count that has a denominator shows it
+ *  (UX-09); counts without a known denominator stay bare, never faked. */
+function ofTotal(n: number, total: number): string {
+  if (total <= 0) return `${n} of ${total}`;
+  return `${n} of ${total} (${Math.round((n / total) * 100)}%)`;
+}
+
+function formatAsOf(iso: string | undefined): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d.toLocaleString();
+}
+
 function Skeleton() {
   return (
     <div className="space-y-3" aria-busy="true" aria-label="Loading evidence">
@@ -94,6 +108,22 @@ export function EvidencePanel() {
 
   const ev = q.data?.evidence;
   const store = q.data?.store;
+  const asOf = formatAsOf(q.data?.as_of);
+  // UX-16: say when the panel is offline / refreshing / stale instead
+  // of silently showing old numbers.
+  const [online, setOnline] = useState(true);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => {
+      window.removeEventListener("online", update);
+      window.removeEventListener("offline", update);
+    };
+  }, []);
+  const stale =
+    q.data != null && q.dataUpdatedAt > 0 && Date.now() - q.dataUpdatedAt > 150_000;
 
   return (
     <Card id="evidence">
@@ -126,6 +156,26 @@ export function EvidencePanel() {
           </div>
         )}
 
+        {q.data && (
+          <p className="text-muted-foreground" aria-live="polite">
+            {asOf ? (
+              <>
+                Evidence as of{" "}
+                <time dateTime={q.data.as_of}>{asOf}</time>
+                {" · refreshes every minute"}
+              </>
+            ) : (
+              "Evidence timestamp unavailable"
+            )}
+            {q.isFetching && !q.isLoading ? " · Refreshing…" : ""}
+            {!online
+              ? " · You appear to be offline — showing the last loaded evidence."
+              : stale
+                ? ` · This may be stale — last successful refresh ${new Date(q.dataUpdatedAt).toLocaleTimeString()}.`
+                : ""}
+          </p>
+        )}
+
         {store?.mode === "ephemeral" && (
           <p className="rounded-lg border border-warn/40 p-3 text-warn" role="status">
             This ledger is ephemeral: {ev?.n_decisions ?? 0} decisions recorded on this server
@@ -151,10 +201,12 @@ export function EvidencePanel() {
           <>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {[
-                ["Decisions recorded", ev.n_decisions],
-                ["Paper BUY suggestions", ev.n_buy],
-                ["Do-not-trade", ev.n_no_trade],
-                ["Outcomes measured", ev.n_outcomes],
+                ["Decisions recorded", String(ev.n_decisions)],
+                ["Paper BUY suggestions", ofTotal(ev.n_buy, ev.n_decisions)],
+                ["Do-not-trade", ofTotal(ev.n_no_trade, ev.n_decisions)],
+                // Outcome rows span 1/5/21/63-day horizons, so there is
+                // no honest per-decision denominator — label, don't fake.
+                ["Outcome rows measured", String(ev.n_outcomes)],
               ].map(([label, n]) => (
                 <div key={label} className="rounded-lg border p-3">
                   <div className="text-lg font-semibold tnum">{n}</div>
@@ -173,10 +225,10 @@ export function EvidencePanel() {
               <h3 className="font-medium">Would the checks alone have done as well?</h3>
               <p className="text-muted-foreground">{ev.ablation.note}</p>
               <ul className="list-inside list-disc text-muted-foreground">
-                <li>Checks only would have said BUY {ev.ablation.counts.gates_only_buy} times</li>
-                <li>Checks + DeepSeek: {ev.ablation.counts.gates_deepseek_buy}</li>
-                <li>Checks + Jev: {ev.ablation.counts.gates_jev_buy}</li>
-                <li>Full bot (both AI votes): {ev.ablation.counts.full_buy}</li>
+                <li>Checks only would have said BUY {ofTotal(ev.ablation.counts.gates_only_buy, ev.n_decisions)} times</li>
+                <li>Checks + DeepSeek: {ofTotal(ev.ablation.counts.gates_deepseek_buy, ev.n_decisions)}</li>
+                <li>Checks + Jev: {ofTotal(ev.ablation.counts.gates_jev_buy, ev.n_decisions)}</li>
+                <li>Full bot (both AI votes): {ofTotal(ev.ablation.counts.full_buy, ev.n_decisions)}</li>
                 <li>
                   Resolved after 21 trading days: {ev.ablation.resolved_21d.n} — results are
                   compared only once at least 50 have resolved.
@@ -210,7 +262,7 @@ export function EvidencePanel() {
                 <ul className="list-inside list-disc text-muted-foreground">
                   {ev.top_failed_gates.map((g) => (
                     <li key={g.gate}>
-                      {GATE_LABEL[g.gate] ?? g.gate}: {g.n} times
+                      {GATE_LABEL[g.gate] ?? g.gate}: {ofTotal(g.n, ev.n_decisions)} decisions
                     </li>
                   ))}
                 </ul>

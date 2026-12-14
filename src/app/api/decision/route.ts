@@ -240,7 +240,7 @@ export async function GET(req: Request) {
     threshold: 0,
     detail:
       news.total === 0
-        ? "0 headlines found — no news evidence, gate fails (absence is not neutral)"
+        ? `0 fresh headlines (considered ${news.headlinesConsidered}, stale excluded ${news.staleExcluded}, duplicates removed ${news.duplicatesRemoved}, max age ${news.maxHeadlineAgeHours}h) — no news evidence, gate fails (absence is not neutral)`
         : `sentiment ${news.sentimentScore} from ${news.total} headlines (keyword count — noisy, not a fact)`,
   });
 

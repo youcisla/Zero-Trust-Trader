@@ -11,9 +11,18 @@ export const maxDuration = 60;
 // price basis: adjclose-to-adjclose from the entry day, not a fill;
 // ACWI benchmark leg always converted USD->EUR; idempotent, honest
 // nulls/skips). Write operation:
-// requires a connected session or CRON_SECRET bearer. Bounded to 40
-// symbols per run. No new cron is assumed; call this from the existing
-// daily job or manually from the Evidence panel when signed in.
+// requires a connected session or CRON_SECRET bearer. Oldest pending
+// first, bounded to 40 productive symbols per run — productive means
+// a symbol actually resolved a horizon, so dead/no-data/not-due/
+// transiently-blocked symbols do not consume the slice (attempts
+// hard-capped). Transient benchmark/FX/adjclose gaps defer without
+// appending, so a later run can still mark them; corrupt decision
+// rows are contained per decision. The response always reports
+// pending/deferred/remaining counts, per-reason unmarkable counts,
+// dead-letter candidates and read-window truncation — nothing is
+// silently skipped (AUTO-06/EXE-04). No new cron is assumed; call
+// this from the existing daily job or manually from the Evidence
+// panel when signed in.
 async function runMarking(req: Request, viaCron: boolean) {
   const rl = rateLimit(req, "ledger-mark", 10);
   if (!rl.ok) {
@@ -33,12 +42,31 @@ async function runMarking(req: Request, viaCron: boolean) {
   const store = getLedgerStore();
   // Deadline budget inside maxDuration=60: partial progress is
   // reported, never a platform kill mid-write (AUTO-03).
-  const result = await markOutcomes({ store, deadlineMs: 45_000 });
+  let result;
+  try {
+    result = await markOutcomes({ store, deadlineMs: 45_000 });
+  } catch {
+    // Unexpected failure (e.g. store read). Partial progress is
+    // possible if the failure landed after some appends, so the
+    // message must not claim nothing was marked (P1-3): appended
+    // outcomes stay marked, marking is idempotent, and a retry
+    // reports exactly what remains. No error detail is echoed (it
+    // may carry provider internals).
+    return NextResponse.json(
+      {
+        error: "marking_failed",
+        message: "Outcome marking failed before completion; any outcomes already appended in this run stay marked. Re-running is idempotent and will report the remaining pending work. Retry the run.",
+        store: store.health(),
+        as_of: new Date().toISOString(),
+      },
+      { status: 502, headers: NO_STORE },
+    );
+  }
   return NextResponse.json(
     {
       ...result,
       store: store.health(),
-      note: "Outcomes are paper measurements vs benchmark (adjusted-close to adjusted-close, benchmark in EUR), net of estimated costs. Not-yet-due horizons are skipped, never invented.",
+      note: "Outcomes are paper measurements vs benchmark (adjusted-close to adjusted-close, benchmark in EUR), net of estimated costs. Not-yet-due horizons are skipped, never invented; transient benchmark/FX/adjclose gaps are deferred without appending so a later run can mark them. pending_*/symbols_deferred/remaining_pending/unmarkable/dead_letter_* report exactly what was not marked and why; read_window flags a ledger larger than the marking read hard cap, in which case pending counts are lower bounds.",
       as_of: new Date().toISOString(),
     },
     { headers: NO_STORE },
