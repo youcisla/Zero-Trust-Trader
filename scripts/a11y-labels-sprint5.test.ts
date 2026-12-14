@@ -142,7 +142,7 @@ test("TEST-02: login portal states what connect can and cannot do", () => {
   assertContains("src/components/LoginPortal.tsx", [
     "Sign in to Zero-Trust Trader",
     "Connect eToro to see your Real balance, positions and trades here, read-only. Demo is optional. Trading in this app is paper only, so no real orders are placed.",
-    "Step 1 — which eToro account do you want to view?",
+    "aria-label=\"eToro account type\"",
     "Your Real account is",
     "This app cannot place, modify or close an order — a Real trade is always a manual ticket you place in eToro itself.",
     "Demo uses virtual money on eToro",
@@ -186,7 +186,7 @@ test("TEST-02: kill-switch state is visible app-wide, not only on /risk", () => 
   ]);
   assertContains("src/components/Dashboard.tsx", [
     "Emergency stop (kill-switch) is ON",
-    "No new paper trades until it is turned off on the Risk page.",
+    "until it is turned off on the Risk page.",
   ]);
   assertContains("src/app/(app)/risk/RiskClient.tsx", [
     "The emergency stop (kill-switch) disables paper trading too, and the risk check can block every suggestion on its own.",

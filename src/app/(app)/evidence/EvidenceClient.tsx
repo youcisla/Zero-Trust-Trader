@@ -11,8 +11,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 
 const RULES: { title: string; body: string }[] = [
   {
-    title: "Everything gets counted",
-    body: "Every decision is recorded, including NO_TRADE. Counting only the trades taken would flatter the record.",
+    title: "NO_TRADE counts too",
+    body: "Recorded decisions are counted, including NO_TRADE. Counting only the trades taken would flatter the record.",
   },
   {
     title: "Fixed horizons, after costs",
@@ -24,7 +24,7 @@ const RULES: { title: string; body: string }[] = [
   },
   {
     title: "No claim on a small sample",
-    body: "Nothing is compared or claimed before at least 50 resolved decisions on each side of the threshold. Small samples are labelled as small, however good a single trade felt.",
+    body: "No comparison is claimed before at least 50 resolved decisions on each side of the threshold. Small samples are labelled as small, however good a single trade felt.",
   },
 ];
 
@@ -32,10 +32,19 @@ export function EvidenceClient() {
   return (
     <>
       <div>
-        <h1 className="text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl">Evidence</h1>
+        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Evidence</p>
+        <h1 className="mt-1 text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl">Can we trust the bot yet?</h1>
         <p className="mt-1.5 max-w-prose text-sm leading-6 text-muted-foreground">
-          Is any of this actually working? The ledger below answers that, slowly. Until it has
-          enough resolved decisions, the answer stays “not proven”.
+          The ledger below is meant to answer that, slowly. Until it has enough resolved
+          decisions, the answer stays “not proven”. Progress looks like this: a decision is
+          recorded, including NO_TRADE decisions, then it resolves over the following trading
+          days. No claim is made until at least 50 decisions have resolved on each side of the
+          threshold.
+          Come back as the count grows.
+        </p>
+        <p className="mt-1.5 max-w-prose text-sm leading-6 text-muted-foreground">
+          <strong className="font-medium text-foreground">Next:</strong> check the verdict and
+          how far the sample has got below, before believing any performance number.
         </p>
       </div>
       <EvidencePanel />
@@ -43,7 +52,7 @@ export function EvidenceClient() {
         <CardHeader>
           <CardTitle>How evidence will be judged here</CardTitle>
           <CardDescription>
-            These rules were fixed in advance, so results cannot be re-tuned after the fact.
+            These rules were fixed in advance, so results should not be re-tuned after the fact.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 text-sm">

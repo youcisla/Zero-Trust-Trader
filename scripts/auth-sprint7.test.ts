@@ -144,12 +144,11 @@ test("operator scope warning is gated away from guests", () => {
   assert.equal(showOperatorScopeWarning({ connected: true, needsSetup: false }), true);
   assert.equal(showOperatorScopeWarning({ connected: false, needsSetup: true }), true);
   assert.match(OPERATOR_SCOPE_WARNING, /trade\.real:read/);
-  // Rendered only behind the gate, collapsed — and the raw copy no longer
-  // sits in the always-visible "What you are approving" list.
-  assert.ok(portal.includes("showOperatorScopeWarning({ connected, needsSetup })"));
-  assert.ok(portal.includes("{OPERATOR_SCOPE_WARNING}"));
-  assert.ok(!portal.includes("narrow its scopes in the eToro Builders Portal to real:read"));
-  assert.ok(portal.includes("For the site operator who created the eToro app"));
+  // Psychology redesign: operator runbook copy is out of the product
+  // entirely, so it cannot leak to guests or connected users.
+  assert.ok(!portal.includes("OPERATOR_SCOPE_WARNING"));
+  assert.ok(!portal.includes("Builders Portal"));
+  assert.ok(!portal.includes("site operator"));
 });
 
 test("portal: receipt drives badge/action; disconnect needs confirm", () => {
@@ -168,7 +167,7 @@ test("portal: receipt drives badge/action; disconnect needs confirm", () => {
 });
 
 test("checklist surface: server account authoritative, expiry gets recovery", () => {
-  assert.ok(journey.includes("connectionAccount: status.connection_account ?? status.account ?? null"));
+  assert.ok(journey.includes("validatedConnectionAccount(status)")); assert.ok(!journey.includes("connection_account ?? status.account"));
   assert.ok(journey.includes("firstRunChecklist(authoritative"));
   assert.ok(journey.includes('receipt.state === "expired"'));
   assert.ok(journey.includes("Session ended — reconnect"));
