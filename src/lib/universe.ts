@@ -42,7 +42,7 @@ const VIX_RISK =
 // Plain-language aliases so "bitcoin", "yen", "france", "gold" find rows
 // whose catalogue name is a bare ticker. Keys are Yahoo symbols.
 const ALIASES: Record<string, string[]> = {
-  "BTC-USD": ["bitcoin", "btc"], "ETH-USD": ["ethereum", "ether", "eth"],
+  "BTC-USD": ["bitcoin", "btc", "btcusd", "btc-usd"], "ETH-USD": ["ethereum", "ether", "eth"],
   "SOL-USD": ["solana"], "XRP-USD": ["ripple"], "DOGE-USD": ["dogecoin"],
   "ADA-USD": ["cardano"], "DOT-USD": ["polkadot"], "LINK-USD": ["chainlink"],
   "AVAX-USD": ["avalanche"], "LTC-USD": ["litecoin"], "BCH-USD": ["bitcoin cash"],

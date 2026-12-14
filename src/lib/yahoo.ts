@@ -476,7 +476,7 @@ export type HistoryCoverage = {
 
 export async function ohlcvFor(
   ticker: string,
-  timeframe = "1Y",
+  timeframe = "MAX",
   deps: YahooDeps = {},
 ): Promise<{
   candles: OhlcPoint[];
@@ -485,7 +485,7 @@ export async function ohlcvFor(
   price_as_of: string | null;
   coverage: HistoryCoverage;
 }> {
-  const { range, interval } = TIMEFRAME_PARAMS[timeframe] ?? TIMEFRAME_PARAMS["1Y"];
+  const { range, interval } = TIMEFRAME_PARAMS[timeframe] ?? TIMEFRAME_PARAMS["MAX"];
   const coverage = (candles: OhlcPoint[], gaps: number, adj: boolean): HistoryCoverage => ({
     source: "Yahoo Finance chart API (free, no key; delayed/cached, not a live feed)",
     range,

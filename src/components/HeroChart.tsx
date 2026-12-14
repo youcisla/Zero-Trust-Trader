@@ -15,9 +15,10 @@ import { fmtPct } from "@/lib/utils";
 import { formatPrice, friendlyError } from "./format";
 import { EmptyState, ErrorBanner, LoadingState } from "./ui/states";
 import { Skeleton } from "./ui/skeleton";
+import { displaySymbol, downsampleForRender, normalizeSymbolInput } from "@/lib/chart-defaults";
 
 const FRAMES: Timeframe[] = ["1D", "1W", "1M", "1Y", "5Y", "MAX"];
-export const CHART_SYMBOLS = ["USO", "SPY", "QQQ", "GLD", "SLV", "XLE", "XLK", "BTC-USD", "ETH-USD", "SOL-USD", "EURUSD=X", "^FCHI"]; // quick picks only — full catalogue is in the Universe browser below
+export const CHART_SYMBOLS = ["BTC-USD", "ETH-USD", "SOL-USD", "EURUSD=X", "SPY", "QQQ", "GLD", "SLV", "XLE", "XLK", "USO", "^FCHI"]; // quick picks only — full catalogue is in the Universe browser below
 
 // Canvas colours mirroring the --up/--down/--info/--warn design tokens
 // (lightweight-charts needs concrete colours, not CSS variables).
@@ -76,7 +77,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
     setOhlc("");
   }
   const commitSymbol = () => {
-    const next = symbolInput.trim().toUpperCase();
+    const next = normalizeSymbolInput(symbolInput);
     if (next && next !== ticker) setTicker(next);
     else setSymbolInput(ticker);
   };
@@ -89,6 +90,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
     refetchInterval: timeframe === "1D" || timeframe === "1W" ? 30_000 : timeframe === "MAX" || timeframe === "5Y" ? false : 60_000,
   });
   const candles = useMemo(() => data?.candles ?? [], [data]);
+  const renderCandles = useMemo(() => downsampleForRender(candles), [candles]);
   const last = candles.length ? candles[candles.length - 1] : undefined;
   // Unknown change stays null (rendered "—"/omitted), never a false 0.0% "up".
   const change = candles.length >= 2 && last && candles[0].close !== 0
@@ -195,21 +197,21 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
   // Data updates in place; refit only when symbol/timeframe changes.
   useEffect(() => {
     const r = refsRef.current;
-    if (!r || candles.length < 2) return;
+    if (!r || renderCandles.length < 2) return;
     const p = PALETTE[theme];
     type Ts = import("lightweight-charts").UTCTimestamp;
-    r.candles.setData(candles.map((c) => ({
+    r.candles.setData(renderCandles.map((c) => ({
       time: c.time as Ts, open: c.open, high: c.high, low: c.low, close: c.close,
     })));
-    r.volume.setData(candles.filter((c) => c.volume !== null).map((c) => ({
+    r.volume.setData(renderCandles.filter((c) => c.volume !== null).map((c) => ({
       time: c.time as Ts,
       value: c.volume as number,
       color: c.close >= c.open ? `${p.up}73` : `${p.down}73`,
     })));
-    const closes = candles.map((c) => c.close);
+    const closes = renderCandles.map((c) => c.close);
     const line = (period: number) =>
       ema(closes, period).flatMap((v, i) =>
-        v === null ? [] : [{ time: candles[i].time as Ts, value: v }]);
+        v === null ? [] : [{ time: renderCandles[i].time as Ts, value: v }]);
     r.ema50.setData(line(50));
     r.ema200.setData(line(200));
     const fitKey = `${ticker}|${timeframe}`;
@@ -217,7 +219,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
       fitKeyRef.current = fitKey;
       r.chart.timeScale().fitContent();
     }
-  }, [candles, ticker, timeframe, theme, chartReady]);
+  }, [renderCandles, ticker, timeframe, theme, chartReady]);
 
   const stale = Boolean(error) && candles.length >= 2;
   const refreshing = isFetching && !isLoading;
@@ -228,7 +230,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
           <div className="min-w-0">
             <CardTitle className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1.5 text-xl tracking-tight">
-              <span>{ticker}</span>
+              <span>{displaySymbol(ticker)}</span>
               {last && <span className="tnum font-semibold">{formatPrice(ticker, last.close, digits)}</span>}
               {change != null && (
                 <span
@@ -331,7 +333,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
           </div>
         )}
         {!isLoading && !error && candles.length < 2 && (
-          <EmptyState title={`No price history for ${ticker} on ${timeframe}`} className="mb-2">
+          <EmptyState title={`No price history for ${displaySymbol(ticker)} on ${timeframe}`} className="mb-2">
             No OHLC data was returned, so nothing is drawn instead of guessing. Try another timeframe or symbol.
           </EmptyState>
         )}
@@ -348,9 +350,9 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
           }
         >
           <div ref={hostRef} className="h-full w-full" role="img"
-            aria-label={`${ticker} candlestick chart, ${timeframe}${last ? `, last ${formatPrice(ticker, last.close, digits)}` : ", no data"}${change != null ? `, ${change > 0 ? "up" : change < 0 ? "down" : "unchanged"} ${fmtPct(change)}` : ""}`} />
+            aria-label={`${displaySymbol(ticker)} candlestick chart, ${timeframe}${last ? `, last ${formatPrice(ticker, last.close, digits)}` : ", no data"}${change != null ? `, ${change > 0 ? "up" : change < 0 ? "down" : "unchanged"} ${fmtPct(change)}` : ""}`} />
           {isLoading && (
-            <LoadingState label={`Loading ${ticker} chart…`} className="absolute inset-0">
+            <LoadingState label={`Loading ${displaySymbol(ticker)} chart…`} className="absolute inset-0">
               <Skeleton className="h-full w-full rounded-none" />
             </LoadingState>
           )}
@@ -361,6 +363,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
           {data?.coverage ? ` (first bar ${data.coverage.first_bar?.slice(0, 10) ?? "unknown"}, ${data.coverage.gaps_dropped} gap bars dropped, adjusted close ${data.coverage.adjusted_close_available ? "available" : "not returned"})` : ""}
           . Polling refresh, delayed/cached — not a live stream.
           {volumeChange !== null ? ` Volume vs prior 5 bars: ${volumeChange >= 0 ? "↑" : "↓"} ${fmtPct(volumeChange)}.` : ""}
+          {renderCandles.length < candles.length ? ` Chart draws ${renderCandles.length.toLocaleString()} aggregated points from all ${candles.length.toLocaleString()} bars; coverage and table keep every bar.` : ""}
           {data?.price_as_of ? ` Last bar ${new Date(data.price_as_of).toLocaleString()}.` : ""}
           {" "}Past performance is not a prediction.
         </p>

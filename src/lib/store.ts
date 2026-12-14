@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import { DEFAULT_ACCOUNT, isAccount, type Account } from "./account";
+import { DEFAULT_SYMBOL, DEFAULT_TIMEFRAME } from "./chart-defaults";
 
 export type { Account };
 export type Timeframe = "1D" | "1W" | "1M" | "1Y" | "5Y" | "MAX";
@@ -80,9 +81,9 @@ export const useUi = create<UiState>()((set) => ({
       /* keep the Real default */
     }
   },
-  ticker: "USO",
+  ticker: DEFAULT_SYMBOL,
   setTicker: (ticker) => set({ ticker }),
-  timeframe: "1Y",
+  timeframe: DEFAULT_TIMEFRAME,
   setTimeframe: (timeframe) => set({ timeframe }),
   strategyId: null,
   setStrategyId: (strategyId) => set({ strategyId }),
