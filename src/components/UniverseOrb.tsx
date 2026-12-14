@@ -242,11 +242,11 @@ function StaticOrb({
         <circle key={i} cx={d.x} cy={d.y} r={1.8} className="fill-muted-foreground/50" />
       ))}
       <text x={cx} y={cy - 4} textAnchor="middle"
-        className="fill-foreground text-[34px] font-semibold tabular-nums">
+        className="fill-foreground text-[34px] font-semibold tracking-tight tabular-nums">
         {total.toLocaleString()}
       </text>
       <text x={cx} y={cy + 20} textAnchor="middle"
-        className="fill-muted-foreground text-[13px]">
+        className="fill-muted-foreground text-[11px] font-medium uppercase tracking-[0.12em]">
         symbols catalogued
       </text>
     </svg>
@@ -331,11 +331,11 @@ export function GateRings({
         );
       })}
       <text x={100} y={97} textAnchor="middle"
-        className="fill-foreground text-[15px] font-semibold">
+        className="fill-foreground text-[15px] font-semibold tracking-tight">
         {verdict ?? "—"}
       </text>
       <text x={100} y={116} textAnchor="middle"
-        className="fill-muted-foreground text-[10px]">
+        className="fill-muted-foreground text-[10px] font-medium uppercase tracking-[0.1em]">
         {list.length ? `${list.length} gates` : "no decision yet"}
       </text>
     </svg>
@@ -451,9 +451,9 @@ export default function UniverseOrb({ counts, total, universeTotal, scanned, ava
     <section
       ref={rootRef}
       aria-label="Market catalogue coverage"
-      className="@container rounded-xl border bg-card p-5 text-card-foreground shadow-sm"
+      className="@container rounded-xl border bg-card p-5 text-card-foreground shadow-sm sm:p-6"
     >
-      <div className="grid items-center gap-4 @md:grid-cols-[minmax(0,1fr)_15rem]">
+      <div className="grid items-center gap-5 @md:grid-cols-[minmax(0,1fr)_15rem]">
         <div className="relative mx-auto h-[240px] w-full max-w-[420px] @md:h-[300px]">
           <div
             className={`transition-opacity duration-200 motion-reduce:transition-none ${
@@ -486,7 +486,7 @@ export default function UniverseOrb({ counts, total, universeTotal, scanned, ava
         </div>
 
         <div className="min-w-0">
-          <h2 className="text-base font-semibold">
+          <h2 className="text-base font-semibold tracking-tight">
             Catalogue coverage
           </h2>
           {entries.length === 0 ? (
@@ -502,7 +502,7 @@ export default function UniverseOrb({ counts, total, universeTotal, scanned, ava
             </div>
           ) : (
             <>
-              <p className="mt-1 text-sm text-muted-foreground">
+              <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
                 {countsKnown
                   ? `${catalogueTotal.toLocaleString()} symbols across ${classCount} asset ${classCount === 1 ? "class" : "classes"}`
                   : `${catalogueTotal.toLocaleString()} symbols catalogued`}
@@ -514,13 +514,13 @@ export default function UniverseOrb({ counts, total, universeTotal, scanned, ava
               {/* Legend for the marks themselves: colour = asset class,
                   outer ring = priced share. Said once, here, instead of
                   only inside a selected category. */}
-              <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <p className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs leading-relaxed text-muted-foreground">
                 <span>Colour = asset class, never performance</span>
                 {coveragePct !== null && (
                   <span className="tnum">Outer ring = {coveragePct}% priced in the latest scan</span>
                 )}
               </p>
-              <ul className="mt-3 space-y-1" aria-label="Catalogue by asset class">
+              <ul className="mt-3.5 space-y-0.5" aria-label="Catalogue by asset class">
                 {entries.map((entry) => {
                   const share =
                     catalogueTotal > 0 ? (entry.count / catalogueTotal) * 100 : 0;
@@ -535,8 +535,8 @@ export default function UniverseOrb({ counts, total, universeTotal, scanned, ava
                         onMouseLeave={() => setHovered(null)}
                         onFocus={() => setHovered(entry.id)}
                         onBlur={() => setHovered(null)}
-                        className={`block min-h-11 w-full rounded-md px-2 py-1.5 text-left text-sm transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                          highlighted === entry.id ? "bg-accent/15" : "hover:bg-accent/10"
+                        className={`block min-h-11 w-full rounded-md px-2.5 py-2 text-left text-sm transition-[background-color,box-shadow] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          highlighted === entry.id ? "bg-accent/15 ring-1 ring-inset ring-accent/30" : "hover:bg-accent/10"
                         }`}
                       >
                         <span className="flex items-center gap-2">
@@ -546,7 +546,7 @@ export default function UniverseOrb({ counts, total, universeTotal, scanned, ava
                             style={{ backgroundColor: colour }}
                           />
                           <span className="min-w-0 flex-1 truncate">{entry.label}</span>
-                          <span className="tnum text-muted-foreground">
+                          <span className="tnum font-medium">
                             {entry.count.toLocaleString()}
                           </span>
                           <span className="tnum w-12 text-right text-xs text-muted-foreground">
@@ -556,9 +556,9 @@ export default function UniverseOrb({ counts, total, universeTotal, scanned, ava
                         {/* Share bar: length is the same number as the %
                             beside it, so size can be compared at a glance
                             without reading every row. */}
-                        <span aria-hidden="true" className="mt-1.5 block h-1 overflow-hidden rounded-full bg-muted">
+                        <span aria-hidden="true" className="mt-2 block h-1 overflow-hidden rounded-full bg-muted">
                           <span
-                            className="block h-full rounded-full"
+                            className="block h-full rounded-full transition-[width] duration-500 ease-out motion-reduce:transition-none"
                             style={{ width: `${share}%`, backgroundColor: colour }}
                           />
                         </span>
@@ -572,22 +572,22 @@ export default function UniverseOrb({ counts, total, universeTotal, scanned, ava
                 if (!entry) return null;
                 const share = catalogueTotal > 0 ? (entry.count / catalogueTotal) * 100 : 0;
                 return (
-                  <div className="mt-3 rounded-lg border p-3 text-sm" role="status">
-                    <div className="font-medium">{entry.label}</div>
-                    <p className="mt-1 text-muted-foreground">
+                  <div className="mt-3 rounded-lg border bg-muted/30 p-3.5 text-sm" role="status">
+                    <div className="font-medium tracking-tight">{entry.label}</div>
+                    <p className="mt-1 leading-relaxed text-muted-foreground">
                       {entry.count.toLocaleString()} symbols · {share.toFixed(1)}% of the catalogue.
                       Colour encodes asset class only, never performance.
                     </p>
                     <Link
                       href={`/markets?category=${encodeURIComponent(entry.id)}`}
-                      className="mt-1 inline-flex min-h-11 items-center rounded font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="mt-1 inline-flex min-h-11 items-center rounded font-medium underline decoration-muted-foreground/50 underline-offset-4 transition-colors motion-reduce:transition-none hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       Browse {entry.label} in Markets →
                     </Link>
                   </div>
                 );
               })()}
-              <p className="mt-2 text-xs text-muted-foreground">
+              <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
                 {showScene ? "Drag the orb to rotate it. " : ""}Select a category for details; the list is the
                 keyboard and screen-reader equivalent of the canvas.
               </p>
@@ -599,7 +599,7 @@ export default function UniverseOrb({ counts, total, universeTotal, scanned, ava
                 type="button"
                 aria-pressed={paused}
                 onClick={() => setPaused(!paused)}
-                className="min-h-11 rounded-md border border-input px-3 text-sm transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="min-h-11 rounded-md border border-input px-3 text-sm shadow-sm transition-[background-color,transform] motion-reduce:transition-none hover:bg-accent/10 motion-safe:active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {paused ? "Resume motion" : "Pause motion"}
               </button>

@@ -16,7 +16,7 @@ import { Logo } from "./Logo";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { CONNECT_ERRORS } from "./connect-errors";
-import { JourneyBar } from "./JourneyBar";
+import { JourneyBar, validatedConnectionAccount } from "./JourneyBar";
 import { SIGN_IN_ATTEMPT_KEY } from "@/lib/auth-journey";
 import { providerErrorLine } from "@/lib/provider-error";
 
@@ -47,21 +47,39 @@ export function AppShell({ children }: { children: ReactNode }) {
     refetchInterval: 30_000,
   });
 
+  // One validated source for the connection account (see JourneyBar):
+  // a mismatch is an error state and no Real/Demo label is guessed.
+  const { account: connectionAccount, mismatch: statusMismatch } =
+    validatedConnectionAccount(status);
+  // Fresh means a recent successful read. A failed refetch makes the
+  // retained status last-known/stale at once, not at the 90s mark, and
+  // every safety badge below says so instead of presenting it current.
+  const fresh = Boolean(status) && !statusError && statusAt > 0 && now - statusAt < 90_000;
+  const statusStale = Boolean(status) && !fresh;
+  const stalePrefix = statusStale ? "Last known (stale): " : "";
+  const killSwitch =
+    typeof status?.risk?.killSwitch === "boolean" ? status.risk.killSwitch : null;
+  const liveTrading =
+    typeof status?.live_trading_enabled === "boolean" ? status.live_trading_enabled : null;
+
   useEffect(() => {
     setMounted(true);
     hydrateAccount();
   }, [hydrateAccount]);
 
-  // No persisted choice: the connection account seeds the view, so a
-  // cleared localStorage cannot flip a Demo session to Real silently.
+  // No persisted choice: the validated connection account seeds the
+  // view, so a cleared localStorage cannot flip a Demo session to Real
+  // silently. Only a fresh, non-mismatched read may seed it — a stale
+  // or contradictory status must not move the view or clear the
+  // sign-in attempt marker.
   useEffect(() => {
-    if (status?.connected) {
-      seedAccountFromSession(status.connection_account ?? status.account);
+    if (fresh && status?.connected && connectionAccount) {
+      seedAccountFromSession(connectionAccount);
       // Sign-in finished. Clear the unfinished-attempt marker so a
       // later visit to /login cannot report a stale failure.
       try { window.sessionStorage.removeItem(SIGN_IN_ATTEMPT_KEY); } catch { /* storage unavailable */ }
     }
-  }, [status?.connected, status?.connection_account, status?.account, seedAccountFromSession]);
+  }, [fresh, status?.connected, connectionAccount, seedAccountFromSession]);
 
   // Tick so the freshness badge can go stale honestly between polls.
   useEffect(() => {
@@ -95,7 +113,14 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (pathname === "/" && hash && legacy[hash]) {
       const target = legacy[hash];
       if (hash === "portfolio" && q.get("connected") === "1") {
-        router.replace(`/portfolio?connected=1&account=${q.get("account") === "demo" ? "demo" : "real"}`);
+        // Only a valid account is carried over; anything else is
+        // dropped rather than guessed as Real.
+        const landedAccount = q.get("account");
+        router.replace(
+          landedAccount === "real" || landedAccount === "demo"
+            ? `/portfolio?connected=1&account=${landedAccount}`
+            : "/portfolio?connected=1",
+        );
       } else if (hash === "connect" && q.get("error")) {
         router.replace(`/login?error=${encodeURIComponent(q.get("error") ?? "")}`);
       } else {
@@ -105,14 +130,23 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
     if (q.get("connected") === "1") {
       // The URL alone proves nothing: a crafted link must not fake a
-      // connection or flip the persisted account. Wait for the server
-      // status poll, and only confirm when it agrees.
-      if (!status) return;
+      // connection or flip the persisted account. Wait for a fresh
+      // server status poll, and only confirm when its one validated
+      // account agrees. A stale read waits for the next poll instead
+      // of confirming from last-known state.
+      if (!status || statusStale) return;
       const landed = q.get("account");
+      if (statusMismatch) {
+        setConnectMsg(
+          "Account mismatch: the status check did not return one consistent Real or Demo account, so the connection could not be confirmed and no account label was guessed. Sign in again if this persists.",
+        );
+        window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+        return;
+      }
       const confirmed =
         status.connected &&
         (landed === "real" || landed === "demo") &&
-        (status.connection_account ?? status.account) === landed;
+        connectionAccount === landed;
       if (!confirmed) {
         window.history.replaceState(null, "", window.location.pathname + window.location.hash);
         return;
@@ -121,9 +155,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       setConnectMsg(
         landed === "demo"
           ? "Connected to eToro. You are viewing your optional Demo account. Real is the default view in the toggle."
-          : landed === "real"
-            ? "Connected to eToro. Your Real balance and trades are on the Portfolio page, read-only. Demo is optional there."
-            : "Connected to eToro. Your balance and trades are on the Portfolio page, read-only. Real is the default view. Demo is optional.",
+          : "Connected to eToro. Your Real balance and trades are on the Portfolio page, read-only. Demo is optional there.",
       );
     } else if (q.get("error")) {
       // Same detail line as /login, sanitised the same way. The whole
@@ -135,9 +167,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       return;
     }
     window.history.replaceState(null, "", window.location.pathname + window.location.hash);
-  }, [pathname, router, setAccount, status]);
+  }, [pathname, router, setAccount, status, statusStale, statusMismatch, connectionAccount]);
 
-  const fresh = statusAt > 0 && now - statusAt < 90_000;
   const decideHref = `/decide/${encodeURIComponent(ticker)}`;
   const nav: NavItem[] = [
     { label: "Overview", href: "/", match: (p) => p === "/", icon: Home },
@@ -159,46 +190,85 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         Skip to main content
       </a>
-      <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
+      <header className="sticky top-0 z-40 border-b bg-background">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3 sm:px-6">
           <Link
             href="/"
             className={`flex min-h-11 items-center gap-3 rounded-lg pr-2 ${focusRing}`}
             aria-label="Zero-Trust Trader — Overview"
           >
-            <Logo />
+            <Logo decorative />
             <span>
-              <span className="block text-[17px] font-bold leading-tight tracking-tight">Zero-Trust Trader</span>
+              <span className="block text-lg font-semibold leading-tight tracking-tight">Zero-Trust Trader</span>
               <span className="mt-0.5 block text-xs font-medium tracking-wide text-muted-foreground">
-                {account === "real" ? "Real account read-only" : "Demo account optional"} · Paper trading, no real orders
+                {!mounted
+                  ? "Checking account view"
+                  : account === "real"
+                    ? "Viewing Real account read-only"
+                    : "Viewing Demo account optional"}{" "}
+                · Paper trading, no real orders
               </span>
             </span>
           </Link>
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             {/* Safety state cluster: every badge pairs its dot with words,
                 so state never rests on colour alone. Times are tabular. */}
-            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border bg-card/70 px-2 py-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* View choice is local and always known once hydrated;
+                  before that no Real/Demo label is guessed. */}
               <Badge variant="secondary" className="tnum gap-1.5">
-                <span aria-hidden="true" className={`size-1.5 rounded-full ${account === "real" ? "bg-accent" : "bg-muted-foreground"}`} />
-                {account === "real" ? "Real account · read-only" : "Demo account · optional"}
+                <span aria-hidden="true" className={`size-1.5 rounded-full ${mounted && account === "real" ? "bg-accent" : "bg-muted-foreground"}`} />
+                {!mounted
+                  ? "Account view: checking…"
+                  : account === "real"
+                    ? "Viewing: Real account · read-only"
+                    : "Viewing: Demo account · optional"}
               </Badge>
+              {/* Status-derived badges: fresh state plainly, retained
+                  state as last known (stale), no state as unknown. */}
               <Badge variant="secondary" className="tnum gap-1.5">
                 <span aria-hidden="true" className="size-1.5 rounded-full bg-muted-foreground" />
-                Paper trading · no real orders
+                {!status
+                  ? statusError
+                    ? "Paper trading: unknown — status unavailable"
+                    : "Paper trading: checking…"
+                  : liveTrading === true
+                    ? `${stalePrefix}Live trading reported ON — do not trade`
+                    : liveTrading === false && status.trading_mode === "paper-only"
+                      ? `${stalePrefix}Paper trading · no real orders`
+                      : `${stalePrefix}Paper trading: unknown — status did not confirm it`}
               </Badge>
-              <Badge variant={!status ? "secondary" : status.connected ? "up" : "secondary"} className="tnum gap-1.5">
-                <span aria-hidden="true" className={`size-1.5 rounded-full ${status?.connected ? "bg-up" : "bg-muted-foreground"}`} />
+              <Badge variant={liveTrading === true ? "down" : "secondary"} className="tnum gap-1.5">
+                <span aria-hidden="true" className={`size-1.5 rounded-full ${liveTrading === true ? "bg-down" : "bg-muted-foreground"}`} />
+                {!status
+                  ? statusError
+                    ? "Live trading: unknown"
+                    : "Live trading: checking…"
+                  : liveTrading === null
+                    ? `${stalePrefix}Live trading: unknown`
+                    : `${stalePrefix}Live trading: ${liveTrading ? "reported ON — do not trade" : "OFF"}`}
+              </Badge>
+              <Badge variant={!status || statusMismatch ? "secondary" : status.connected ? "up" : "secondary"} className="tnum gap-1.5">
+                <span aria-hidden="true" className={`size-1.5 rounded-full ${status?.connected && !statusMismatch ? "bg-up" : "bg-muted-foreground"}`} />
                 {!status
                   ? statusError
                     ? "Connection unknown"
                     : "Checking…"
-                  : status.connected
-                    ? `Connected · ${(status.connection_account ?? status.account) === "demo" ? "Demo optional" : "Real read-only"}${status.session_expires_at ? ` · until ${new Date(status.session_expires_at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}` : ""}`
-                    : "Not connected"}
+                  : statusMismatch
+                    ? `${stalePrefix}Connection account mismatch — unknown, no label guessed`
+                    : status.connected
+                      ? `${stalePrefix}Connected · ${connectionAccount === "demo" ? "Demo account · optional" : connectionAccount === "real" ? "Real account · read-only" : "account unknown"}${status.session_expires_at ? ` · until ${new Date(status.session_expires_at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}` : ""}`
+                      : `${stalePrefix}Not connected`}
               </Badge>
-              <Badge variant={!status ? "secondary" : status.risk.killSwitch ? "down" : "secondary"} className="tnum gap-1.5">
-                <span aria-hidden="true" className={`size-1.5 rounded-full ${status?.risk.killSwitch ? "bg-down" : "bg-muted-foreground"}`} />
-                Emergency stop (kill-switch): {!status ? (statusError ? "Unknown" : "Checking…") : status.risk.killSwitch ? "ON" : "OFF"}
+              <Badge variant={killSwitch ? "down" : "secondary"} className="tnum gap-1.5">
+                <span aria-hidden="true" className={`size-1.5 rounded-full ${killSwitch ? "bg-down" : "bg-muted-foreground"}`} />
+                {status && killSwitch === null ? (
+                  "Emergency stop (kill-switch): Unknown"
+                ) : (
+                  <>
+                    {stalePrefix}Emergency stop (kill-switch): {!status ? (statusError ? "Unknown" : "Checking…") : status.risk.killSwitch ? "ON" : "OFF"}
+                  </>
+                )}
               </Badge>
               <Badge variant="outline" className="tnum gap-1.5" title="Status refreshes by polling every 30 seconds">
                 <Radio className={`size-3 ${fresh ? "text-up" : "text-warn"}`} aria-hidden="true" />
@@ -206,7 +276,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                   ? statusError
                     ? "Status unavailable"
                     : "Checking…"
-                  : `${fresh ? "Updated" : "Stale"} · ${new Date(statusAt).toLocaleTimeString()}`}
+                  : fresh
+                    ? `Updated · ${new Date(statusAt).toLocaleTimeString()}`
+                    : `Stale · last known ${new Date(statusAt).toLocaleTimeString()}${statusError ? " · status check failed" : ""}`}
               </Badge>
             </div>
             <Link
@@ -219,13 +291,15 @@ export function AppShell({ children }: { children: ReactNode }) {
               <ShieldCheck className="size-4" aria-hidden="true" />
               Risk
             </Link>
-            {status?.connected ? (
+            {status?.connected && !statusMismatch ? (
               <Button size="sm" className="min-h-11 px-4 text-sm font-semibold" asChild>
                 <Link href="/portfolio">My balance &amp; trades</Link>
               </Button>
             ) : (
               <Button size="sm" className="min-h-11 px-4 text-sm font-semibold" asChild>
-                <Link href={`/login?returnTo=${encodeURIComponent(pathname)}`}>Sign in with eToro</Link>
+                <Link href={`/login?returnTo=${encodeURIComponent(pathname)}`}>
+                  {statusMismatch ? "Sign in again" : "Sign in with eToro"}
+                </Link>
               </Button>
             )}
             <Button
@@ -248,7 +322,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <Link
                     href={item.href}
                     aria-current={active ? "page" : undefined}
-                    className={`flex min-h-11 items-center gap-2 rounded-t-lg border-b-2 px-3.5 text-sm motion-safe:transition-colors ${focusRing} ${
+                    className={`flex min-h-11 items-center gap-2 rounded-t-lg border-b-2 px-3.5 text-sm motion-safe:transition-colors motion-safe:duration-150 ${focusRing} ${
                       active
                         ? "border-accent bg-secondary font-semibold text-foreground"
                         : "border-transparent font-medium text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
@@ -268,7 +342,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {connectMsg && (
           <div
             role="status"
-            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-l-4 border-l-accent bg-card px-4 py-2 text-sm"
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border bg-card px-4 py-2 text-sm"
           >
             <p className="min-w-0 py-1.5 leading-relaxed">{connectMsg}</p>
             <button
@@ -305,8 +379,15 @@ export function AppShell({ children }: { children: ReactNode }) {
           </nav>
           <p className="tnum mx-auto max-w-3xl leading-relaxed">
             Not financial advice. Past momentum is not a prediction. You can lose money. No profit is
-            promised anywhere in this app. Your Real account is read-only by default, Demo is
-            optional, paper trading places no real orders, and live trading is OFF. Research note: Wang et al. arXiv 2611.19530 — 0 of 91 LLM trading-agent runs had
+            promised anywhere in this app.{" "}
+            {fresh && liveTrading === false
+              ? "Your Real account is read-only by default, Demo is optional, paper trading places no real orders, and live trading is OFF."
+              : status && liveTrading === false
+                ? "Your Real account is read-only by default, Demo is optional, paper trading places no real orders, and live trading was OFF at the last known status check (stale — the current state is unknown)."
+                : liveTrading === true
+                  ? `${stalePrefix}Live trading is reported ON by the status check, which this app must never do. Do not trade; check the Risk page.`
+                  : "Your Real account is read-only by default, Demo is optional, and the live trading status is unknown right now — it is not assumed OFF."}{" "}
+            Research note: Wang et al. arXiv 2611.19530 — 0 of 91 LLM trading-agent runs had
             significant 4-factor alpha.
           </p>
         </footer>
@@ -317,7 +398,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           clear of the home indicator. Active = accent bar + filled
           surface + semibold label, never colour alone. */}
       <nav
-        className="fixed bottom-0 left-0 right-0 z-40 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden"
         aria-label="Main"
       >
         <ul className="flex justify-around">
@@ -328,7 +409,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Link
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`flex min-h-14 flex-col items-center justify-center gap-1 border-t-2 px-1 py-1.5 text-[11px] leading-tight motion-safe:transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+                  className={`flex min-h-14 flex-col items-center justify-center gap-1 border-t-2 px-1 py-1.5 text-caption leading-tight motion-safe:transition-colors motion-safe:duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
                     active
                       ? "border-accent bg-secondary/70 font-bold text-foreground"
                       : "border-transparent font-medium text-muted-foreground hover:text-foreground"

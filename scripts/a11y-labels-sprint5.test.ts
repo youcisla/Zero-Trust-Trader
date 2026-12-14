@@ -331,7 +331,7 @@ test("TEST-02: charts/tables/orb have text alternatives and keyboard regions", (
   // Decorative canvas hidden from AT; pause control is a pressed-state button.
   assertContains("src/components/UniverseOrbScene.tsx", ['aria-hidden="true"']);
   assertContains("src/components/UniverseOrb.tsx", ["aria-pressed={paused}", 'role="img"']);
-  assertContains("src/components/Logo.tsx", ['role="img" aria-label="Zero-Trust Trader logo"']);
+  assertContains("src/components/Logo.tsx", ['role: "img" as const, "aria-label": "Zero-Trust Trader logo"', '"aria-hidden": true']);
   // Icon-only theme toggle is labelled for both directions.
   assertContains("src/components/AppShell.tsx", [
     '"Switch to dark mode"',

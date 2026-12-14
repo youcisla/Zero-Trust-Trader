@@ -4,7 +4,8 @@ import { cn } from "@/lib/utils";
 /**
  * A panel. Separation comes from the surface step and a hairline border;
  * the shadow only seats it. Padding is 20px throughout so cards in a row
- * share one rhythm.
+ * share one rhythm. Never nest a Card (or another bordered box) inside a
+ * Card: group inner content with dividers and spacing instead.
  */
 const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, ...props }, ref) => (

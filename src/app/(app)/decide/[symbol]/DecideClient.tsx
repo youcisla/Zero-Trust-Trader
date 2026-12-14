@@ -43,11 +43,11 @@ export function DecideClient({ symbol }: { symbol: string }) {
   return (
     <>
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Decide: {symbol}</h1>
-        <p className="text-sm text-muted-foreground">
+        <h1 className="text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl break-words">Decide: <span className="tabular-nums">{symbol}</span></h1>
+        <p className="mt-1.5 max-w-prose text-sm leading-6 text-muted-foreground">
           Should you paper-trade {symbol}? Here is the case for and against. Chart, safety checks, AI votes,
           news and the paper ticket for this one symbol. No real order is placed here.{" "}
-          <Link href="/markets" className="underline underline-offset-4">
+          <Link href="/markets" className="inline-flex min-h-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             ← Back to all markets
           </Link>
         </p>
@@ -61,9 +61,9 @@ export function DecideClient({ symbol }: { symbol: string }) {
         <PaperTicket symbol={symbol} />
       </div>
       <NewsFeed symbol={symbol} />
-      <p className="text-sm text-muted-foreground">
+      <p className="max-w-prose text-sm leading-6 text-muted-foreground">
         Strategy in use: {strategyId ?? "the default rulebook"} —{" "}
-        <Link href="/markets#strategies" className="underline underline-offset-4">
+        <Link href="/markets#strategies" className="inline-flex min-h-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           change it in Markets
         </Link>
         . The strategy score is evidence strength, not a chance of winning.

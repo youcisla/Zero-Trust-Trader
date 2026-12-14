@@ -227,13 +227,13 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
       <CardHeader>
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
           <div className="min-w-0">
-            <CardTitle className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xl">
+            <CardTitle className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1.5 text-xl tracking-tight">
               <span>{ticker}</span>
-              {last && <span className="tnum">{formatPrice(ticker, last.close, digits)}</span>}
+              {last && <span className="tnum font-semibold">{formatPrice(ticker, last.close, digits)}</span>}
               {change != null && (
                 <span
                   className={`tnum inline-flex items-center gap-1 self-center rounded-full border px-2 py-0.5 text-sm font-medium ${
-                    change > 0 ? "border-up/40 text-up" : change < 0 ? "border-down/40 text-down" : "border-border text-muted-foreground"
+                    change > 0 ? "border-up/40 bg-up/10 text-up" : change < 0 ? "border-down/40 bg-down/10 text-down" : "border-border bg-muted/50 text-muted-foreground"
                   }`}
                 >
                   <span aria-hidden="true">{change > 0 ? "↑" : change < 0 ? "↓" : "→"}</span>
@@ -241,7 +241,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
                 </span>
               )}
               {stale && (
-                <span className="self-center rounded-full border border-warn/50 px-2 py-0.5 text-xs font-medium text-warn">
+                <span className="self-center rounded-full border border-warn/50 bg-warn/10 px-2 py-0.5 text-xs font-medium text-warn">
                   Stale — last loaded data
                 </span>
               )}
@@ -254,7 +254,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
             {/* Legend first (what the marks mean), provenance second
                 (where the numbers came from). Neither is buried in the
                 other any more. */}
-            <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Chart legend">
+            <ul className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1.5 text-xs leading-relaxed text-muted-foreground" aria-label="Chart legend">
               <li className="flex items-center gap-1.5">
                 <span aria-hidden="true" className="inline-block h-2.5 w-1.5 rounded-[1px] bg-up" />
                 <span aria-hidden="true" className="-ml-1 inline-block h-2.5 w-1.5 rounded-[1px] bg-down" />
@@ -270,7 +270,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
               </li>
               <li>Volume below</li>
             </ul>
-            <CardDescription className="mt-1.5 text-xs">
+            <CardDescription className="mt-2 max-w-3xl text-xs leading-relaxed">
               Change is first-to-last close in this window{data?.currency ? `, prices in ${data.currency}` : ", currency not returned by the source"}.
               Bar = this timeframe&apos;s interval; EMAs are seeded in-window.
               {data?.coverage
@@ -279,8 +279,8 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
                   ? ` ${candles.length} bars · Yahoo Finance, no key.`
                   : ""}
             </CardDescription>
-            <p className="tnum mt-2 inline-flex min-h-8 flex-wrap items-center gap-x-2 rounded-md bg-muted/60 px-2 py-1 text-sm">
-              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            <p className="tnum mt-3 inline-flex min-h-9 flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded-md bg-muted/50 px-2.5 py-1.5 text-sm ring-1 ring-inset ring-border/70">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
                 {ohlc ? "Crosshair" : "Last bar"}
               </span>
               <span>
@@ -301,7 +301,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
                   if (e.key === "Escape") setSymbolInput(ticker);
                 }}
                 placeholder="Any symbol, then Enter…"
-                className="tnum h-11 w-36 rounded-md border border-input bg-background px-2 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm" />
+                className="tnum h-11 w-36 rounded-md border border-input bg-background px-2.5 text-base shadow-sm transition-shadow motion-reduce:transition-none placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm" />
               <datalist id="chart-symbol-list">
                 {CHART_SYMBOLS.map((s) => <option key={s} value={s} />)}
               </datalist>
@@ -310,7 +310,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
               <span className="mb-1 block text-xs font-medium text-muted-foreground" aria-hidden="true">
                 Timeframe
               </span>
-              <div className="flex rounded-md border" role="group" aria-label="Timeframe">
+              <div className="flex overflow-hidden rounded-md border bg-background shadow-sm" role="group" aria-label="Timeframe">
                 {FRAMES.map((f) => (
                   <Button key={f} size="sm" aria-pressed={timeframe === f}
                     variant={timeframe === f ? "default" : "ghost"}
@@ -344,7 +344,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
           className={
             !isLoading && candles.length < 2
               ? "hidden"
-              : "relative h-[380px] w-full overflow-hidden rounded-lg border bg-background/40"
+              : "relative h-[380px] w-full overflow-hidden rounded-lg border border-border/80 bg-background/40 shadow-inner"
           }
         >
           <div ref={hostRef} className="h-full w-full" role="img"
@@ -355,7 +355,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
             </LoadingState>
           )}
         </div>
-        <p className="mt-2 text-xs text-muted-foreground">
+        <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
           TradingView Lightweight Charts library; price history is Yahoo Finance, not
           TradingView data. MAX is daily history from the earliest date Yahoo returns for this symbol
           {data?.coverage ? ` (first bar ${data.coverage.first_bar?.slice(0, 10) ?? "unknown"}, ${data.coverage.gaps_dropped} gap bars dropped, adjusted close ${data.coverage.adjusted_close_available ? "available" : "not returned"})` : ""}
@@ -366,19 +366,19 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
         </p>
         {candles.length > 0 && (
           <details className="mt-2 text-sm">
-            <summary className="flex min-h-11 cursor-pointer items-center rounded font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Chart data as a table (last 10 bars)</summary>
+            <summary className="flex min-h-11 cursor-pointer items-center rounded font-medium transition-colors motion-reduce:transition-none hover:text-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Chart data as a table (last 10 bars)</summary>
             <div className="overflow-x-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} role="region" aria-label="Chart data table">
               <table className="mt-2 w-full text-left text-sm">
                 <caption className="sr-only">{ticker} OHLCV, last 10 bars{data?.currency ? `, ${data.currency}` : ""}</caption>
-                <thead><tr className="border-b text-xs font-medium text-muted-foreground">
+                <thead><tr className="border-b text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
                   <th scope="col" className="py-1 pr-2">Date</th><th scope="col" className="pr-2 text-right">Open</th>
                   <th scope="col" className="pr-2 text-right">High</th><th scope="col" className="pr-2 text-right">Low</th>
                   <th scope="col" className="pr-2 text-right">Close</th><th scope="col" className="text-right">Volume</th>
                 </tr></thead>
                 <tbody>
                   {candles.slice(-10).map((c) => (
-                    <tr key={c.time} className="border-b last:border-0">
-                      <td className="tnum py-1 pr-2">{new Date(c.time * 1000).toISOString().slice(0, 10)}</td>
+                    <tr key={c.time} className="border-b transition-colors motion-reduce:transition-none last:border-0 hover:bg-muted/40">
+                      <td className="tnum py-1.5 pr-2">{new Date(c.time * 1000).toISOString().slice(0, 10)}</td>
                       <td className="tnum pr-2 text-right">{c.open.toFixed(digits)}</td>
                       <td className="tnum pr-2 text-right">{c.high.toFixed(digits)}</td>
                       <td className="tnum pr-2 text-right">{c.low.toFixed(digits)}</td>

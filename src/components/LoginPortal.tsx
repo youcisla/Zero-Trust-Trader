@@ -100,7 +100,7 @@ export function LoginPortal() {
   // Retry only exists after a confirmed disconnect already failed, so
   // it re-runs that confirmed action rather than bypassing the confirm.
   const retryDisconnect = () =>
-    disconnect.mutate(undefined, { onSuccess: () => setConfirmingDisconnect(false) });
+    disconnect.mutate(undefined, { onSuccess: disconnectConfirmed });
   const [unfinished, setUnfinished] = useState(false);
   useEffect(() => {
     const check = () => {
@@ -123,9 +123,33 @@ export function LoginPortal() {
     return () => window.removeEventListener("pageshow", check);
   }, [connected]);
   const cancelDisconnectRef = useRef<HTMLButtonElement>(null);
+  // The confirm panel replaces the Disconnect button, so closing it
+  // must hand focus somewhere deliberate instead of dropping it on
+  // <body>: back to Disconnect on cancel/Escape, and to the sign-in
+  // button after a successful disconnect (the trigger is gone then,
+  // and sign-in only renders once the status refetch lands).
+  const disconnectTriggerRef = useRef<HTMLButtonElement>(null);
+  const signInRef = useRef<HTMLButtonElement>(null);
+  const returnFocusRef = useRef<"trigger" | "sign-in" | null>(null);
+  function closeConfirm() {
+    returnFocusRef.current = "trigger";
+    setConfirmingDisconnect(false);
+  }
+  function disconnectConfirmed() {
+    returnFocusRef.current = "sign-in";
+    setConfirmingDisconnect(false);
+  }
   useEffect(() => {
-    if (confirmingDisconnect) cancelDisconnectRef.current?.focus();
-  }, [confirmingDisconnect]);
+    if (confirmingDisconnect) {
+      cancelDisconnectRef.current?.focus();
+    } else if (returnFocusRef.current === "trigger") {
+      returnFocusRef.current = null;
+      disconnectTriggerRef.current?.focus();
+    } else if (returnFocusRef.current === "sign-in" && !effectiveConnected) {
+      returnFocusRef.current = null;
+      signInRef.current?.focus();
+    }
+  }, [confirmingDisconnect, effectiveConnected]);
   const dismissUnfinished = () => {
     try { window.sessionStorage.removeItem(SIGN_IN_ATTEMPT_KEY); } catch { /* storage unavailable */ }
     setUnfinished(false);
@@ -135,8 +159,8 @@ export function LoginPortal() {
     <section aria-labelledby="login-portal-title" className="mx-auto w-full space-y-5 rounded-xl border bg-card p-5 shadow-sm sm:p-8">
       <div className="space-y-2 text-center">
         <div className="flex justify-center"><Logo /></div>
-        <h2 id="login-portal-title" className="text-2xl font-semibold tracking-tight">Sign in to Zero-Trust Trader</h2>
-        <p className="text-sm leading-6 text-muted-foreground">
+        <h2 id="login-portal-title" className="text-2xl font-semibold leading-tight tracking-tight text-balance">Sign in to Zero-Trust Trader</h2>
+        <p className="mx-auto max-w-prose text-sm leading-6 text-muted-foreground">
           Connect eToro to see your Real balance, positions and trades here, read-only. Demo is optional. Trading in this app is paper only, so no real orders are placed.
         </p>
         <div className="flex flex-wrap justify-center gap-2">
@@ -221,7 +245,7 @@ export function LoginPortal() {
       {!effectiveConnected && (
         <div className="space-y-2">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Before you approve — check what connecting allows
+            Step 2 of 2 — check what connecting allows, then approve on eToro
           </h3>
           <CanCannot />
         </div>
@@ -237,7 +261,7 @@ export function LoginPortal() {
               aria-label="Confirm disconnect"
               aria-describedby="disconnect-consequence"
               onKeyDown={(e) => {
-                if (e.key === "Escape" && !disconnect.isPending) setConfirmingDisconnect(false);
+                if (e.key === "Escape" && !disconnect.isPending) closeConfirm();
               }}
             >
               <p id="disconnect-consequence" className="leading-5">
@@ -252,7 +276,7 @@ export function LoginPortal() {
                   disabled={disconnect.isPending}
                   onClick={() =>
                     disconnect.mutate(undefined, {
-                      onSuccess: () => setConfirmingDisconnect(false),
+                      onSuccess: disconnectConfirmed,
                     })
                   }
                 >
@@ -263,14 +287,14 @@ export function LoginPortal() {
                   variant="ghost"
                   className="min-h-11"
                   disabled={disconnect.isPending}
-                  onClick={() => setConfirmingDisconnect(false)}
+                  onClick={closeConfirm}
                 >
                   Cancel — stay connected
                 </Button>
               </div>
             </div>
           ) : (
-            <Button variant="outline" className="min-h-11 w-full" onClick={() => setConfirmingDisconnect(true)}>
+            <Button ref={disconnectTriggerRef} variant="outline" className="min-h-11 w-full" onClick={() => setConfirmingDisconnect(true)}>
               <LogOut aria-hidden="true" /> Disconnect &amp; revoke token at eToro
             </Button>
           )}
@@ -278,6 +302,7 @@ export function LoginPortal() {
       ) : (
         <div className="space-y-2">
           <Button
+            ref={signInRef}
             type="button"
             className="h-12 w-full text-base"
             aria-busy={connect.isPending}
@@ -329,8 +354,8 @@ export function LoginPortal() {
       )}
 
       <div className="space-y-2 rounded-lg bg-secondary/60 p-4 text-sm">
-        <h3 className="flex items-center gap-2 font-medium"><ShieldCheck className="size-4 shrink-0" aria-hidden="true" /> What you are approving</h3>
-        <ul className="space-y-1.5 text-muted-foreground">
+        <h3 className="flex items-center gap-2 font-medium"><ShieldCheck className="size-4 shrink-0" aria-hidden="true" /> The detail, in full</h3>
+        <ul className="space-y-2 text-muted-foreground">
           {[
             "You sign in on eToro's own page. We never see or store your password.",
             "Sign-in asks eToro for your email and profile, and read-only access to your Real and Demo portfolios, balances and market data. eToro grants read access to both; this app shows Real first unless you switch to Demo. This app does not use any trading, withdrawal or account-creation permission. It does not store your email or profile.",

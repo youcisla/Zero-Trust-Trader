@@ -5,14 +5,14 @@ export const metadata: Metadata = { title: "Privacy — Zero-Trust Trader" };
 // register: docs/ztt-2.0/legal-labelling.md (Sprint 7).
 export default function PrivacyPage() {
   return (
-    <article className="mx-auto max-w-3xl space-y-4 text-sm leading-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Privacy</h1>
-      <p className="rounded-lg border border-warn/40 p-3">
+    <article className="mx-auto max-w-prose space-y-4 pb-4 text-sm leading-6">
+      <h1 className="text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl">Privacy</h1>
+      <p className="rounded-lg border border-warn/40 p-4 leading-6">
         Draft for legal review. This is not yet a final privacy notice. Do not rely on it as one.
         Controller identity, retention periods and a rights contact still have to be completed
         by the owner and checked by counsel before any wider use.
       </p>
-      <h2 className="text-base font-semibold">What the app does today</h2>
+      <h2 className="pt-4 text-base font-semibold leading-6 tracking-tight">What the app does today</h2>
       <p>
         eToro sign-in uses OAuth and asks for your email and profile plus read-only access to your
         Real and Demo portfolios, balances and market data. Your email and profile are not stored;
@@ -29,32 +29,32 @@ export default function PrivacyPage() {
         be logged without cookies or account data; rate limiting uses your IP address
         transiently.
       </p>
-      <h2 className="text-base font-semibold">Cookies and browser storage</h2>
-      <ul className="list-disc space-y-1 pl-5">
+      <h2 className="pt-4 text-base font-semibold leading-6 tracking-tight">Cookies and browser storage</h2>
+      <ul className="list-disc space-y-1.5 pl-5 marker:text-muted-foreground">
         <li>
-          <code>ztt_etoro</code> cookies (httpOnly, Secure, SameSite=Lax, 1 hour; split into
+          <code className="break-all text-[0.8125rem]">ztt_etoro</code> cookies (httpOnly, Secure, SameSite=Lax, 1 hour; split into
           numbered parts when the encrypted session is large) — encrypted eToro session so
           you stay signed in.
         </li>
         <li>
-          <code>ztt_oauth_*</code> cookies (httpOnly, Secure, SameSite=Lax, 10 minutes, sign-in
+          <code className="break-all text-[0.8125rem]">ztt_oauth_*</code> cookies (httpOnly, Secure, SameSite=Lax, 10 minutes, sign-in
           path only, one per sign-in attempt) — signed sign-in state that protects the OAuth
           redirect, including when you sign in from more than one tab.
         </li>
         <li>
-          <code>ztt-theme</code> and <code>ztt-account-v2</code> in local storage — your theme
+          <code className="break-all text-[0.8125rem]">ztt-theme</code> and <code className="break-all text-[0.8125rem]">ztt-account-v2</code> in local storage — your theme
           and Real/Demo view choice, kept until you clear site data (disconnect clears the
           account choice).
         </li>
         <li>
-          <code>ztt-journey-v1</code> in local storage — first/last visit, recent symbols you
+          <code className="break-all text-[0.8125rem]">ztt-journey-v1</code> in local storage — first/last visit, recent symbols you
           viewed, and last-known connection account (Real/Demo), emergency-stop and AI-readiness
           state, so the app can show what changed since your last visit. No balances, positions
           or secrets. Kept until you use “Clear saved journey”, clear site data, or disconnect
           (disconnect clears it).
         </li>
         <li>
-          <code>ztt-signin-started-at</code> in session storage, a timestamp set when you
+          <code className="break-all text-[0.8125rem]">ztt-signin-started-at</code> in session storage, a timestamp set when you
           start eToro sign-in, so the login page can tell you if sign-in did not finish.
           It is cleared when you connect, dismiss the message, or close the tab.
         </li>
@@ -65,7 +65,7 @@ export default function PrivacyPage() {
         is exempt from consent is still under legal review; this list is disclosure, not that
         conclusion.
       </p>
-      <h2 className="text-base font-semibold">AI processing</h2>
+      <h2 className="pt-4 text-base font-semibold leading-6 tracking-tight">AI processing</h2>
       <p>
         When you ask for a decision, gate context, including sanitised news headlines, is sent
         to DeepSeek and to Jev via OpenRouter for an AI vote. Account identifiers, session data
@@ -74,7 +74,7 @@ export default function PrivacyPage() {
         and can be wrong; deterministic safety checks and a Risk veto decide, and no AI alone
         approves or places a trade.
       </p>
-      <h2 className="text-base font-semibold">Third parties</h2>
+      <h2 className="pt-4 text-base font-semibold leading-6 tracking-tight">Third parties</h2>
       <p>
         Third parties involved when you use the app: eToro (sign-in/portfolio), Yahoo Finance
         (prices/news), Google News (headlines), SEC EDGAR (filings), DeepSeek and Jev via

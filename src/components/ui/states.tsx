@@ -18,7 +18,7 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn("rounded-lg border border-dashed border-border-strong bg-surface-sunken p-panel text-sm", className)}>
+    <div className={cn("rounded-lg bg-surface-sunken p-panel text-sm", className)}>
       <p className="font-medium leading-5">{title}</p>
       {children && <div className="mt-1 max-w-prose leading-6 text-muted-foreground">{children}</div>}
       {action && <div className="mt-4">{action}</div>}

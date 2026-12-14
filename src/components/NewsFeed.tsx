@@ -67,18 +67,18 @@ export function NewsFeed({ symbol }: { symbol?: string } = {}) {
   return (
     <Card id="news">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Newspaper className="size-5" aria-hidden="true" /> News{symbol ? ` for ${symbol}` : ""} — with sources
+        <CardTitle className="flex items-center gap-2 tracking-tight">
+          <Newspaper className="size-5 text-muted-foreground" aria-hidden="true" /> News{symbol ? ` for ${symbol}` : ""} — with sources
         </CardTitle>
-        <CardDescription>
+        <CardDescription className="max-w-3xl leading-relaxed">
           Headlines from Google News and Yahoo Finance RSS. Every headline names where it came
           from and when. Sentiment is a crude keyword count, so treat it as a rough mood
           reading, not a fact about {symbol ?? "the market"}.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-3">
+      <CardContent className="space-y-4">
         {data && (
-          <div className="space-y-1 text-xs text-muted-foreground">
+          <div className="space-y-1.5 text-xs leading-relaxed text-muted-foreground">
             <p>
               <span className="font-medium text-foreground tnum">{data.total}</span> fresh
               headline{data.total === 1 ? "" : "s"}
@@ -89,7 +89,7 @@ export function NewsFeed({ symbol }: { symbol?: string } = {}) {
             </p>
             <p>
               Keyword sentiment{" "}
-              <span className="tnum">{data.sentimentScore ?? data.sentiment_score ?? "unknown"}</span>{" "}
+              <span className="tnum font-medium text-foreground">{data.sentimentScore ?? data.sentiment_score ?? "unknown"}</span>{" "}
               ({data.pos} positive words, {data.neg} negative). Headlines are evidence for the
               news safety check; sentiment on its own never approves a trade.
             </p>
@@ -108,9 +108,10 @@ export function NewsFeed({ symbol }: { symbol?: string } = {}) {
         {isLoading && (
           <div aria-busy="true" className="space-y-2">
             <span className="sr-only">Loading news…</span>
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-5/6" />
-            <Skeleton className="h-4 w-2/3" />
+            <Skeleton className="h-5 w-full" />
+            <Skeleton className="h-3 w-2/5" />
+            <Skeleton className="h-5 w-5/6" />
+            <Skeleton className="h-3 w-1/3" />
           </div>
         )}
         {error && (
@@ -129,28 +130,28 @@ export function NewsFeed({ symbol }: { symbol?: string } = {}) {
           </EmptyState>
         )}
         {data && data.items.length > 0 && (
-          <ul className="divide-y">
+          <ul className="divide-y divide-border/80">
             {data.items.map((it, i) => {
               const host = hostOf(it.link);
               const age = it.pubDate ? ageLabel(it.pubDate, nowMs) : null;
               return (
-                <li key={`${i}-${it.link || it.title}`} className="space-y-0.5 py-2.5 first:pt-0 last:pb-0">
+                <li key={`${i}-${it.link || it.title}`} className="space-y-1 py-3 first:pt-0 last:pb-0">
                   {host ? (
                     <a
                       href={it.link}
                       target="_blank"
                       rel="noreferrer"
-                      className="flex min-h-11 items-start gap-1.5 rounded-sm py-1 text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="group flex min-h-11 items-start gap-1.5 rounded-sm py-1 text-sm font-medium leading-snug underline-offset-4 transition-colors motion-reduce:transition-none hover:underline hover:decoration-muted-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span>{it.title}</span>
-                      <ExternalLink className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <ExternalLink className="mt-0.5 size-3.5 shrink-0 text-muted-foreground transition-transform motion-reduce:transition-none motion-safe:group-hover:-translate-y-px motion-safe:group-hover:translate-x-px" aria-hidden="true" />
                       <span className="sr-only">(opens {host} in a new tab)</span>
                     </a>
                   ) : (
-                    <p className="py-1 text-sm font-medium">{it.title}</p>
+                    <p className="py-1 text-sm font-medium leading-snug">{it.title}</p>
                   )}
-                  <p className="text-xs text-muted-foreground">
-                    {host ?? "Source link unavailable"}
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    <span className="font-medium text-foreground/80">{host ?? "Source link unavailable"}</span>
                     {it.via ? ` · via ${it.via}` : ""}
                     {it.pubDate && Number.isFinite(Date.parse(it.pubDate)) ? (
                       <>
@@ -167,7 +168,7 @@ export function NewsFeed({ symbol }: { symbol?: string } = {}) {
             })}
           </ul>
         )}
-        {data && <p className="text-xs text-muted-foreground">{data.note}</p>}
+        {data && <p className="border-t pt-3 text-xs leading-relaxed text-muted-foreground">{data.note}</p>}
       </CardContent>
     </Card>
   );

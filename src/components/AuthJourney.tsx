@@ -67,9 +67,9 @@ export function CanCannot() {
   return (
     <div className="grid gap-3 sm:grid-cols-2">
       <section aria-labelledby={`${uid}-can`} className="rounded-lg bg-secondary/60 p-4 text-sm">
-        <h3 id={`${uid}-can`} className="flex items-center gap-2 font-medium">
+        <h4 id={`${uid}-can`} className="flex items-center gap-2 font-medium">
           <ShieldCheck className="size-4 shrink-0" aria-hidden="true" /> Connecting lets this app
-        </h3>
+        </h4>
         <ul className="mt-2 space-y-1.5 text-muted-foreground">
           {CONNECT_CAN.map((t) => (
             <li key={t} className="flex items-start gap-2">
@@ -80,9 +80,9 @@ export function CanCannot() {
         </ul>
       </section>
       <section aria-labelledby={`${uid}-cannot`} className="rounded-lg border border-warn/40 p-4 text-sm">
-        <h3 id={`${uid}-cannot`} className="flex items-center gap-2 font-medium">
+        <h4 id={`${uid}-cannot`} className="flex items-center gap-2 font-medium">
           <Lock className="size-4 shrink-0" aria-hidden="true" /> It can never
-        </h3>
+        </h4>
         <ul className="mt-2 space-y-1.5 text-muted-foreground">
           {CONNECT_CANNOT.map((t) => (
             <li key={t} className="flex items-start gap-2">
@@ -102,7 +102,7 @@ export function BeforeAuthPanel({ universeTotal }: { universeTotal?: number }) {
     <Card>
       <CardContent className="space-y-4 p-5">
         <div className="max-w-3xl space-y-2">
-          <h2 className="text-xl font-semibold tracking-tight">
+          <h2 className="text-xl font-semibold leading-tight tracking-tight text-balance">
             See your eToro account with the evidence, read-only
           </h2>
           <p className="text-sm leading-6 text-muted-foreground">
@@ -169,10 +169,10 @@ export function AuthReceiptPanel({
         )}
         {receipt.headline}
       </div>
-      <dl className="grid gap-2 text-muted-foreground sm:grid-cols-3">
+      <dl className="grid gap-3 text-muted-foreground sm:grid-cols-3">
         <div>
-          <dt className="text-xs uppercase tracking-wide">Connected account</dt>
-          <dd className="text-foreground">
+          <dt className="text-xs font-medium uppercase tracking-widest">Connected account</dt>
+          <dd className="mt-0.5 font-medium text-foreground">
             {receipt.account
               ? receipt.account === "real"
                 ? "Real account · read-only"
@@ -181,8 +181,8 @@ export function AuthReceiptPanel({
           </dd>
         </div>
         <div>
-          <dt className="text-xs uppercase tracking-wide">Session expires</dt>
-          <dd className="tabular-nums text-foreground">
+          <dt className="text-xs font-medium uppercase tracking-widest">Session expires</dt>
+          <dd className="mt-0.5 font-medium tabular-nums text-foreground">
             {receipt.expiresAtIso
               ? `${new Date(receipt.expiresAtIso).toLocaleTimeString()}${
                   receipt.minutesRemaining !== null
@@ -193,8 +193,8 @@ export function AuthReceiptPanel({
           </dd>
         </div>
         <div>
-          <dt className="text-xs uppercase tracking-wide">Trading</dt>
-          <dd className="text-foreground">Paper only · no real orders</dd>
+          <dt className="text-xs font-medium uppercase tracking-widest">Trading</dt>
+          <dd className="mt-0.5 font-medium text-foreground">Paper only · no real orders</dd>
         </div>
       </dl>
       <p className="leading-5 text-muted-foreground">{receipt.detail}</p>

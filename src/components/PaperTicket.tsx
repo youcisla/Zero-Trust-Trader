@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, ReceiptText } from "lucide-react";
+import { Loader2, ReceiptText, TriangleAlert } from "lucide-react";
 import { api } from "@/lib/client";
 import type { PaperTrade } from "@/lib/types";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
@@ -22,7 +22,21 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
   const [amount, setAmount] = useState("50");
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [confirm, setConfirm] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
+  // A result is tagged with the ticker it belongs to: a request can
+  // still be pending when the ticker changes underneath it, and its
+  // result must never be read as covering the new ticket.
+  const [result, setResult] = useState<{ ok: boolean; text: string; ticker: string } | null>(null);
+  const resultRef = useRef<HTMLParagraphElement>(null);
+  const focusedResultRef = useRef<typeof result>(null);
+  useEffect(() => {
+    // Recording clears the consent tick, which disables the focused
+    // Record button; hand focus to the result instead of <body>.
+    // Once per result, and only while it belongs to this ticker.
+    if (result && result.ticker === ticker && focusedResultRef.current !== result) {
+      focusedResultRef.current = result;
+      resultRef.current?.focus();
+    }
+  }, [result, ticker]);
 
   // Consent and the last result belong to one exact ticket. Changing the
   // ticker under the form clears both, so neither is read as covering a
@@ -45,8 +59,11 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
   // replaying the old ticket as a "duplicate" (P2).
   const idemRef = useRef<{ key: string; fingerprint: string }>({ key: "", fingerprint: "" });
   const record = useMutation({
-    mutationFn: () => {
-      const fingerprint = `${ticker}|${side}|${Number(amount)}`;
+    // The ticket is snapshotted as mutation variables at click time,
+    // so a ticker change while pending cannot rewrite what was sent
+    // or what the result is attributed to.
+    mutationFn: (ticket: { ticker: string; side: "buy" | "sell"; amountEur: number; confirm: boolean }) => {
+      const fingerprint = `${ticket.ticker}|${ticket.side}|${ticket.amountEur}`;
       if (!idemRef.current.key || idemRef.current.fingerprint !== fingerprint)
         idemRef.current = {
           key: `paper-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
@@ -55,19 +72,20 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
       return api<{ message: string }>("/api/paper-trades", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": idemRef.current.key },
-        body: JSON.stringify({ ticker, side, amount_eur: Number(amount), confirm_understand: confirm }),
+        body: JSON.stringify({ ticker: ticket.ticker, side: ticket.side, amount_eur: ticket.amountEur, confirm_understand: ticket.confirm }),
       });
     },
-    onSuccess: (d) => {
+    onSuccess: (d, ticket) => {
       idemRef.current = { key: "", fingerprint: "" };
-      setResult({ ok: true, text: d.message });
+      setResult({ ok: true, text: d.message, ticker: ticket.ticker });
       setConfirm(false);
       qc.invalidateQueries({ queryKey: ["paper-trades"] });
       qc.invalidateQueries({ queryKey: ["activity"] });
     },
-    onError: (e) =>
+    onError: (e, ticket) =>
       setResult({
         ok: false,
+        ticker: ticket.ticker,
         text: `Could not record: ${friendlyError(e, "the paper trade could not be recorded. The kill-switch may be on, or you may need to sign in first.")}`,
       }),
   });
@@ -93,7 +111,7 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
     <Card id="trade">
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
-          <ReceiptText className="size-5" aria-hidden="true" /> Paper trade ticket
+          <ReceiptText className="size-5 shrink-0" aria-hidden="true" /> Paper trade ticket
           <Badge variant="outline">Paper trading · no real orders</Badge>
         </CardTitle>
         <CardDescription>
@@ -107,27 +125,26 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
             <span id="paper-side-label" className="block text-xs font-medium text-muted-foreground">
               Paper trade side
             </span>
-            <div className="flex gap-2" role="group" aria-labelledby="paper-side-label">
-              <Button
-                disabled={record.isPending}
-                aria-pressed={side === "buy"}
-                variant={side === "buy" ? "default" : "outline"}
-                size="sm"
-                className="min-h-11 min-w-16"
-                onClick={() => { setSide("buy"); editTicket(); }}
-              >
-                Buy
-              </Button>
-              <Button
-                disabled={record.isPending}
-                aria-pressed={side === "sell"}
-                variant={side === "sell" ? "default" : "outline"}
-                size="sm"
-                className="min-h-11 min-w-16"
-                onClick={() => { setSide("sell"); editTicket(); }}
-              >
-                Sell
-              </Button>
+            <div className="flex items-center gap-1 rounded-lg border bg-muted/60 p-1" role="group" aria-labelledby="paper-side-label">
+              {(["buy", "sell"] as const).map((s) => (
+                <Button
+                  key={s}
+                  disabled={record.isPending}
+                  aria-pressed={side === s}
+                  variant={side === s ? "default" : "ghost"}
+                  size="sm"
+                  className={`min-h-11 min-w-20 rounded-md px-4 text-sm focus-visible:relative focus-visible:z-10 ${
+                    side === s ? "font-semibold shadow-sm" : "font-medium text-muted-foreground hover:text-foreground"
+                  }`}
+                  onClick={() => { setSide(s); editTicket(); }}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`size-1.5 shrink-0 rounded-full transition-colors duration-150 motion-reduce:transition-none ${side === s ? "bg-primary-foreground" : "bg-muted-foreground/50"}`}
+                  />
+                  {s === "buy" ? "Buy" : "Sell"}
+                </Button>
+              ))}
             </div>
           </div>
           <div className="space-y-1">
@@ -146,7 +163,7 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
               aria-invalid={amountError ? true : undefined}
               aria-describedby={amountError ? "paper-amount-error" : undefined}
               onChange={(e) => { setAmount(e.target.value); editTicket(); }}
-              className="h-11 w-28 rounded-md border border-input bg-transparent px-3 text-base tnum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
+              className="h-11 w-28 max-w-full rounded-md border border-input bg-transparent px-3 text-base tnum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
             />
           </div>
           <span className="pb-2.5 text-sm text-muted-foreground">
@@ -154,48 +171,53 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
           </span>
         </div>
         {amountError && (
-          <p id="paper-amount-error" className="text-sm text-warn" role="alert">
+          <p id="paper-amount-error" className="flex items-start gap-1.5 text-sm font-medium leading-6 text-warn" role="alert">
+            <TriangleAlert className="mt-1 size-4 shrink-0" aria-hidden="true" />
             {amountError}
           </p>
         )}
 
         {/* The ticket read back in plain words before anything is recorded. */}
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg border p-3 text-sm sm:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-lg border p-4 text-sm sm:grid-cols-4">
           <div>
-            <dt className="text-xs text-muted-foreground">You would</dt>
-            <dd className="font-medium capitalize">{side} {ticker}</dd>
+            <dt className="text-xs font-medium text-muted-foreground">You would</dt>
+            <dd className="mt-0.5 font-medium leading-6 capitalize">{side} {ticker}</dd>
           </div>
           <div>
-            <dt className="text-xs text-muted-foreground">Paper amount</dt>
-            <dd className="font-medium tnum">{amountError ? "—" : `€${amt.toFixed(2)}`}</dd>
+            <dt className="text-xs font-medium text-muted-foreground">Paper amount</dt>
+            <dd className="mt-0.5 font-medium leading-6 tnum">{amountError ? "—" : `€${amt.toFixed(2)}`}</dd>
           </div>
           <div>
-            <dt className="text-xs text-muted-foreground">If it fell 10%</dt>
-            <dd className="font-medium tnum">{amountError ? "—" : `−€${(amt * 0.1).toFixed(2)} on paper`}</dd>
+            <dt className="text-xs font-medium text-muted-foreground">If it fell 10%</dt>
+            <dd className="mt-0.5 font-medium leading-6 tnum">{amountError ? "—" : `−€${(amt * 0.1).toFixed(2)} on paper`}</dd>
           </div>
           <div>
-            <dt className="text-xs text-muted-foreground">Estimated cost</dt>
-            <dd className="font-medium">Shown after recording</dd>
+            <dt className="text-xs font-medium text-muted-foreground">Estimated cost</dt>
+            <dd className="mt-0.5 font-medium leading-6">Shown after recording</dd>
           </div>
         </dl>
-        <p className="text-xs text-muted-foreground">
-          The cost estimate comes from a labelled cost model (an unverified fee schedule plus an
-          assumed spread), or reads “cost unknown” when the currency or category cannot be priced.
+        <p className="max-w-prose text-data leading-5 text-muted-foreground">
+          Costs are estimated with an unverified fee schedule and an assumed spread. If the
+          currency or category cannot be priced, it reads “cost unknown”.
           {side === "sell" ? " A paper sell is only a record. It does not close a tracked position." : ""}
         </p>
 
-        <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm">
+        <label className="flex min-h-11 cursor-pointer items-center gap-2.5 text-sm leading-6">
           <input
             type="checkbox"
             checked={confirm}
             disabled={record.isPending}
             onChange={(e) => setConfirm(e.target.checked)}
-            className="size-5 shrink-0 accent-[var(--up)]"
+            className="size-5 shrink-0 rounded accent-[var(--up)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           />
           I understand I can lose money.
         </label>
         <div className="flex flex-wrap items-center gap-3">
-          <Button className="min-h-11" disabled={!canRecord} onClick={() => record.mutate()}>
+          <Button
+            className="min-h-11"
+            disabled={!canRecord}
+            onClick={() => record.mutate({ ticker, side, amountEur: amt, confirm })}
+          >
             {record.isPending ? (
               <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
             ) : null}
@@ -204,14 +226,16 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
               : `Record paper ${side}${amountError ? "" : ` — €${amt.toFixed(2)}`}`}
           </Button>
           {!canRecord && !record.isPending && (
-            <span className="text-xs text-muted-foreground">
+            <span className="text-data leading-5 text-muted-foreground">
               {amountError ? "Fix the amount above to continue." : "Tick the box above to continue."}
             </span>
           )}
         </div>
-        {result && (
+        {result && result.ticker === ticker && (
           <p
-            className={`rounded-lg border p-3 text-sm ${result.ok ? "border-up/40" : "border-warn/40 text-warn"}`}
+            ref={resultRef}
+            tabIndex={-1}
+            className={`rounded-lg border p-4 text-sm leading-6 focus:outline-none focus:ring-2 focus:ring-ring ${result.ok ? "border-up/40 bg-up/5" : "border-warn/40 bg-warn/5"}`}
             role={result.ok ? "status" : "alert"}
           >
             {result.text}
@@ -240,23 +264,23 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
         )}
         {data && data.trades.length > 0 && (
           <div className="space-y-1 text-sm">
-            <div className="font-medium">
+            <h3 className="text-sm font-semibold">
               Recorded paper trades{" "}
               <span className="font-normal text-muted-foreground">
                 (latest {Math.min(5, data.trades.length)} of {data.trades.length})
               </span>
-            </div>
+            </h3>
             <ul className="divide-y rounded-lg border">
               {data.trades.slice(-5).reverse().map((t) => (
-                <li key={t.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 p-3">
+                <li key={t.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 p-3 leading-6">
                   <span className="flex items-center gap-2">
                     <Badge variant={t.side === "buy" ? "up" : "secondary"}>{t.side.toUpperCase()}</Badge>
                     <span className="font-medium">{t.ticker}</span>
-                    <time dateTime={t.ts} className="text-xs text-muted-foreground">
+                    <time dateTime={t.ts} className="tnum whitespace-nowrap text-data text-muted-foreground">
                       {new Date(t.ts).toLocaleString()}
                     </time>
                   </span>
-                  <span className="tnum">
+                  <span className="tnum whitespace-nowrap">
                     €{t.amountEur.toFixed(2)}
                     <span className="text-muted-foreground">
                       {" "}· est. cost{" "}

@@ -5,8 +5,8 @@ import { cn } from "@/lib/utils";
 
 /**
  * One primary action per view; everything else looks secondary.
- * Default and icon sizes are 44px tall, the target size for primary and
- * recovery actions. Focus is a 2px ring offset from the control so it
+ * Every size is at least 44px tall (WCAG 2.2 target size); `sm` only
+ * tightens padding and type, it never shrinks the target. Focus is a 2px ring offset from the control so it
  * stays visible on any surface. Press feedback is a 1px settle, removed
  * under reduced motion.
  */
@@ -20,14 +20,14 @@ const buttonVariants = cva(
         outline: "border border-input bg-transparent text-foreground hover:bg-secondary",
         ghost: "text-foreground hover:bg-secondary",
         destructive: "bg-destructive text-destructive-foreground shadow-card hover:bg-destructive/90",
-        link: "text-accent underline-offset-4 hover:underline",
+        link: "text-accent underline underline-offset-4 hover:no-underline",
       },
       size: {
         default: "h-11 px-4",
-        sm: "h-9 rounded-md px-3 text-data",
+        sm: "h-11 rounded-md px-3 text-data",
         lg: "h-12 rounded-md px-6 text-base",
         icon: "size-11",
-        "icon-sm": "size-9",
+        "icon-sm": "size-11",
       },
     },
     defaultVariants: { variant: "default", size: "default" },
