@@ -1,7 +1,8 @@
 "use client";
 
 // Shared shell for every app page (not /login, which stays a bare portal):
-// sticky header with the safety badges, desktop nav tabs, mobile bottom
+// sticky header (one calm status line; the full safety badges live in
+// a details disclosure, warnings surface in the header), desktop nav, mobile bottom
 // nav, connect/error banner, legacy-anchor redirects and the footer.
 // The shell owns the single ["status"] 30s poll; pages that read the same
 // queryKey share this cache entry instead of polling again.
@@ -9,7 +10,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { FileCheck2, Globe, Home, ListChecks, Moon, Radio, ShieldCheck, Sun, Wallet } from "lucide-react";
+import { ChevronDown, FileCheck2, Globe, Home, ListChecks, Moon, Radio, ShieldCheck, Sun, TriangleAlert, Wallet } from "lucide-react";
 import { api, type StatusResponse } from "@/lib/client";
 import { useUi } from "@/lib/store";
 import { Logo } from "./Logo";
@@ -17,7 +18,7 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { CONNECT_ERRORS } from "./connect-errors";
 import { JourneyBar, validatedConnectionAccount } from "./JourneyBar";
-import { SIGN_IN_ATTEMPT_KEY } from "@/lib/auth-journey";
+import { EXPIRING_SOON_MS, SIGN_IN_ATTEMPT_KEY } from "@/lib/auth-journey";
 import { providerErrorLine } from "@/lib/provider-error";
 
 type NavItem = { label: string; href: string; match: (path: string) => boolean; icon: typeof Home };
@@ -61,6 +62,80 @@ export function AppShell({ children }: { children: ReactNode }) {
     typeof status?.risk?.killSwitch === "boolean" ? status.risk.killSwitch : null;
   const liveTrading =
     typeof status?.live_trading_enabled === "boolean" ? status.live_trading_enabled : null;
+  // Session/setup/AI state is only claimed when the status payload
+  // actually reports it; a missing field stays unknown, never guessed.
+  const sessionExpiresMs = status?.session_expires_at
+    ? Date.parse(status.session_expires_at)
+    : NaN;
+  const sessionExpired =
+    Boolean(status?.connected) && Number.isFinite(sessionExpiresMs) && sessionExpiresMs <= now;
+  const sessionExpiringSoon =
+    Boolean(status?.connected) &&
+    Number.isFinite(sessionExpiresMs) &&
+    sessionExpiresMs > now &&
+    sessionExpiresMs - now <= EXPIRING_SOON_MS;
+  const sessionMinutesLeft = sessionExpiringSoon
+    ? Math.max(1, Math.ceil((sessionExpiresMs - now) / 60_000))
+    : null;
+  const setupIncomplete =
+    Boolean(status) &&
+    (status?.configured?.etoro_client === false || status?.configured?.app_secret === false);
+  const setupReady =
+    status?.configured?.etoro_client === true && status?.configured?.app_secret === true;
+  const aiDeepseek =
+    typeof status?.configured?.deepseek === "boolean" ? status.configured.deepseek : null;
+  const aiJev =
+    typeof status?.configured?.jev_openrouter === "boolean"
+      ? status.configured.jev_openrouter
+      : null;
+
+  // Psychology of the header: when everything is normal it says so in
+  // one line under the name and stays quiet. The six operator badges
+  // move into a "Safety details" disclosure. Anything abnormal is
+  // pulled out of that panel and shown in the header itself, in the
+  // same words the badges use, so a warning never waits behind a click.
+  const paperConfirmed = liveTrading === false && status?.trading_mode === "paper-only";
+  const headerWarnings: { text: string; severe: boolean }[] = [];
+  if (liveTrading === true)
+    headerWarnings.push({ text: `${stalePrefix}Live trading reported ON — do not trade`, severe: true });
+  if (statusMismatch)
+    headerWarnings.push({
+      text: `${stalePrefix}Connection account mismatch — unknown, no label guessed`,
+      severe: false,
+    });
+  if (killSwitch === true)
+    headerWarnings.push({ text: `${stalePrefix}Emergency stop (kill-switch): ON`, severe: true });
+  if (status && killSwitch === null)
+    headerWarnings.push({ text: "Emergency stop (kill-switch): Unknown", severe: false });
+  if (!status && statusError)
+    headerWarnings.push({ text: "Status unavailable — Live trading: unknown", severe: false });
+  if (status && liveTrading === null)
+    headerWarnings.push({ text: `${stalePrefix}Live trading: unknown`, severe: false });
+  if (status && liveTrading === false && !paperConfirmed)
+    headerWarnings.push({
+      text: `${stalePrefix}Paper trading: unknown — status did not confirm it`,
+      severe: false,
+    });
+  if (sessionExpired)
+    headerWarnings.push({
+      text: `${stalePrefix}Session expired — reconnect to restore the read-only view`,
+      severe: false,
+    });
+  if (sessionExpiringSoon)
+    headerWarnings.push({
+      text: `${stalePrefix}Session expiring soon — ends in about ${sessionMinutesLeft} minute${sessionMinutesLeft === 1 ? "" : "s"}; reconnect to keep the read-only view`,
+      severe: false,
+    });
+  if (setupIncomplete)
+    headerWarnings.push({
+      text: `${stalePrefix}Setup incomplete — eToro sign-in is not configured yet${status?.connected ? "; reconnecting may not work" : " and cannot start"} until the site owner finishes setup`,
+      severe: false,
+    });
+  if (statusStale)
+    headerWarnings.push({
+      text: `Stale · last known ${new Date(statusAt).toLocaleTimeString()}${statusError ? " · status check failed" : ""}`,
+      severe: false,
+    });
 
   useEffect(() => {
     setMounted(true);
@@ -171,12 +246,12 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const decideHref = `/decide/${encodeURIComponent(ticker)}`;
   const nav: NavItem[] = [
-    { label: "Overview", href: "/", match: (p) => p === "/", icon: Home },
+    { label: "Today", href: "/", match: (p) => p === "/", icon: Home },
     { label: "Markets", href: "/markets", match: (p) => p.startsWith("/markets"), icon: Globe },
     { label: "Decide", href: decideHref, match: (p) => p.startsWith("/decide"), icon: ListChecks },
     { label: "Portfolio", href: "/portfolio", match: (p) => p.startsWith("/portfolio"), icon: Wallet },
-    { label: "Evidence", href: "/evidence", match: (p) => p.startsWith("/evidence"), icon: FileCheck2 },
-    { label: "Risk", href: "/risk", match: (p) => p.startsWith("/risk"), icon: ShieldCheck },
+    { label: "Track record", href: "/evidence", match: (p) => p.startsWith("/evidence"), icon: FileCheck2 },
+    { label: "Safety", href: "/risk", match: (p) => p.startsWith("/risk"), icon: ShieldCheck },
   ];
   // Mobile bottom nav: five destinations; Risk stays reachable from the
   // header link and the footer so the bar never crowds.
@@ -191,29 +266,84 @@ export function AppShell({ children }: { children: ReactNode }) {
         Skip to main content
       </a>
       <header className="sticky top-0 z-40 border-b bg-background pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3 sm:px-6">
-          <Link
-            href="/"
-            className={`flex min-h-11 items-center gap-3 rounded-lg pr-2 ${focusRing}`}
-            aria-label="Zero-Trust Trader — Overview"
-          >
-            <Logo decorative />
-            <span>
-              <span className="block text-lg font-semibold leading-tight tracking-tight">Zero-Trust Trader</span>
-              <span className="mt-0.5 block text-xs font-medium tracking-wide text-muted-foreground">
-                {!mounted
-                  ? "Checking account view"
-                  : account === "real"
-                    ? "Viewing Real account read-only"
-                    : "Viewing Demo account optional"}{" "}
-                · Paper trading, no real orders
-              </span>
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
+          {/* The status pill sits outside the logo link (stretched-link
+              pattern): the link keeps its short accessible name and the
+              pill text stays readable by assistive tech instead of being
+              hidden behind the link's aria-label. */}
+          <div className="relative grid min-w-0 max-w-full grid-cols-[2.25rem_minmax(0,auto)] items-center gap-x-3 pr-2">
+            <Link
+              href="/"
+              className={`absolute inset-0 rounded-lg ${focusRing}`}
+              aria-label="Zero-Trust Trader — Overview"
+            />
+            <Logo decorative className="pointer-events-none relative row-span-2 size-9 self-center" />
+            <span className="pointer-events-none relative block text-lg font-semibold leading-tight tracking-tight">Zero-Trust Trader</span>
+            <span
+              className={`pointer-events-none relative mt-1 inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 justify-self-start rounded-full border px-2.5 py-0.5 text-xs font-medium leading-snug ${
+                  liveTrading === true || killSwitch === true
+                    ? "border-down/40 bg-down/10 text-down"
+                    : headerWarnings.length > 0
+                      ? "border-warn/40 bg-warn/10 text-warn"
+                      : "border-transparent bg-secondary text-muted-foreground"
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`size-1.5 shrink-0 rounded-full ${
+                    status?.connected && !statusMismatch && headerWarnings.length === 0
+                      ? "bg-up"
+                      : "bg-muted-foreground"
+                  }`}
+                />
+                {statusMismatch
+                  ? "Account unknown — no label guessed"
+                  : status && !status.connected
+                    ? "Guest"
+                    : !status
+                      ? statusError
+                        ? "Connection unknown"
+                        : "Checking connection…"
+                      : !mounted
+                        ? "Checking account view"
+                        : account === "real"
+                          ? "Viewing: Real account read-only"
+                          : "Viewing: Demo account optional"}{" "}
+                ·{" "}
+                {paperConfirmed
+                  ? `${stalePrefix}Paper trading, no real orders`
+                  : liveTrading === true
+                    ? `${stalePrefix}Live trading reported ON — do not trade`
+                    : !status
+                      ? statusError
+                        ? "Paper trading: unknown — status unavailable"
+                        : "Checking trading status…"
+                      : `${stalePrefix}Paper trading: unknown — status did not confirm it`}
             </span>
-          </Link>
+          </div>
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-            {/* Safety state cluster: every badge pairs its dot with words,
-                so state never rests on colour alone. Times are tabular. */}
-            <div className="flex flex-wrap items-center gap-1.5">
+            {/* Full status, one click away instead of six badges
+                competing with the page. Every badge still pairs its dot
+                with words, so state never rests on colour alone. */}
+            <details className="group relative">
+              <summary
+                className={`flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground motion-safe:transition-colors hover:bg-secondary hover:text-foreground [&::-webkit-details-marker]:hidden ${focusRing} ${headerWarnings.length > 0 ? "text-warn hover:text-warn" : ""}`}
+              >
+                <ShieldCheck className="size-4" aria-hidden="true" />
+                <span>Full status</span>
+                {headerWarnings.length > 0 && (
+                  <TriangleAlert className="size-4" aria-hidden="true" />
+                )}
+                <ChevronDown
+                  className="size-4 motion-safe:transition-transform motion-safe:duration-150 group-open:rotate-180"
+                  aria-hidden="true"
+                />
+              </summary>
+              <div className="fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 flex max-h-[min(70dvh,calc(100dvh-10rem))] flex-wrap items-center gap-1.5 overflow-y-auto overscroll-contain rounded-xl border bg-card p-3 shadow-lg [&>*]:max-w-full sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-[calc(100%+0.5rem)] sm:max-h-[calc(100dvh-8rem)] sm:w-[min(92vw,24rem)]">
+                <p className="w-full text-xs leading-relaxed text-muted-foreground">
+                  Checked every 30 seconds. If anything is wrong, it shows in the header
+                  without opening this.
+                </p>
               {/* View choice is local and always known once hydrated;
                   before that no Real/Demo label is guessed. */}
               <Badge variant="secondary" className="tnum gap-1.5">
@@ -257,8 +387,32 @@ export function AppShell({ children }: { children: ReactNode }) {
                   : statusMismatch
                     ? `${stalePrefix}Connection account mismatch — unknown, no label guessed`
                     : status.connected
-                      ? `${stalePrefix}Connected · ${connectionAccount === "demo" ? "Demo account · optional" : connectionAccount === "real" ? "Real account · read-only" : "account unknown"}${status.session_expires_at ? ` · until ${new Date(status.session_expires_at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}` : ""}`
+                      ? `${stalePrefix}Connected · ${connectionAccount === "demo" ? "Demo account · optional" : connectionAccount === "real" ? "Real account · read-only" : "account unknown"}${sessionExpired ? " · session expired" : sessionExpiringSoon ? ` · session expiring soon, ends in about ${sessionMinutesLeft} minute${sessionMinutesLeft === 1 ? "" : "s"}` : Number.isFinite(sessionExpiresMs) ? ` · until ${new Date(sessionExpiresMs).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}` : ""}`
                       : `${stalePrefix}Not connected`}
+              </Badge>
+              <Badge variant={aiDeepseek === false || aiJev === false ? "warn" : "secondary"} className="tnum gap-1.5 rounded-2xl text-left">
+                <span aria-hidden="true" className={`size-1.5 rounded-full ${aiDeepseek && aiJev ? "bg-up" : "bg-muted-foreground"}`} />
+                {!status
+                  ? statusError
+                    ? "AI checkers: unknown — status unavailable"
+                    : "AI checkers: checking…"
+                  : aiDeepseek === null || aiJev === null
+                    ? `${stalePrefix}AI checkers: unknown — status did not report both`
+                    : aiDeepseek && aiJev
+                      ? `${stalePrefix}AI checkers: Ready — both AIs`
+                      : `${stalePrefix}AI not configured — ${!aiDeepseek && !aiJev ? "DeepSeek and Jev are" : !aiDeepseek ? "DeepSeek is" : "Jev is"} not set up, so AI decisions say NO_TRADE`}
+              </Badge>
+              <Badge variant={setupIncomplete ? "warn" : "secondary"} className="tnum gap-1.5 rounded-2xl text-left">
+                <span aria-hidden="true" className={`size-1.5 rounded-full ${setupReady ? "bg-up" : "bg-muted-foreground"}`} />
+                {!status
+                  ? statusError
+                    ? "Setup: unknown — status unavailable"
+                    : "Setup: checking…"
+                  : setupIncomplete
+                    ? `${stalePrefix}Setup incomplete — eToro sign-in is not configured yet`
+                    : setupReady
+                      ? `${stalePrefix}eToro sign-in setup: Ready`
+                      : `${stalePrefix}Setup: unknown — status did not report it`}
               </Badge>
               <Badge variant={killSwitch ? "down" : "secondary"} className="tnum gap-1.5">
                 <span aria-hidden="true" className={`size-1.5 rounded-full ${killSwitch ? "bg-down" : "bg-muted-foreground"}`} />
@@ -280,7 +434,8 @@ export function AppShell({ children }: { children: ReactNode }) {
                     ? `Updated · ${new Date(statusAt).toLocaleTimeString()}`
                     : `Stale · last known ${new Date(statusAt).toLocaleTimeString()}${statusError ? " · status check failed" : ""}`}
               </Badge>
-            </div>
+              </div>
+            </details>
             <Link
               href="/risk"
               aria-current={pathname.startsWith("/risk") ? "page" : undefined}
@@ -289,7 +444,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               }`}
             >
               <ShieldCheck className="size-4" aria-hidden="true" />
-              Risk
+              Safety
             </Link>
             {status?.connected && !statusMismatch ? (
               <Button size="sm" className="min-h-11 px-4 text-sm font-semibold" asChild>
@@ -313,7 +468,25 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Button>
           </div>
         </div>
-        <nav aria-label="Main" className="hidden border-t border-border/60 bg-muted/30 md:block">
+        {headerWarnings.length > 0 && (
+          <div className="mx-auto flex max-w-7xl flex-wrap gap-1.5 px-4 pb-2 sm:px-6">
+            {headerWarnings.map((warning) => (
+              <span
+                key={warning.text}
+                role={warning.severe ? "alert" : "status"}
+                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold leading-snug ${
+                  warning.severe
+                    ? "border-down/40 bg-down/10 text-down"
+                    : "border-warn/40 bg-warn/10 text-warn"
+                }`}
+              >
+                <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
+                {warning.text}
+              </span>
+            ))}
+          </div>
+        )}
+        <nav aria-label="Main" className="hidden border-t border-border/60 md:block">
           <ul className="mx-auto flex max-w-7xl flex-wrap gap-1 px-4 sm:px-6">
             {nav.map((item) => {
               const active = item.match(pathname);
@@ -338,7 +511,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
       </header>
 
-      <main id="main" className="mx-auto max-w-7xl space-y-5 px-4 py-5 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-6 md:pb-10">
+      <main id="main" className="mx-auto max-w-7xl space-y-4 px-4 py-4 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-6 md:pb-10">
         {connectMsg && (
           <div
             role="status"
@@ -380,11 +553,15 @@ export function AppShell({ children }: { children: ReactNode }) {
           <p className="tnum mx-auto max-w-3xl leading-relaxed">
             Not financial advice. Past momentum is not a prediction. You can lose money. No profit is
             promised anywhere in this app.{" "}
-            {fresh && liveTrading === false
+            {fresh && paperConfirmed
               ? "Your Real account is read-only by default, Demo is optional, paper trading places no real orders, and live trading is OFF."
-              : status && liveTrading === false
+              : status && paperConfirmed
                 ? "Your Real account is read-only by default, Demo is optional, paper trading places no real orders, and live trading was OFF at the last known status check (stale — the current state is unknown)."
-                : liveTrading === true
+                : fresh && liveTrading === false
+                  ? "Your Real account is read-only by default, Demo is optional, and live trading is OFF, but paper trading is unknown — the status check did not confirm it."
+                  : status && liveTrading === false
+                    ? "Your Real account is read-only by default, Demo is optional, and live trading was OFF at the last known status check (stale — the current state is unknown); paper trading is unknown — the status check did not confirm it."
+                    : liveTrading === true
                   ? `${stalePrefix}Live trading is reported ON by the status check, which this app must never do. Do not trade; check the Risk page.`
                   : "Your Real account is read-only by default, Demo is optional, and the live trading status is unknown right now — it is not assumed OFF."}{" "}
             Research note: Wang et al. arXiv 2611.19530 — 0 of 91 LLM trading-agent runs had

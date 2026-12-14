@@ -46,11 +46,16 @@ export function RiskClient() {
   return (
     <>
       <div>
-        <h1 className="text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl">Risk &amp; audit</h1>
+        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Risk &amp; audit</p>
+        <h1 className="mt-1 text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl">Safety first: what can say no here?</h1>
         <p className="mt-1.5 max-w-prose text-sm leading-6 text-muted-foreground">
-          What stops you losing money, and what the bot has actually done. The emergency stop
-          (kill-switch) disables paper trading too, and the risk check can block every suggestion
-          on its own.
+          The controls that can say no, and a record of the activity the app has logged. The
+          emergency stop (kill-switch) disables paper trading too, and the risk check can block
+          every suggestion on its own.
+        </p>
+        <p className="mt-1.5 max-w-prose text-sm leading-6 text-muted-foreground">
+          <strong className="font-medium text-foreground">Next:</strong> check the emergency
+          stop and setup below. If either looks wrong, do not trade until it is sorted.
         </p>
       </div>
       {statusMismatch ? (
@@ -99,12 +104,12 @@ export function RiskClient() {
         <CardHeader>
           <CardTitle>Evidence</CardTitle>
           <CardDescription>
-            Decisions are only useful if they are measured honestly, including every NO_TRADE.
+            Decisions are only useful if they are measured honestly, including NO_TRADE decisions.
           </CardDescription>
         </CardHeader>
         <CardContent className="text-sm">
           <p className="max-w-prose leading-6 text-muted-foreground">
-            Sample size comes first, and no claim is made without recorded decisions.
+            Sample size comes first, and no claim should be made without recorded decisions.
           </p>
           <Link href="/evidence" className="inline-flex min-h-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             Open the Evidence page →

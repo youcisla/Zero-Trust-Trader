@@ -1,9 +1,13 @@
 "use client";
 
-// Overview page ("/") — decision-first, links to deeper pages instead of
-// copying their panels. The shell (AppShell) owns the header, nav, badges
-// and the single ["status"] poll; this component reads that same cache
-// entry and owns only the ["scan"] poll for this page.
+// Overview page ("/") — first impression first: one promise, one primary
+// action, the BTCUSD chart beside it. Everything operator-shaped
+// (exceptions, AI readiness, catalogue orb, connect panel) sits below
+// or behind a details disclosure; only safety-critical alerts break
+// that rule. The shell (AppShell) owns the header, nav, badges and the
+// single ["status"] poll; this component reads that same cache entry
+// and owns only the ["scan"] poll for this page.
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
@@ -24,6 +28,7 @@ import { fmtPct } from "@/lib/utils";
 // shows catalogue coverage, not live prices.
 import UniverseOrb from "@/components/UniverseOrb";
 import { BeforeAuthPanel } from "./AuthJourney";
+import { EXPIRING_SOON_MS } from "@/lib/auth-journey";
 
 export default function Dashboard() {
   const {
@@ -41,6 +46,11 @@ export default function Dashboard() {
   } = usePortfolio();
   const setAccount = useUi((s) => s.setAccount);
   const ticker = useUi((s) => s.ticker);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 10_000);
+    return () => clearInterval(id);
+  }, []);
 
   const { data: status, error: statusError } = useQuery({
     queryKey: ["status"],
@@ -58,6 +68,17 @@ export default function Dashboard() {
     refetchInterval: 30_000,
   });
 
+  // A retained scan is stale the moment a refetch fails, and by age
+  // once it is older than the 30s poll can explain (90s, the same
+  // freshness bound the shell uses for status). A future/invalid
+  // as_of is not fresh either.
+  const scanAsOfMs = scan ? Date.parse(scan.as_of) : NaN;
+  const scanStale =
+    Boolean(scan) &&
+    (Boolean(scanError) ||
+      !Number.isFinite(scanAsOfMs) ||
+      scanAsOfMs > now ||
+      now - scanAsOfMs > 90_000);
   const top = scan?.top?.[0];
   const bottom = scan?.bottom?.[scan.bottom.length - 1];
   const universeTotal: number | undefined = scan?.universe_total;
@@ -76,6 +97,48 @@ export default function Dashboard() {
   // the server ever says so.
   const liveTrading =
     typeof status?.live_trading_enabled === "boolean" ? status.live_trading_enabled : null;
+  // Paper is only asserted when live trading is OFF *and* the status
+  // check confirms trading_mode paper-only; otherwise unknown wording.
+  const paperConfirmed =
+    liveTrading === false && status?.trading_mode === "paper-only";
+  const paperUnknownNote =
+    !status && !statusError
+      ? "Paper trading: checking…"
+      : "Paper trading: unknown — status did not confirm it.";
+  const aiDeepseek =
+    typeof status?.configured?.deepseek === "boolean" ? status.configured.deepseek : null;
+  const aiJev =
+    typeof status?.configured?.jev_openrouter === "boolean"
+      ? status.configured.jev_openrouter
+      : null;
+  const aiBothReady = aiDeepseek === true && aiJev === true;
+  const aiNotConfigured = aiDeepseek === false || aiJev === false;
+  const missingAi =
+    aiDeepseek === false && aiJev === false
+      ? "DeepSeek and Jev are"
+      : aiDeepseek === false
+        ? "DeepSeek is"
+        : "Jev is";
+  const sessionExpiresMs = status?.session_expires_at
+    ? Date.parse(status.session_expires_at)
+    : NaN;
+  const sessionExpired =
+    Boolean(status?.connected) && Number.isFinite(sessionExpiresMs) && sessionExpiresMs <= now;
+  const sessionExpiringSoon =
+    Boolean(status?.connected) &&
+    Number.isFinite(sessionExpiresMs) &&
+    sessionExpiresMs > now &&
+    sessionExpiresMs - now <= EXPIRING_SOON_MS;
+  const sessionMinutesLeft = sessionExpiringSoon
+    ? Math.max(1, Math.ceil((sessionExpiresMs - now) / 60_000))
+    : null;
+  const setupIncomplete =
+    Boolean(status) &&
+    (status?.configured?.etoro_client === false || status?.configured?.app_secret === false);
+  const setupUnknown =
+    Boolean(status) &&
+    !setupIncomplete &&
+    !(status?.configured?.etoro_client === true && status?.configured?.app_secret === true);
   const liveTradingValue = !status
     ? statusError
       ? "Unknown"
@@ -93,11 +156,13 @@ export default function Dashboard() {
       ? "Unknown"
       : "Checking…"
     : `${stalePrefix}${
-        status.configured.deepseek && status.configured.jev_openrouter
+        aiBothReady
           ? "Ready — both AIs"
-          : status.configured.deepseek || status.configured.jev_openrouter
-            ? "Partial — one AI ready"
-            : "Not configured"
+          : aiDeepseek === null || aiJev === null
+            ? "Unknown — status did not report both AI checkers"
+            : aiDeepseek || aiJev
+              ? "Partial — one AI ready"
+              : "Not configured"
       }`;
   const aiKpi = (ready: boolean | undefined) =>
     !status
@@ -106,26 +171,44 @@ export default function Dashboard() {
         : "Checking…"
       : `${ready ? "Ready" : "Not set"}${statusStale ? " (stale)" : ""}`;
 
-  // Exceptions first: anything that needs attention outranks market movers.
-  // Status-derived exceptions carry their freshness: last-known/stale
-  // state is never presented as a current check.
+  // Critical exceptions stay visible above the hero; the rest wait in
+  // the details section below. Status-derived exceptions carry their
+  // freshness: last-known/stale state is never presented as current.
+  const criticalExceptions: string[] = [];
   const exceptions: string[] = [];
   if (statusMismatch) {
-    exceptions.push("Account mismatch: the status check did not return one consistent Real or Demo account, so the connection state is unknown and no account label is guessed. Sign in again if this persists.");
+    criticalExceptions.push("Account mismatch: the status check did not return one consistent Real or Demo account, so the connection state is unknown and no account label is guessed. Sign in again if this persists.");
   }
   if (liveTrading === true) {
-    exceptions.push(`${stalePrefix}Live trading is reported ON by the status check, which this app must never do. Do not trade; check the Risk page.`);
+    criticalExceptions.push(`${stalePrefix}Live trading is reported ON by the status check, which this app must never do. Do not trade; check the Risk page.`);
   }
   if (status?.risk?.killSwitch) {
-    exceptions.push(
-      `${stalePrefix}Emergency stop (kill-switch) is ON${status.risk.killSwitchReason ? `: ${status.risk.killSwitchReason}` : ""}. No new paper trades until it is turned off on the Risk page.`,
+    criticalExceptions.push(
+      `${stalePrefix}Emergency stop (kill-switch) is ON${status.risk.killSwitchReason ? `: ${status.risk.killSwitchReason}` : ""}. ${paperConfirmed ? "No new paper trades" : "No new trades should be placed"} until it is turned off on the Risk page.`,
     );
   }
   if (status && !status.connected && !statusMismatch) {
-    exceptions.push(`${stalePrefix}eToro is not connected yet. Sign in to see your Real balance and trades, read-only. Demo is optional, and paper exploration works without signing in.`);
+    exceptions.push(`${stalePrefix}eToro is not connected yet. Sign in to see your Real balance and trades, read-only. Demo is optional, and ${paperConfirmed ? "paper exploration" : "exploration"} works without signing in.`);
   }
-  if (status && (!status.configured.deepseek || !status.configured.jev_openrouter)) {
-    exceptions.push(`${stalePrefix}An AI checker is not configured, so AI decisions will say NO_TRADE (no trade suggested) until it is set up. That is the fail-closed rule working as intended.`);
+  if (aiNotConfigured) {
+    exceptions.push(`${stalePrefix}AI not configured — ${missingAi} not set up, so AI decisions will say NO_TRADE (no trade suggested) until setup is finished. That is the fail-closed rule working as intended.`);
+  } else if (status && (aiDeepseek === null || aiJev === null)) {
+    exceptions.push(`${stalePrefix}AI readiness is unknown — the status check did not report both AI checkers, so neither vote is assumed ready.`);
+  }
+  if (status && liveTrading === null) {
+    exceptions.push(`${stalePrefix}Live trading status is unknown — the status check did not report it, so it is not assumed OFF. ${paperUnknownNote}`);
+  } else if (status && liveTrading === false && !paperConfirmed) {
+    exceptions.push(`${stalePrefix}Live trading is OFF, but paper trading is unknown — the status check did not confirm trading_mode paper-only.`);
+  }
+  if (sessionExpired) {
+    exceptions.push(`${stalePrefix}Your eToro session has expired. Reconnect to restore the read-only view; your positions do not change.`);
+  } else if (sessionExpiringSoon) {
+    exceptions.push(`${stalePrefix}Your eToro session expires in about ${sessionMinutesLeft} minute${sessionMinutesLeft === 1 ? "" : "s"}. Reconnect to keep the read-only view, or let it expire; your positions do not change either way.`);
+  }
+  if (setupIncomplete) {
+    exceptions.push(`${stalePrefix}Setup incomplete — eToro sign-in is not configured yet${status?.connected ? "; reconnecting may not work" : " and cannot start"} until the site owner finishes setup.`);
+  } else if (setupUnknown) {
+    exceptions.push(`${stalePrefix}Setup status is unknown — the status check did not report whether eToro sign-in is configured.`);
   }
   if (statusError && status) {
     exceptions.push(`The latest status check failed, so connection, AI, emergency-stop and live-trading state on this page are last known${statusAt > 0 ? ` from ${new Date(statusAt).toLocaleTimeString()}` : ""} and may be stale — not current.`);
@@ -138,177 +221,205 @@ export default function Dashboard() {
     exceptions.push("The market scan could not be loaded. Nothing below invents prices while it is unavailable.");
   }
 
+  const connected = Boolean(status?.connected) && !statusMismatch;
+  const balanceSummary =
+    portfolioConnected && viewedAccount && portfolioData?.summary ? portfolioData.summary : null;
+
   return (
     <>
-      {/* Landing header: what this page is for, in one breath. The
-          account and paper labels below stay exact; nothing here
-          promises a return. */}
-      <div className="max-w-3xl">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-          {!status
-            ? statusError
-              ? "Overview · Live trading status unknown"
-              : "Overview · Checking trading status…"
-            : liveTrading === true
-              ? `${stalePrefix}Overview · Live trading reported ON — do not trade`
-              : liveTrading === false && statusStale
-                ? "Overview · Last known (stale): paper trading · no real orders"
-                : liveTrading === false
-                  ? "Overview · Paper trading · no real orders"
-                  : `${stalePrefix}Overview · Live trading status unknown`}
-        </p>
-        <h1 className="mt-2 text-balance text-3xl font-semibold leading-[1.08] tracking-tight sm:text-4xl">
-          Check a market before you trade it
-        </h1>
-        <p className="mt-3 max-w-2xl text-pretty text-base leading-relaxed text-muted-foreground">
-          Scan the catalogue, see what needs attention, then ask for a decision
-          with every safety check shown. Your eToro account, when connected, is
-          read-only here.
-        </p>
-      </div>
-
-      {status && !status.connected && !statusStale && !statusMismatch && (
-        <BeforeAuthPanel universeTotal={universeTotal} />
+      {criticalExceptions.length > 0 && (
+        <div role="alert" className="border-l-2 border-warn pl-3">
+          <ul className="list-disc space-y-1.5 pl-4 text-sm leading-relaxed marker:text-warn">
+            {criticalExceptions.map((e) => (
+              <li key={e}>{e}</li>
+            ))}
+          </ul>
+        </div>
       )}
-      {/* Decision strip + Universe Orb, side by side on desktop. Inside
-          the strip the lead finding and the next safe action come first;
-          the caveat and exceptions sit below a divider so they support
-          the decision instead of competing with it. */}
-      <div className="grid items-start gap-5 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardContent className="p-5 sm:p-6">
-            <div className="grid gap-6 sm:grid-cols-2">
-              <section aria-labelledby="home-what-changed">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                  <h2 id="home-what-changed" className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
-                    What changed
-                  </h2>
-                  {scan && (
-                    <p className="tnum text-xs text-muted-foreground" aria-live="polite">
-                      {scanError
-                        ? "Stale — last scan "
-                        : scanFetching
-                          ? "Refreshing… scan as of "
-                          : "Scan as of "}
-                      <time dateTime={scan.as_of}>
-                        {new Date(scan.as_of).toLocaleTimeString()}
-                      </time>
-                    </p>
-                  )}
-                </div>
-                {scanLoading ? (
-                  <div aria-busy="true" className="space-y-2 pt-2">
-                    <span className="sr-only">Scanning markets…</span>
-                    <Skeleton className="h-8 w-40" />
-                    <Skeleton className="h-4 w-full" />
-                    <Skeleton className="h-4 w-3/4" />
-                  </div>
-                ) : scanError && !top ? (
-                  <p className="mt-2 text-sm">
-                    Scan unavailable: {friendlyError(scanError, "the market scan could not be loaded.")}
-                  </p>
-                ) : top ? (
-                  <>
-                    <p className="mt-2 flex flex-wrap items-baseline gap-x-2">
-                      <Link
-                        href={`/decide/${encodeURIComponent(top.ticker)}`}
-                        className="tnum rounded text-2xl font-semibold tracking-tight underline-offset-4 transition-colors motion-reduce:transition-none hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      >
-                        {top.ticker}
-                      </Link>
-                      <span className={`tnum text-lg font-semibold ${top.momentumPct == null || top.momentumPct === 0 ? "text-muted-foreground" : top.momentumPct > 0 ? "text-up" : "text-down"}`}>
-                        {top.momentumPct == null ? "—" : fmtPct(top.momentumPct)}
-                      </span>
-                      {top.momentumPct != null && top.momentumPct !== 0 &&
-                        (top.momentumPct > 0 ? (
-                          <ArrowUpRight className="size-5 self-center text-up" aria-label="up" />
-                        ) : (
-                          <ArrowDownRight className="size-5 self-center text-down" aria-label="down" />
-                        ))}
-                    </p>
-                    <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-                      Leads the scan on rising-trend strength (momentum); 12-month
-                      return {top.ret12mPct == null ? "—" : fmtPct(top.ret12mPct)}.
-                      {bottom
-                        ? ` Weakest: ${bottom.ticker} ${bottom.momentumPct == null ? "—" : fmtPct(bottom.momentumPct)}.`
-                        : ""}
-                    </p>
-                  </>
-                ) : (
-                  <p className="mt-2 text-sm">
-                    No scan data yet. Nothing is ranked until the scan returns, and
-                    nothing here fills the gap with a guess.
-                  </p>
-                )}
-              </section>
-              <section aria-labelledby="home-next-action">
-                <h2 id="home-next-action" className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
-                  What you can safely do next
-                </h2>
-                <p className="mt-2 text-sm leading-relaxed">
-                  Ask the AI about one symbol, read every safety check, then record
-                  a paper trade if you still want to. No real money moves.
-                </p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {status?.connected && !statusMismatch ? (
-                    <Button size="sm" className="min-h-11" asChild>
-                      <Link href={decideHref}>Ask the AI about {ticker}</Link>
-                    </Button>
-                  ) : (
-                    <Button size="sm" className="min-h-11" asChild>
-                      <Link href="/login?returnTo=%2F">
-                        {statusMismatch ? "Sign in again" : "Sign in with eToro"}
-                      </Link>
-                    </Button>
-                  )}
-                  <Button size="sm" variant="outline" className="min-h-11" asChild>
-                    <Link href="/markets">Browse all markets</Link>
-                  </Button>
-                </div>
-              </section>
-            </div>
-            <div className="mt-6 grid gap-6 border-t pt-6 sm:grid-cols-2">
-              <section aria-labelledby="home-not-prove">
-                <h3 id="home-not-prove" className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
-                  What this does not prove
-                </h3>
-                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                  Rising-trend strength (momentum) only — the trend that already
-                  happened. Not a reason, not a prediction. A strong past trend
-                  does not mean it will keep going up.
-                </p>
-              </section>
-              <section
-                aria-labelledby="home-attention"
-                className={exceptions.length > 0 ? "border-l-2 border-warn pl-3" : undefined}
+
+      {/* Hero: one promise, one primary action, chart beside it. The
+          chart defaults to BTCUSD, so a first-time visitor sees a real
+          market before being asked to connect anything. */}
+      <div className="grid items-start gap-5 lg:grid-cols-5">
+        <div className="lg:col-span-2 lg:pt-2">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            {!status
+              ? statusError
+                ? "Overview · Live trading status unknown"
+                : "Overview · Checking trading status…"
+              : liveTrading === true
+                ? `${stalePrefix}Overview · Live trading reported ON — do not trade`
+                : paperConfirmed && statusStale
+                  ? "Overview · Last known (stale): paper trading · no real orders"
+                  : paperConfirmed
+                    ? "Overview · Paper trading · no real orders"
+                    : liveTrading === false
+                      ? `${stalePrefix}Overview · Live trading OFF · paper trading: unknown`
+                      : `${stalePrefix}Overview · Live trading status unknown`}
+          </p>
+          <h1 className="mt-2 text-balance text-4xl font-semibold leading-[1.05] tracking-tight sm:text-5xl">
+            See why the bot says no.
+          </h1>
+          <p className="mt-3 max-w-xl text-pretty text-base leading-relaxed text-muted-foreground">
+            It scans{" "}
+            {universeTotal ? `${universeTotal.toLocaleString()} markets` : "the full market catalogue"},{" "}
+            {aiBothReady
+              ? "DeepSeek and Jev vote"
+              : aiNotConfigured
+                ? "DeepSeek and Jev are meant to vote, but an AI checker is not configured (see the note below)"
+                : "DeepSeek and Jev vote when configured"}
+            , and fixed risk gates can veto both. Every call goes in the ledger,
+            NO_TRADE included.{" "}
+            {paperConfirmed
+              ? "No profit is promised, and no live orders are placed."
+              : liveTrading === true
+                ? "No profit is promised."
+                : `No profit is promised. ${paperUnknownNote}`}
+          </p>
+
+          <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Button size="lg" className="min-h-11" asChild>
+              <Link href="/decide/BTC-USD">Explore BTCUSD</Link>
+            </Button>
+            {connected ? (
+              <Link
+                href="/markets"
+                className="inline-flex min-h-11 items-center rounded text-sm font-medium underline decoration-muted-foreground/50 underline-offset-4 transition-colors motion-reduce:transition-none hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <h3 id="home-attention" className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
-                  Needs attention
-                </h3>
-                {exceptions.length > 0 ? (
-                  <ul className="mt-2 list-disc space-y-1.5 pl-4 text-sm leading-relaxed marker:text-warn">
-                    {exceptions.map((e) => (
-                      <li key={e}>{e}</li>
-                    ))}
-                  </ul>
-                ) : (
-                  <p className="mt-2 text-sm text-muted-foreground">
-                    {!status
-                      ? "Checking connection and AI status…"
-                      : "Nothing urgent on the latest fresh status check. eToro is connected, both AI checkers are ready, and live trading is OFF."}
-                  </p>
-                )}
-              </section>
-            </div>
-          </CardContent>
-        </Card>
-        <UniverseOrb
-          counts={scan?.counts}
-          universeTotal={universeTotal}
-          scanned={scan?.scanned}
-          available={available}
-          unavailable={Boolean(scanError && !scan)}
-        />
+                Browse all markets
+              </Link>
+            ) : (
+              <Link
+                href="/login?returnTo=%2F"
+                className="inline-flex min-h-11 items-center rounded text-sm font-medium underline decoration-muted-foreground/50 underline-offset-4 transition-colors motion-reduce:transition-none hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                {statusMismatch
+                  ? "Sign in again"
+                  : "Connect eToro — Real account · read-only"}
+              </Link>
+            )}
+          </div>
+          <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
+            Not financial advice. You can lose money.
+          </p>
+
+          {balanceSummary && viewedAccount && (
+            <p className="tnum mt-5 border-t pt-4 text-sm leading-relaxed">
+              <span className="font-semibold">
+                {viewedAccount === "real" ? "Real account · read-only" : "Demo account · optional"}
+              </span>{" "}
+              ·{" "}
+              {balanceSummary.equityEstimate === null
+                ? "total value —"
+                : balanceSummary.currency
+                  ? balanceSummary.equityEstimate.toLocaleString(undefined, {
+                      style: "currency",
+                      currency: balanceSummary.currency,
+                    })
+                  : `${balanceSummary.equityEstimate.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (currency not returned by eToro)`}{" "}
+              · {balanceSummary.positions.length} open position
+              {balanceSummary.positions.length === 1 ? "" : "s"} ·{" "}
+              <Link href="/portfolio" className="rounded underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                balance &amp; trades
+              </Link>
+              {portfolioError ? (
+                <span className="block text-warn">
+                  Could not refresh — this is your last snapshot
+                  {portfolioData?.fetched_at
+                    ? ` from ${new Date(portfolioData.fetched_at).toLocaleTimeString()}`
+                    : ""}
+                  , and it may be out of date.
+                </span>
+              ) : null}
+            </p>
+          )}
+
+          {/* Proof strip: only what the data on this page can back up. */}
+          <ul className="mt-6 space-y-2.5 border-t pt-4 text-sm leading-relaxed text-muted-foreground">
+            <li className="tnum">
+              <span className="font-semibold text-foreground">
+                {scan
+                  ? `${(available ?? scan.n).toLocaleString()} / ${universeTotal?.toLocaleString() ?? "—"}`
+                  : scanError
+                    ? "Unavailable"
+                    : "Checking…"}
+              </span>{" "}
+              markets priced in the latest scan
+              {scan ? (
+                <>
+                  {" "}
+                  ({scanStale ? "stale — last scan " : scanFetching ? "refreshing — scan as of " : "scan as of "}
+                  <time dateTime={scan.as_of}>{new Date(scan.as_of).toLocaleTimeString()}</time>,
+                  polling, may be delayed)
+                </>
+              ) : (
+                " — coverage, not a live price for every symbol"
+              )}
+              .
+            </li>
+            <li className={aiNotConfigured ? "font-medium text-warn" : undefined}>
+              {aiBothReady ? (
+                <>
+                  {stalePrefix}Two AI votes, one risk veto. The AIs can be overruled; the gates
+                  cannot.{" "}
+                </>
+              ) : aiNotConfigured ? (
+                <>
+                  {stalePrefix}AI not configured — {missingAi} not set up, so AI
+                  decisions say NO_TRADE (no trade suggested) until setup is
+                  finished. The risk gates still apply.{" "}
+                </>
+              ) : (
+                <>
+                  {!status && !statusError
+                    ? "Checking whether both AI checkers are configured — neither vote is assumed ready yet. "
+                    : "AI readiness unknown — neither AI vote is assumed ready, and decisions fail closed to NO_TRADE. "}
+                </>
+              )}
+              <Link href="/evidence" className="rounded underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                See the measured evidence
+              </Link>
+              .
+            </li>
+            <li>
+              Live trading: <span className="font-semibold text-foreground">{liveTradingValue}</span>
+              {paperConfirmed && !statusStale
+                ? " — paper trading · no real orders, manual tickets only."
+                : paperConfirmed
+                  ? " — paper trading · no real orders on the last known check; the current state is unknown."
+                  : liveTrading === false
+                    ? " — paper trading: unknown, status did not confirm it."
+                    : "."}
+            </li>
+            {(sessionExpired || sessionExpiringSoon || setupIncomplete) && (
+              <li className="font-medium text-warn">
+                {stalePrefix}
+                {sessionExpired
+                  ? "Session expired — reconnect to restore the read-only view. "
+                  : sessionExpiringSoon
+                    ? `Session expiring soon — ends in about ${sessionMinutesLeft} minute${sessionMinutesLeft === 1 ? "" : "s"}; reconnect to keep the read-only view. `
+                    : ""}
+                {setupIncomplete
+                  ? `Setup incomplete — eToro sign-in is not configured yet${status?.connected ? "; reconnecting may not work" : " and cannot start"} until the site owner finishes setup. `
+                  : ""}
+                <Link href="/login?returnTo=%2F" className="rounded underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  {sessionExpired || sessionExpiringSoon ? "Reconnect eToro" : "Sign-in setup"}
+                </Link>
+                .
+              </li>
+            )}
+          </ul>
+        </div>
+
+        <div className="min-w-0 lg:col-span-3">
+          <HeroChart />
+          <p className="mt-1 text-sm">
+            <Link href={decideHref} className="inline-flex min-h-11 items-center rounded font-medium underline decoration-muted-foreground/50 underline-offset-4 transition-colors motion-reduce:transition-none hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              Open the {ticker} decision page — safety checks, AI votes and{" "}
+              {paperConfirmed ? "paper ticket" : "ticket"} →
+            </Link>
+          </p>
+        </div>
       </div>
 
       {scanError && (
@@ -318,9 +429,93 @@ export default function Dashboard() {
         />
       )}
 
-      {/* Hero: portfolio value summary + chart. Full portfolio lives on /portfolio. */}
-      <div className="grid gap-5 lg:grid-cols-3">
-        <Card className="lg:col-span-1">
+      {/* Curiosity loop next to the account: the strongest mover as an
+          open question, answered only on its decision page. */}
+      <div className="grid items-start gap-5 lg:grid-cols-2">
+        <Card>
+          <CardContent className="p-5 sm:p-6">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <h2 className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+                {scanStale
+                  ? "Strongest mover in the last scan — stale"
+                  : "Strongest mover in the latest scan"}
+              </h2>
+              {scan && (
+                <p className="tnum text-xs text-muted-foreground">
+                  {scanStale ? "Stale — last scan " : scanFetching ? "Refreshing… scan as of " : "Scan as of "}
+                  <time dateTime={scan.as_of}>{new Date(scan.as_of).toLocaleTimeString()}</time>
+                </p>
+              )}
+            </div>
+            {scanLoading ? (
+              <div aria-busy="true" className="space-y-2 pt-3">
+                <span className="sr-only">Scanning markets…</span>
+                <Skeleton className="h-8 w-3/4" />
+                <Skeleton className="h-4 w-full" />
+                <Skeleton className="h-4 w-2/3" />
+              </div>
+            ) : scanError && !top ? (
+              <p className="mt-3 text-sm leading-relaxed">
+                Scan unavailable: {friendlyError(scanError, "the market scan could not be loaded.")}{" "}
+                Nothing here invents a mover while it is down.
+              </p>
+            ) : top ? (
+              <>
+                <p className="mt-3 text-balance text-2xl font-semibold leading-snug tracking-tight">
+                  <Link
+                    href={`/decide/${encodeURIComponent(top.ticker)}`}
+                    className="rounded underline-offset-4 transition-colors motion-reduce:transition-none hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {scanStale ? "Why was " : "Why is "}
+                    <span className="tnum">{top.ticker}</span>
+                    {scanStale
+                      ? " leading in the last scan — and would the gates let it through?"
+                      : " leading — and would the gates let it through?"}
+                  </Link>
+                </p>
+                <p className="tnum mt-2 flex flex-wrap items-baseline gap-x-2 text-sm text-muted-foreground">
+                  <span className={`text-lg font-semibold ${top.momentumPct == null || top.momentumPct === 0 ? "text-muted-foreground" : top.momentumPct > 0 ? "text-up" : "text-down"}`}>
+                    {top.momentumPct == null ? "—" : fmtPct(top.momentumPct)}
+                  </span>
+                  {top.momentumPct != null && top.momentumPct !== 0 &&
+                    (top.momentumPct > 0 ? (
+                      <ArrowUpRight className="size-4 self-center text-up" aria-label="up" />
+                    ) : (
+                      <ArrowDownRight className="size-4 self-center text-down" aria-label="down" />
+                    ))}
+                  <span>
+                    rising-trend strength (momentum) · 12-month return{" "}
+                    {top.ret12mPct == null ? "—" : fmtPct(top.ret12mPct)}
+                    {bottom
+                      ? ` · weakest: ${bottom.ticker} ${bottom.momentumPct == null ? "—" : fmtPct(bottom.momentumPct)}`
+                      : ""}
+                  </span>
+                </p>
+                <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
+                  DeepSeek and Jev might disagree about it. A risk gate might veto
+                  both. Either way the decision page shows the votes, the checks
+                  and the reason — and NO_TRADE is a valid answer. Momentum is the
+                  trend that already happened, not a prediction it continues.
+                </p>
+                <p className="mt-2 text-sm">
+                  <Link
+                    href={`/decide/${encodeURIComponent(top.ticker)}`}
+                    className="inline-flex min-h-11 items-center rounded font-medium underline decoration-muted-foreground/50 underline-offset-4 transition-colors motion-reduce:transition-none hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    See the checks for {top.ticker} →
+                  </Link>
+                </p>
+              </>
+            ) : (
+              <p className="mt-3 text-sm leading-relaxed">
+                No scan data yet. Nothing is ranked until the scan returns, and
+                nothing here fills the gap with a guess.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
           <CardHeader>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle>
@@ -358,7 +553,7 @@ export default function Dashboard() {
                       : `${portfolioData.summary.equityEstimate.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} (currency not returned by eToro)`}
                 </div>
                 <p className="tnum mt-2.5 text-sm leading-relaxed text-muted-foreground">
-                  Total value (equity estimate). Money not invested (cash){" "}
+                  Total value (equity estimate). Cash not invested{" "}
                   {portfolioData.summary.cash === null
                     ? "—"
                     : portfolioData.summary.currency
@@ -367,7 +562,8 @@ export default function Dashboard() {
                           currency: portfolioData.summary.currency,
                         })
                       : `${portfolioData.summary.cash.toFixed(2)} (currency not returned by eToro)`} ·{" "}
-                  {portfolioData.summary.positions.length} thing(s) you own (open positions) ·{" "}
+                  {portfolioData.summary.positions.length} open position
+                  {portfolioData.summary.positions.length === 1 ? "" : "s"} ·{" "}
                   <Link href="/portfolio" className="rounded underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                     see balance &amp; trades
                   </Link>
@@ -375,7 +571,9 @@ export default function Dashboard() {
                 <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
                   {viewedAccount === "demo"
                     ? "Optional Demo account, virtual money. Your Real account is the default view."
-                    : "Your Real account, read-only. This app cannot place orders."}
+                    : paperConfirmed
+                      ? "Your Real account, read-only. This app cannot place orders."
+                      : `Your Real account, read-only. ${paperUnknownNote}`}
                 </p>
               </div>
             ) : statusMismatch || portfolioAccountError ? (
@@ -460,106 +658,99 @@ export default function Dashboard() {
                     : "Not connected — no balance to show"
                 }
                 action={
-                  <Button size="sm" className="min-h-11" asChild>
-                    <Link href="/login?returnTo=%2F">Sign in with eToro</Link>
+                  <Button size="sm" variant="outline" className="min-h-11" asChild>
+                    <Link href="/login?returnTo=%2F">Connect eToro — Real account · read-only</Link>
                   </Button>
                 }
               >
-                Sign in with eToro to see your portfolio here, read-only — Real by default, Demo optional.
-                Nothing is invented while you are not connected.
+                Explore first; connect when you want your own balance and trades
+                here, read-only — Real by default, Demo optional. Nothing is
+                invented while you are not connected.
               </EmptyState>
             )}
-            <div className="mt-6 grid grid-cols-2 gap-5 border-t pt-5">
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
-                  Strongest rising trend
-                </div>
-                <div className="tnum mt-1 text-lg font-semibold tracking-tight">
-                  {top ? (
-                    <Link href={`/decide/${encodeURIComponent(top.ticker)}`} className="rounded underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                      {top.ticker} {top.momentumPct == null ? "—" : fmtPct(top.momentumPct)}
-                    </Link>
-                  ) : scanLoading ? (
-                    "Scanning…"
-                  ) : (
-                    "—"
-                  )}
-                  {top && top.momentumPct != null && top.momentumPct !== 0 &&
-                    (top.momentumPct > 0 ? (
-                      <ArrowUpRight className="ml-1 inline size-4 text-up" aria-label="up" />
-                    ) : (
-                      <ArrowDownRight className="ml-1 inline size-4 text-down" aria-label="down" />
-                    ))}
-                </div>
-                {top && (
-                  <div className="tnum text-xs text-muted-foreground">
-                    12-month return {top.ret12mPct == null ? "—" : fmtPct(top.ret12mPct)} — past trend, not a prediction
-                  </div>
-                )}
-              </div>
-              <div>
-                <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">AI readiness</div>
-                <div className="mt-1 text-lg font-semibold tracking-tight">{aiReadiness}</div>
-                <div className="text-xs text-muted-foreground">AI checkers vote only; safety checks decide.</div>
-              </div>
-            </div>
           </CardContent>
         </Card>
-        <div className="lg:col-span-2">
-          <HeroChart />
-          <p className="mt-1 text-sm">
-            <Link href={decideHref} className="inline-flex min-h-11 items-center rounded font-medium underline decoration-muted-foreground/50 underline-offset-4 transition-colors motion-reduce:transition-none hover:decoration-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              Open the {ticker} decision page — safety checks, AI votes and paper ticket →
-            </Link>
-          </p>
-        </div>
       </div>
 
-      {/* KPIs demoted to one compact status strip — exceptions live above. */}
-      <Card>
-        <CardContent className="grid gap-6 p-5 text-sm sm:grid-cols-2 sm:p-6 lg:grid-cols-4 lg:gap-0 lg:divide-x">
-          <div className="lg:pr-5">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Markets priced in latest scan</div>
-            <div className="tnum mt-1.5 text-xl font-semibold tracking-tight">
-              {scan ? `${available ?? scan.n} / ${universeTotal?.toLocaleString() ?? "—"}` : scanError ? "Unavailable" : "Checking…"}
-            </div>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              of the full catalogue — coverage, not live prices for every symbol.
-              {scan ? <> {scanError ? "Stale — last successful scan as of " : "Scan as of "}<time dateTime={scan.as_of} className="tnum">{new Date(scan.as_of).toLocaleString()}</time>; polling every 30s, may be delayed.</> : ""}{" "}
-              <Link href="/markets" className="rounded underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Browse all markets</Link>
-            </p>
-          </div>
-          <div className="lg:px-5">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">AI vote 1 — DeepSeek</div>
-            <div className="mt-1.5 text-xl font-semibold tracking-tight">{aiKpi(status?.configured.deepseek)}</div>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">scout / skeptic / chief / jury votes</p>
-          </div>
-          <div className="lg:px-5">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">AI vote 2 — Jev</div>
-            <div className="mt-1.5 text-xl font-semibold tracking-tight">{aiKpi(status?.configured.jev_openrouter)}</div>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">probability forecast vote, via OpenRouter</p>
-          </div>
-          <div className="lg:pl-5">
-            <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Live trading</div>
-            <div className="mt-1.5 text-xl font-semibold tracking-tight">{liveTradingValue}</div>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-              {!status
-                ? statusError
-                  ? "Status could not be loaded, so this is unknown — not assumed OFF. "
-                  : "Reading the status check… "
-                : liveTrading === true
-                  ? "The status check reports live trading ON, which this app must never do. Do not trade. "
-                  : liveTrading === false && statusStale
-                    ? `Last known from the status check${statusAt > 0 ? ` at ${new Date(statusAt).toLocaleTimeString()}` : ""}; the current state is unknown. Paper trading · no real orders. Manual tickets only. `
-                    : liveTrading === false
-                      ? "Paper trading · no real orders. Manual tickets only. "
-                      : "The status check did not confirm this, so it is unknown — not assumed OFF. "}
-              <Link href="/risk" className="rounded underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Risk controls</Link> ·{" "}
-              <Link href="/evidence" className="rounded underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Evidence</Link>
-            </p>
-          </div>
-        </CardContent>
-      </Card>
+      {/* Progressive disclosure: the operator view, on request. */}
+      <details className="group rounded-xl border bg-card text-card-foreground shadow-sm">
+        <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-2 rounded-xl px-5 py-3 text-sm font-medium transition-colors motion-reduce:transition-none hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:px-6">
+          Status details
+          {exceptions.length > 0 && (
+            <span className="text-warn">
+              · {exceptions.length} thing{exceptions.length === 1 ? "" : "s"} to check
+            </span>
+          )}
+          <span className="font-normal text-muted-foreground">
+            · AI readiness · catalogue coverage
+            {status && !status.connected && !statusStale && !statusMismatch
+              ? " · connecting eToro"
+              : ""}
+          </span>
+        </summary>
+        <div className="space-y-5 border-t px-5 py-5 sm:px-6">
+          <section aria-labelledby="home-attention">
+            <h2 id="home-attention" className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+              Needs attention
+            </h2>
+            {exceptions.length > 0 ? (
+              <ul className="mt-2 list-disc space-y-1.5 pl-4 text-sm leading-relaxed marker:text-warn">
+                {exceptions.map((e) => (
+                  <li key={e}>{e}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-sm text-muted-foreground">
+                {criticalExceptions.length > 0
+                  ? "Nothing else needs attention beyond the alert at the top of this page."
+                  : !status
+                    ? "Checking connection and AI status…"
+                    : "Nothing urgent on the latest fresh status check. eToro is connected, both AI checkers are ready, live trading is OFF, and paper trading places no real orders."}
+              </p>
+            )}
+          </section>
+
+          <section aria-labelledby="home-ai-readiness">
+            <h2 id="home-ai-readiness" className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+              AI readiness — {aiReadiness}
+            </h2>
+            <dl className="mt-2 grid gap-4 text-sm sm:grid-cols-2">
+              <div>
+                <dt className="font-medium">AI vote 1 — DeepSeek: {aiKpi(aiDeepseek ?? undefined)}</dt>
+                <dd className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                  Scout, skeptic, chief and jury votes. Votes only; the safety
+                  checks decide.
+                </dd>
+              </div>
+              <div>
+                <dt className="font-medium">AI vote 2 — Jev: {aiKpi(aiJev ?? undefined)}</dt>
+                <dd className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+                  Probability forecast vote, via OpenRouter.{" "}
+                  <Link href="/risk" className="rounded underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    Risk controls
+                  </Link>{" "}
+                  ·{" "}
+                  <Link href="/markets" className="rounded underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                    Browse all markets
+                  </Link>
+                </dd>
+              </div>
+            </dl>
+          </section>
+
+          <UniverseOrb
+            counts={scan?.counts}
+            universeTotal={universeTotal}
+            scanned={scan?.scanned}
+            available={available}
+            unavailable={Boolean(scanError && !scan)}
+          />
+
+          {status && !status.connected && !statusStale && !statusMismatch && (
+            <BeforeAuthPanel universeTotal={universeTotal} />
+          )}
+        </div>
+      </details>
     </>
   );
 }
