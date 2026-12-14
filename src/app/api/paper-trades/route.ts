@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { assembleSessionCookie } from "@/lib/session-cookie";
 import { cookies } from "next/headers";
 import { state, logActivity } from "@/lib/state";
 import { loadRiskState, riskRecheckVeto } from "@/lib/risk-store";
@@ -23,7 +24,7 @@ const PAPER_AGGREGATE_CAP_SESSION_EUR = 500;
 
 export async function GET() {
   const jar = await cookies();
-  const session = readSession(jar.get("ztt_etoro")?.value);
+  const session = readSession(assembleSessionCookie(jar.getAll()));
   if (!session) {
     return NextResponse.json(
       {
@@ -71,7 +72,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "bad_json" }, { status: 400, headers: NO_STORE });
   }
   const jar = await cookies();
-  const session = readSession(jar.get("ztt_etoro")?.value);
+  const session = readSession(assembleSessionCookie(jar.getAll()));
   const idemKey = (req.headers.get("idempotency-key") ?? body.idempotency_key ?? "").trim().slice(0, 128);
   if (idemKey) {
     const existing = state.paperTrades.find((t) => t.idempotencyKey === idemKey);

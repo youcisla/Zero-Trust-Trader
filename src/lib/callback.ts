@@ -593,7 +593,7 @@ export async function processCallback(
           }),
         );
         if (typeof encrypted !== "string" || !encrypted) throw new Error("empty session value");
-        sessionCookie = encodeURIComponent(encrypted);
+        sessionCookie = encrypted;
       } catch {
         const diagnostic = emit({
           stage: "session_create",

@@ -14,8 +14,9 @@ No live Real trading, no auto live orders, no broker order endpoint.
   `GET /api/connect?action=callback` → token exchange (Basic auth,
   `authorization_code` + `code_verifier`) → identity from userinfo
   subject (or a JWKS-validated ID token if eToro returns one) →
-  access token stored **only** in an encrypted, httpOnly cookie
-  (`ztt_etoro`, 1 hour, carrying the chosen account) → cookie
+  access token stored **only** in encrypted, httpOnly cookies
+  (`ztt_etoro`, plus numbered `ztt_etoro_N` parts when the encrypted
+  value is large, 1 hour, carrying the chosen account) → cookie
   persistence verified (below) → **302 redirect
   to `/portfolio?connected=1&account=real`** (or `account=demo` when
   Demo was explicitly chosen). Failures redirect to
@@ -41,10 +42,16 @@ No live Real trading, no auto live orders, no broker order endpoint.
   nothing. The legacy single `ztt_oauth` cookie is still accepted
   for flows started before this change.
 - Cookie persistence is verified before the dashboard redirect:
-  the exact session-cookie value must fit the ~4096-byte browser
-  cookie limit and decrypt round-trip for the chosen account, the
-  `Set-Cookie` header must be present on the response, and the
-  browser must return the cookie on the `action=session-check` hop.
+  the encrypted value is split into 3000-character chunks so no
+  single cookie approaches the ~4096-byte browser name+value limit
+  (a large eToro token silently dropped as one cookie caused
+  `session_cookie_failed` with no cookie stored), must decrypt
+  round-trip for the chosen account, every chunk `Set-Cookie`
+  header must be present and under the limit, and the browser must
+  return the chunks on the `action=session-check` hop. Cookies stay
+  `SameSite=Lax; Secure; HttpOnly; Path=/`: the callback is a
+  top-level GET and the check hop is same-origin, so Lax is sent;
+  `SameSite=None` would only remove CSRF defence-in-depth.
   A cookie the browser silently dropped lands on
   `/login?error=session_cookie_failed` instead of a signed-out
   dashboard with no explanation.

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { assembleSessionCookie } from "@/lib/session-cookie";
 import { cookies } from "next/headers";
 import { getLedgerStore } from "@/lib/ledger";
 import { restoreLedgerBackup } from "@/lib/ledger-backup";
@@ -77,7 +78,7 @@ export async function POST(req: Request) {
   if (!originAllowed(req))
     return NextResponse.json({ error: "bad_origin" }, { status: 403, headers: NO_STORE });
   const jar = await cookies();
-  const op = requireOperator(jar.get("ztt_etoro")?.value);
+  const op = requireOperator(assembleSessionCookie(jar.getAll()));
   if (!op.ok)
     return NextResponse.json({ error: op.error, message: op.message }, { status: op.status, headers: NO_STORE });
   if (!op.ownerConfigured)

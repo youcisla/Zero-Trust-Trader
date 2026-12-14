@@ -265,7 +265,7 @@ test("id-token failures: missing, expired, nonce mismatch are distinct", async (
 test("session cookie check: size limit, unreadable, account mismatch, ok", () => {
   const future = Math.floor(Date.now() / 1000) + 3600;
   const read = () => ({ a: "real" as const, exp: future });
-  assert.equal(verifySessionCookieValue("ztt_etoro", "x".repeat(5000), read, "real").failure_category, "value_too_large");
+  assert.equal(verifySessionCookieValue("ztt_etoro", "x".repeat(25000), read, "real").failure_category, "value_too_large");
   assert.equal(verifySessionCookieValue("ztt_etoro", "", read, "real").failure_category, "value_missing");
   assert.equal(verifySessionCookieValue("ztt_etoro", "abc", () => null, "real").failure_category, "value_unreadable");
   assert.equal(verifySessionCookieValue("ztt_etoro", "abc", read, "demo").failure_category, "account_mismatch");

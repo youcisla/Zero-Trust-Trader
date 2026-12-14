@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { assembleSessionCookie } from "@/lib/session-cookie";
 import { cookies } from "next/headers";
 import { UNIVERSE_COUNTS } from "@/lib/universe";
 import { appSecretConfigured, readSession } from "@/lib/crypto";
@@ -35,7 +36,7 @@ export async function GET() {
       status: needsSetup ? "needs_setup" : "ok",
       configured,
       needs_setup: needsSetup,
-      session_valid: readSession(jar.get("ztt_etoro")?.value) != null,
+      session_valid: readSession(assembleSessionCookie(jar.getAll())) != null,
       login_url: "/login",
       scopes_requested: ETORO_OAUTH_SCOPES,
       scopes_read_requested: ETORO_FUTURE_READ_SCOPES,

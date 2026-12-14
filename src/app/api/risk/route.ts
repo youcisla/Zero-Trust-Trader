@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { assembleSessionCookie } from "@/lib/session-cookie";
 import { cookies } from "next/headers";
 import { logActivity } from "@/lib/state";
 import { loadRiskState, saveRiskState, validateRiskUpdate } from "@/lib/risk-store";
@@ -27,7 +28,7 @@ export async function POST(req: Request) {
   if (!originAllowed(req))
     return NextResponse.json({ error: "bad_origin", message: "Cross-origin mutations are rejected." }, { status: 403, headers: NO_STORE });
   const jar = await cookies();
-  const op = requireOperator(jar.get("ztt_etoro")?.value);
+  const op = requireOperator(assembleSessionCookie(jar.getAll()));
   if (!op.ok)
     return NextResponse.json({ error: op.error, message: op.message }, { status: op.status, headers: NO_STORE });
   let body: unknown;
