@@ -1,10 +1,7 @@
 // Slice A — ETORO_OAUTH_NONCE A/B flag.
-// Default ON: authorize carries `nonce`, the signed state payload
-// stores it, and the callback validator receives it as the expected
-// nonce. ETORO_OAUTH_NONCE=off: the authorize `nonce` parameter is
-// dropped entirely and the expected nonce is null. Any other value
-// (including typos) keeps the nonce on — fail safe, never silently
-// disable a security check.
+// Default OFF: no openid scope is requested, so no OIDC nonce.
+// ETORO_OAUTH_NONCE=on restores it for diagnosis; any other value
+// keeps it off.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -21,38 +18,37 @@ import {
 const authorize = (nonce: string | null): URLSearchParams =>
   buildOAuthAuthorizeParams({
     clientId: "client-1",
-    scope: "openid",
+    scope: "email profile",
     redirectUri: "https://youcisla-trade-bot.vercel.app/api/connect?action=callback",
     state: "state1",
     nonce,
     codeChallenge: "challenge1",
   });
 
-test("flag parsing: default on, only exact 'off' disables", () => {
-  for (const value of [undefined, null, "", "on", "ON", "true", "1", "0", "offf", "disabled", "garbage"])
-    assert.equal(oauthNonceEnabled(value), true, `value=${String(value)} must keep nonce on`);
-  for (const value of ["off", "OFF", "Off", " off ", "\toff\n"])
-    assert.equal(oauthNonceEnabled(value), false, `value=${JSON.stringify(value)} must disable nonce`);
+test("flag parsing: default off, only exact 'on' enables", () => {
+  for (const value of [undefined, null, "", "off", "OFF", "true", "1", "0", "onn", "garbage"])
+    assert.equal(oauthNonceEnabled(value), false, `value=${String(value)} must keep nonce off`);
+  for (const value of ["on", "ON", "On", " on ", "\ton\n"])
+    assert.equal(oauthNonceEnabled(value), true, `value=${JSON.stringify(value)} must enable nonce`);
 });
 
-test("nonce for start: fresh valid nonce by default/on, null when off", () => {
-  for (const value of [undefined, null, "", "on", "garbage"]) {
-    const nonce = oauthNonceForStart(value);
-    assert.ok(isValidOidcNonce(nonce), `value=${String(value)}`);
-  }
-  assert.notEqual(oauthNonceForStart(undefined), oauthNonceForStart(undefined));
+test("nonce for start: null by default/off, fresh valid nonce when on", () => {
+  for (const value of [undefined, null, "", "off", "garbage"])
+    assert.equal(oauthNonceForStart(value), null, `value=${String(value)}`);
+  assert.ok(isValidOidcNonce(oauthNonceForStart("on")));
+  assert.notEqual(oauthNonceForStart("on"), oauthNonceForStart("on"));
   assert.equal(oauthNonceForStart("off"), null);
   assert.equal(oauthNonceForStart(" OFF "), null);
 });
 
 test("authorize params: nonce present by default, dropped entirely when off", () => {
-  const nonce = oauthNonceForStart(undefined);
+  const nonce = oauthNonceForStart("on");
   assert.ok(nonce);
   const on = authorize(nonce);
   assert.equal(on.get("nonce"), nonce);
   assert.equal(on.get("client_id"), "client-1");
   assert.equal(on.get("response_type"), "code");
-  assert.equal(on.get("scope"), "openid");
+  assert.equal(on.get("scope"), "email profile");
   assert.equal(
     on.get("redirect_uri"),
     "https://youcisla-trade-bot.vercel.app/api/connect?action=callback",
@@ -138,8 +134,8 @@ test("callback with flag off: validator receives expected null, sign-in succeeds
   }
 });
 
-test("callback with flag on (default): expected nonce enforced, mismatch fails", async () => {
-  const nonce = oauthNonceForStart(undefined);
+test("callback with flag on: expected nonce enforced, mismatch fails", async () => {
+  const nonce = oauthNonceForStart("on");
   assert.ok(nonce);
   const payload = buildOAuthStatePayload({
     state: "state1", verifier: "verifier1", account: "real", returnTo: "/portfolio", nonce,

@@ -324,7 +324,7 @@ export function authReceipt(input: AuthReceiptInput, nowMs = Date.now()): AuthRe
  *  single-operator assumption in guards.ts). Guests on a configured
  *  deployment never see it. */
 export const OPERATOR_SCOPE_WARNING =
-  "If you created the eToro app behind this deployment: sign-in currently requests openid only. Asking for the exact read scopes broke sign-in when the registration did not contain those names, so do not narrow the registration yet. First add or confirm these exact names in the Builders Portal: openid, etoro-public:trade.real:read, etoro-public:trade.demo:read and etoro-public:market-data:read. Keep proof of that. A later code change can then request them. After a live sign-in passes, remove every other scope (write, trading, withdrawal, money) and rotate the client secret. This app never uses those scopes.";
+  "If you created the eToro app behind this deployment: sign-in requests only registered scopes — email, profile, etoro-public:trade.real:read, etoro-public:trade.demo:read, etoro-public:market-data:read and etoro-public:money.balance:read. openid is not registered and is not requested; identity is read from eToro's userinfo endpoint. After a live sign-in passes, remove every other registered scope (write, trading, withdrawal and the rest) and rotate the client secret. This app never uses those scopes.";
 
 export function showOperatorScopeWarning(input: {
   connected?: boolean;

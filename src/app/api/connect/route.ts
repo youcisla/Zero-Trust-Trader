@@ -8,6 +8,7 @@ import {
   ETORO_SCOPE_PARAM,
   etoroFreshness,
   exchangeCode,
+  fetchUserinfoSubject,
   fetchPortfolioSummary,
   revokeToken,
   validateIdToken,
@@ -149,18 +150,17 @@ export async function GET(req: Request) {
     // Real is the default on connection; Demo only when explicitly chosen.
     const account = parseAccount(rawAccount);
     const returnTo = validateReturnTo(url.searchParams.get("returnTo"));
-    // Default ON; ETORO_OAUTH_NONCE=off (diagnostic A/B only) drops
-    // the authorize nonce param and stores expectedNonce=null.
+    // No openid scope is requested (not registered), so the OIDC
+    // nonce param is off by default; ETORO_OAUTH_NONCE=on restores
+    // it for diagnosis. State + PKCE still bind the flow.
     const nonce = oauthNonceForStart(process.env.ETORO_OAUTH_NONCE);
     const payload = buildOAuthStatePayload({ state: st, verifier, account, returnTo, nonce });
     const authUrl =
       `${disc.authorization_endpoint}?` +
       buildOAuthAuthorizeParams({
         clientId: process.env.ETORO_CLIENT_ID!,
-        // openid only (see ETORO_OAUTH_SCOPES): requesting the exact
-        // prefixed read scopes broke sign-in silently when the app
-        // registration lacked them, so they stay unrequested until
-        // the portal registration is proven to contain them.
+        // Only registered scopes (ETORO_OAUTH_SCOPES); openid is not
+        // registered and is not requested. Identity via userinfo.
         scope: ETORO_SCOPE_PARAM,
         redirectUri: redirectUri(),
         state: st,
@@ -211,6 +211,7 @@ export async function GET(req: Request) {
       {
         exchangeCode: (code, verifier) => exchangeCode(code, redirectUri(), verifier),
         validateIdToken: (t, nonce) => validateIdToken(t, process.env.ETORO_CLIENT_ID ?? "", nonce),
+        fetchUserinfoSubject,
         encryptSession: fernetEncrypt,
         verifySigned,
         hashSubject: (sub) => createHash("sha256").update(sub).digest("hex").slice(0, 16),

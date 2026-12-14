@@ -38,7 +38,7 @@ export async function GET() {
       session_valid: readSession(jar.get("ztt_etoro")?.value) != null,
       login_url: "/login",
       scopes_requested: ETORO_OAUTH_SCOPES,
-      scopes_future_read_not_requested: ETORO_FUTURE_READ_SCOPES,
+      scopes_read_requested: ETORO_FUTURE_READ_SCOPES,
       scope_guidance: ETORO_SCOPE_GUIDANCE,
       stale_after_seconds: ETORO_STALE_AFTER_SECONDS,
       account_default: "real",
