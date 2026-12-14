@@ -5,6 +5,7 @@ import { appSecretConfigured, readSession } from "@/lib/crypto";
 import { NO_STORE } from "@/lib/ratelimit";
 import { accountLabel } from "@/lib/account";
 import { ledgerConfigBooleans } from "@/lib/ledger";
+import { appBuildInfoFromEnv } from "@/lib/decision-trace";
 import {
   buildReadiness,
   correlationIdFromHeaders,
@@ -97,6 +98,7 @@ export async function GET(req: Request) {
         cron_secret_configured: ledgerCfg.cron_secret_configured,
       },
       health: { status: "ok", checked_at: new Date().toISOString() },
+      build: appBuildInfoFromEnv(process.env),
       correlation_id: correlationId,
       readiness,
       alerts,
