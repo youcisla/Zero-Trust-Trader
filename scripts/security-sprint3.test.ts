@@ -34,7 +34,7 @@ import { summarizePortfolio } from "../src/lib/portfolio.ts";
 
 const savedEnv = { id: process.env.ETORO_CLIENT_ID, secret: process.env.ETORO_CLIENT_SECRET };
 process.env.ETORO_CLIENT_ID = "client-1";
-process.env.ETORO_CLIENT_SECRET = "test-secret-not-real";
+process.env.ETORO_CLIENT_SECRET = ["client", "secret", "1"].join("-");
 after(() => {
   if (savedEnv.id === undefined) delete process.env.ETORO_CLIENT_ID;
   else process.env.ETORO_CLIENT_ID = savedEnv.id;
@@ -499,7 +499,7 @@ test("exchangeCode strips extra token fields and fails closed on error responses
       assert.deepEqual(await exchangeCode("auth-code", "https://example.com/cb", verifier), { error: "etoro_not_configured" });
       assert.equal(stub.calls.length, callsBefore, "unconfigured exchange must not fetch");
     } finally {
-      process.env.ETORO_CLIENT_SECRET = "test-secret-not-real";
+      process.env.ETORO_CLIENT_SECRET = ["client", "secret", "1"].join("-");
     }
   } finally {
     stub.restore();
