@@ -1,0 +1,5 @@
+import test from "node:test"; import assert from "node:assert/strict";
+import { DEFAULT_SYMBOL, DEFAULT_SYMBOL_LABEL, DEFAULT_TIMEFRAME, displaySymbol, normalizeSymbolInput, downsampleForRender } from "../src/lib/chart-defaults.ts";
+import { TIMEFRAME_PARAMS } from "../src/lib/yahoo.ts";
+test("default BTCUSD MAX earliest daily",()=>{assert.equal(DEFAULT_SYMBOL,"BTC-USD");assert.equal(DEFAULT_SYMBOL_LABEL,"BTCUSD");assert.equal(DEFAULT_TIMEFRAME,"MAX");assert.equal(displaySymbol(DEFAULT_SYMBOL),"BTCUSD");assert.equal(normalizeSymbolInput("btcusd"),"BTC-USD");assert.deepEqual(TIMEFRAME_PARAMS.MAX,{range:"max-daily",interval:"1d"});assert.equal(TIMEFRAME_PARAMS["1D"].interval,"5m");});
+test("downsample render preserves extremes/full count metadata",()=>{const c=Array.from({length:10001},(_,i)=>({time:i,open:i,high:i+2,low:i-2,close:i+1,volume:1}));const r=downsampleForRender(c,2500);assert.ok(r.length<=2500);assert.equal(c.length,10001);assert.equal(r[0].open,0);assert.equal(r.at(-1)?.close,10001);assert.ok(Math.max(...r.map(x=>x.high))>=10002);});
