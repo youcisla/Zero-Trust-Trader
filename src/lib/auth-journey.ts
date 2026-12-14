@@ -124,7 +124,7 @@ export function firstRunChecklist(
     {
       id: "snapshot",
       title: "Check the snapshot matches eToro",
-      body: "Balance, cash, positions and fetched-at time come straight from eToro. Anything eToro did not return shows as —, never guessed.",
+      body: "Balance, cash, positions and fetched-at time come straight from eToro. Anything eToro did not return shows as —. The app does not guess it.",
     },
     {
       id: "next",
@@ -136,7 +136,7 @@ export function firstRunChecklist(
       title: opts?.expiresLabel
         ? `Session expires ${opts.expiresLabel}`
         : "Session lasts about 1 hour",
-      body: "Expiry only ends this read-only view — your eToro positions do not change and nothing is traded. Reconnecting returns you to the page you were on. Disconnect revokes the token at eToro.",
+      body: "Expiry only ends this read-only view. Your eToro positions do not change and nothing is traded. Reconnecting returns you to the page you were on. Disconnect revokes the token at eToro.",
     },
   ] as const;
 }
@@ -238,7 +238,7 @@ export function authReceipt(input: AuthReceiptInput, nowMs = Date.now()): AuthRe
       minutesRemaining: null,
       headline: "Your eToro session has expired",
       detail:
-        "Expiry only ends this read-only view — your eToro positions do not change and nothing was traded. Reconnect to return to the page you were on." +
+        "Expiry only ends this read-only view. Your eToro positions do not change and nothing was traded. Reconnect to return to the page you were on." +
         mismatchNote,
       recovery: {
         action: "reconnect",
@@ -255,7 +255,7 @@ export function authReceipt(input: AuthReceiptInput, nowMs = Date.now()): AuthRe
         ...base, state: "expiring-soon", account, accountMismatch,
         headline: `Connected — ${label}, expiring soon`,
         detail:
-          `This session ends in about ${minutesRemaining} minute${minutesRemaining === 1 ? "" : "s"}. Reconnect now to keep the read-only view, or let it expire — positions do not change either way and nothing is traded.` +
+          `This session ends in about ${minutesRemaining} minute${minutesRemaining === 1 ? "" : "s"}. Reconnect now to keep the read-only view, or let it expire. Positions do not change either way and nothing is traded.` +
           mismatchNote,
         recovery: {
           action: "reconnect",
@@ -283,7 +283,7 @@ export function authReceipt(input: AuthReceiptInput, nowMs = Date.now()): AuthRe
       ...base, state: "setup-incomplete", account: null, accountMismatch: false,
       headline: "eToro sign-in is not configured yet",
       detail:
-        "The site owner needs to finish the eToro app setup before sign-in can start. You can still explore the dashboard in paper mode — no real orders are placed.",
+        "The site owner needs to finish the eToro app setup before sign-in can start. You can still explore the dashboard in paper mode. No real orders are placed.",
       recovery: { action: "finish-setup", label: "Explore in paper mode", href: "/" },
     };
   }
@@ -324,7 +324,7 @@ export function authReceipt(input: AuthReceiptInput, nowMs = Date.now()): AuthRe
  *  single-operator assumption in guards.ts). Guests on a configured
  *  deployment never see it. */
 export const OPERATOR_SCOPE_WARNING =
-  "If you created the eToro app behind this deployment, first confirm its Builders Portal registration contains exactly the scopes this app requests: openid, etoro-public:trade.real:read, etoro-public:trade.demo:read and etoro-public:market-data:read. Requesting a scope the registration lacks fails sign-in, so confirm before deploying, verify a live sign-in, then remove every other scope (write, trading, withdrawal, money) — this app never uses them.";
+  "If you created the eToro app behind this deployment: sign-in currently requests openid only. Asking for the exact read scopes broke sign-in when the registration did not contain those names, so do not narrow the registration yet. First add or confirm these exact names in the Builders Portal: openid, etoro-public:trade.real:read, etoro-public:trade.demo:read and etoro-public:market-data:read. Keep proof of that. A later code change can then request them. After a live sign-in passes, remove every other scope (write, trading, withdrawal, money) and rotate the client secret. This app never uses those scopes.";
 
 export function showOperatorScopeWarning(input: {
   connected?: boolean;
@@ -344,4 +344,23 @@ export function freshnessLabel(asOfIso: string | null | undefined, nowMs = Date.
   const ageMin = Math.round(ageSec / 60);
   if (ageMin < 90) return `Updated ${ageMin}m ago · delayed/cached`;
   return `Updated ${Math.round(ageMin / 60)}h ago · stale`;
+}
+
+/** Session-storage marker set just before redirecting to eToro. If the
+ *  user lands back on /login still unconnected, sign-in did not finish.
+ *  That covers the silent case where eToro refuses the authorize
+ *  request and never calls back, so no error code ever reaches us. */
+export const SIGN_IN_ATTEMPT_KEY = "ztt-signin-started-at";
+export const SIGN_IN_ATTEMPT_WINDOW_MS = 30 * 60 * 1000;
+
+export function signInDidNotFinish(input: {
+  startedAtMs: number | null | undefined;
+  nowMs: number;
+  connected: boolean | undefined;
+}): boolean {
+  if (input.connected !== false) return false;
+  const started = input.startedAtMs;
+  if (typeof started !== "number" || !Number.isFinite(started)) return false;
+  const age = input.nowMs - started;
+  return age >= 0 && age <= SIGN_IN_ATTEMPT_WINDOW_MS;
 }

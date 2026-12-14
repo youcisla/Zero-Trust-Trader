@@ -61,7 +61,7 @@ export function UniverseBrowser() {
         <CardDescription>
           {data
             ? `${data.universe_total.toLocaleString()} symbols catalogued (${Object.entries(data.counts).filter(([k]) => k !== "all").map(([k, v]) => `${k} ${v}`).join(" · ")}). Prices from Yahoo Finance, fetched in batches — this page scanned ${data.scanned} of ${data.scanned_of} shown, fetched ${new Date(data.as_of).toLocaleString()} — prices are delayed closes, refreshed every 60s${isFetching && !isLoading ? " (refreshing now…)" : ""}. Click a row to open its decision page (chart, safety checks, AI votes, paper ticket).`
-            : "Forex, crypto, companies, ETFs, indices, commodities and bonds — search by name or ticker."}
+            : "Search forex, crypto, companies, ETFs, indices, commodities and bonds by name or ticker."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

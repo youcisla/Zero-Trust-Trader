@@ -109,7 +109,7 @@ test("TEST-02: Real read-only / Demo optional / Paper labels on shell, login, da
   ]);
   assertContains("src/app/(app)/portfolio/PortfolioClient.tsx", [
     "Your Real eToro balance, positions and trades, read-only by default. Demo is optional.",
-    "Paper trading in this app — no real orders are placed.",
+    "Trading in this app is paper only, so no real orders are placed.",
   ]);
   assertContains("src/components/PaperTicket.tsx", [
     "Practice only. No real money moves, no order is sent to any broker.",
@@ -125,9 +125,9 @@ test("TEST-02: /login is a standalone portal page, not a dashboard section", () 
   assertContains("src/app/login/page.tsx", [
     "<LoginPortal />",
     "<ConnectErrorBanner />",
-    "read-only — Real by default, Demo optional",
+    "read-only. Real is the default. Demo is optional.",
     "Explore markets without signing in",
-    "paper exploration needs no account",
+    "Paper exploration needs no account",
     'aria-label="What you will see after connecting"',
     "Sign in with eToro to see your Real balance, positions and trades, read-only. Demo is optional. Paper trading — no real orders are placed. Not financial advice — you can lose money.",
   ]);
@@ -140,17 +140,17 @@ test("TEST-02: /login is a standalone portal page, not a dashboard section", () 
 test("TEST-02: login portal states what connect can and cannot do", () => {
   assertContains("src/components/LoginPortal.tsx", [
     "Sign in to Zero-Trust Trader",
-    "Connect eToro to see your Real balance, positions and trades here, read-only. Demo is optional. Paper trading in this app — no real orders are placed.",
+    "Connect eToro to see your Real balance, positions and trades here, read-only. Demo is optional. Trading in this app is paper only, so no real orders are placed.",
     "Step 1 — which eToro account do you want to view?",
     "Your Real account is",
     "This app cannot place, modify or close an order — a Real trade is always a manual ticket you place in eToro itself.",
-    "Demo is optional virtual money on eToro",
+    "Demo uses virtual money on eToro",
     "Your Real account stays the default.",
     "Sign in with eToro (${account === \"real\" ? \"Real\" : \"Demo\"}, read-only)",
     "Redirecting to eToro…",
     "Disconnect &amp; revoke token at eToro",
-    "You sign in on eToro's own page — we never see or store your password.",
-    "No trading, withdrawal or account-creation permission is used by this app.",
+    "You sign in on eToro's own page. We never see or store your password.",
+    "This app does not use any trading, withdrawal or account-creation permission.",
     "this app cannot create eToro accounts",
     "Not financial advice. You can lose money.",
   ]);
@@ -291,10 +291,17 @@ test("TEST-02: async states are announced (alert/status/live/busy)", () => {
     assert.ok(all.includes(needle), `no ${needle} anywhere in src/**/*.tsx`);
   }
   // Login errors and kill-switch errors specifically announce as alerts.
-  assert.equal(
-    (read("src/components/LoginPortal.tsx").match(/role="alert"/g) ?? []).length,
-    2,
-    "sign-in and disconnect errors both role=alert",
+  // Sign-in errors render through ErrorBanner (role="alert" in
+  // ui/states.tsx, with a retry); disconnect keeps its own alert.
+  const portal = read("src/components/LoginPortal.tsx");
+  assert.ok(
+    (portal.match(/<ErrorBanner/g) ?? []).length >= 2,
+    "sign-in failures use the alert ErrorBanner with retry",
+  );
+  assert.match(read("src/components/ui/states.tsx"), /role="alert"/);
+  assert.ok(
+    (portal.match(/role="alert"/g) ?? []).length >= 1,
+    "disconnect error announces as role=alert",
   );
   assertContains("src/components/AiPanel.tsx", ['aria-live="polite"', 'role="status"']);
 });
@@ -358,9 +365,9 @@ test("AI-10: /api/agents describes the same agents, in order, votes-only", () =>
   ]);
   assertContains("src/components/AiPanel.tsx", [
     "AI decision — DeepSeek vote + Jev vote",
-    "Both AI checkers are votes only — no AI alone approves, sizes, or places a trade.",
+    "Both AI checkers are votes only. No AI alone approves, sizes, or places a trade.",
     "Missing AI setup = NO_TRADE (no trade suggested).",
-    "This is a paper suggestion only — not a promise, and no order is placed.",
+    "This is a paper suggestion only. It is not a promise, and no order is placed.",
   ]);
 });
 

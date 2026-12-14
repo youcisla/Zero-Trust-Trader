@@ -85,7 +85,7 @@ export function BeforeAuthPanel({ universeTotal }: { universeTotal?: number }) {
       <CardContent className="space-y-4 p-5">
         <div className="max-w-3xl space-y-2">
           <h2 className="text-xl font-semibold tracking-tight">
-            See your eToro account beside the evidence — read-only
+            See your eToro account with the evidence, read-only
           </h2>
           <p className="text-sm text-muted-foreground">
             Explore {universeTotal ? `${universeTotal.toLocaleString()} catalogued markets` : "the full market catalogue"},

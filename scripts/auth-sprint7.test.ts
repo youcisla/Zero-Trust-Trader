@@ -77,7 +77,7 @@ test("receipt: expiring-soon boundary offers reconnect, positions unchanged", ()
   );
   assert.equal(soon.state, "expiring-soon");
   assert.equal(soon.recovery.action, "reconnect");
-  assert.match(soon.detail, /positions do not change/);
+  assert.match(soon.detail, /[Pp]ositions do not change/);
   assert.match(soon.detail, /nothing is traded/);
   const notYet = authReceipt(
     { connected: true, connectionAccount: "real", sessionExpiresAt: inMs(EXPIRING_SOON_MS + 60_000) },

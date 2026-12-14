@@ -44,7 +44,7 @@ export function DecideClient({ symbol }: { symbol: string }) {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Decide: {symbol}</h1>
         <p className="text-sm text-muted-foreground">
-          Should you paper-trade {symbol} — and why, or why not? Chart, safety checks, AI votes,
+          Should you paper-trade {symbol}? Here is the case for and against. Chart, safety checks, AI votes,
           news and the paper ticket for this one symbol. No real order is placed here.{" "}
           <Link href="/markets" className="underline underline-offset-4">
             ← Back to all markets

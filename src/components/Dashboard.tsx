@@ -73,13 +73,13 @@ export default function Dashboard() {
     );
   }
   if (status && !status.connected) {
-    exceptions.push("eToro is not connected yet — sign in to see your Real balance and trades, read-only. Demo is optional, and paper exploration works without signing in.");
+    exceptions.push("eToro is not connected yet. Sign in to see your Real balance and trades, read-only. Demo is optional, and paper exploration works without signing in.");
   }
   if (status && (!status.configured.deepseek || !status.configured.jev_openrouter)) {
-    exceptions.push("An AI checker is not configured, so AI decisions will say NO_TRADE (no trade suggested) until it is set up. That is the fail-closed rule working, not a bug.");
+    exceptions.push("An AI checker is not configured, so AI decisions will say NO_TRADE (no trade suggested) until it is set up. That is the fail-closed rule working as intended.");
   }
   if (statusError) {
-    exceptions.push("Status could not be loaded — connection and AI state are unknown right now, not assumed.");
+    exceptions.push("Status could not be loaded. Connection and AI state are unknown right now. The app does not guess them.");
   }
   if (scanError) {
     exceptions.push("The market scan could not be loaded. Nothing below invents prices while it is unavailable.");

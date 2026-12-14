@@ -39,7 +39,7 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
           {decision
             ? `${decision.gates.length} safety checks (gates) were run for ${decision.ticker} — every one must pass for a BUY suggestion, and the risk check can block everything on its own. `
             : "A set of safety checks (gates) must all pass for a BUY suggestion — the exact number run is shown with the verdict, so this copy can never drift from the logic. "}
-          Both AI checkers are votes only — no AI alone approves, sizes, or places a trade.
+          Both AI checkers are votes only. No AI alone approves, sizes, or places a trade.
           Missing AI setup = NO_TRADE (no trade suggested).
         </CardDescription>
       </CardHeader>
@@ -106,8 +106,8 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
               <Badge variant={decision.decision === "BUY" ? "up" : "secondary"}>{decision.decision}</Badge>
               <span className="text-sm text-muted-foreground">
                 {decision.decision === "BUY"
-                  ? "Every safety check passed. This is a paper suggestion only — not a promise, and no order is placed."
-                  : "No trade suggested — not enough evidence passed the safety checks."}{" "}
+                  ? "Every safety check passed. This is a paper suggestion only. It is not a promise, and no order is placed."
+                  : "No trade suggested. Not enough evidence passed the safety checks."}{" "}
                 {decision.decisionPlain ?? decision.decision_plain ?? ""}
               </span>
             </div>
@@ -168,7 +168,7 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
             </div>
             {decision.trace.length > 0 && (
               <details className="text-sm">
-                <summary className="cursor-pointer font-medium">Agent trace — every step, in order</summary>
+                <summary className="cursor-pointer font-medium">Agent trace, step by step</summary>
                 <ol className="mt-2 space-y-1">
                   {decision.trace.map((t, i) => (
                     <li key={i} className="flex gap-2">

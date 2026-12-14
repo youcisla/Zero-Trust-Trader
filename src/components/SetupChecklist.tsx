@@ -12,7 +12,7 @@ export function SetupChecklist({ status }: { status: StatusResponse | undefined 
     {
       label: "eToro sign-in",
       ok: status ? status.configured.etoro_client && status.configured.app_secret : undefined,
-      hint: "Not configured yet — the site owner needs to finish the eToro app setup before sign-in can start.",
+      hint: "Not configured yet. The site owner needs to finish the eToro app setup before sign-in can start.",
     },
     {
       label: "DeepSeek — AI vote 1",
@@ -34,7 +34,7 @@ export function SetupChecklist({ status }: { status: StatusResponse | undefined 
     <Card id="setup">
       <CardHeader>
         <CardTitle>Setup checklist</CardTitle>
-        <CardDescription>What is ready, and what is still missing. Secret values are never shown.</CardDescription>
+        <CardDescription>What is ready and what is still missing. Secret values are never shown.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-2 text-sm">
         {items.map((it) => (

@@ -119,9 +119,10 @@ export async function GET(req: Request) {
       new URLSearchParams({
         client_id: process.env.ETORO_CLIENT_ID!,
         response_type: "code",
-        // Exact read-only scopes (see ETORO_OAUTH_SCOPES): requesting
-        // only what the reads need, instead of inheriting whatever
-        // broader set the portal registration happens to grant.
+        // openid only (see ETORO_OAUTH_SCOPES): requesting the exact
+        // prefixed read scopes broke sign-in silently when the app
+        // registration lacked them, so they stay unrequested until
+        // the portal registration is proven to contain them.
         scope: ETORO_SCOPE_PARAM,
         redirect_uri: redirectUri(),
         state: st,

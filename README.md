@@ -153,6 +153,16 @@ in Vercel → Settings → Environment Variables; never commit values.
 UI work always runs the unslop audit → direction → passes method,
 using the skill vendored at `.agents/skills/unslop/` and
 `.claude/skills/unslop/`. See [docs/unslop.md](docs/unslop.md).
+Copy on every UI update also runs the humanizer pass
+([docs/humanizer.md](docs/humanizer.md)), and every UI/UX change
+applies the standing rule set in
+[docs/ui-ux-rules.md](docs/ui-ux-rules.md): frontend-design,
+design-taste, Emil Kowalski design engineering, impeccable,
+ui-ux-pro-max, Vercel web design guidelines, WCAG 2.2
+accessibility, better-interface, Nielsen heuristics,
+audit-ai-design-slop, apple-design, UX discovery and Figma bridge
+principles, subordinate to the safety rules, unslop and humanizer,
+stricter rule wins.
 
 ## Third-party notices
 
@@ -163,6 +173,21 @@ using the skill vendored at `.agents/skills/unslop/` and
   pinned commit `896748a3220f50b16070b065941d9abba9e9b4f3`; see
   `NOTICE.md` in either copy.
 
+- **humanizer** — copy-editing skill by Siqi Chen (@blader),
+  MIT, https://github.com/blader/humanizer — vendored (SKILL.md +
+  licence only) at `.agents/skills/humanizer/` and
+  `.claude/skills/humanizer/`, pinned commit in each `NOTICE.md`.
+- **UI/UX standing rules** — original summary in
+  `.agents/skills/ui-ux-standing-rules/` and
+  `.claude/skills/ui-ux-standing-rules/`, written from the sources
+  credited with pinned commits and licences in
+  `docs/ui-ux-rules.md` (anthropics/skills, Leonxlnx/taste-skill,
+  emilkowalski/skills, pbakaus/impeccable,
+  nextlevelbuilder/ui-ux-pro-max-skill, vercel-labs/agent-skills,
+  addyosmani/web-quality-skills, jakubkrehel/skills,
+  wondelai/skills, MengTo/Skills, dickwu/apple-design-skill,
+  JacobLinCool/ux-discovery-interviewer-skill,
+  renfei-design/Figma-AI-Bridge). No upstream text or code copied.
 - **TradingView Lightweight Charts** — Copyright TradingView, Inc., licensed
   under the **Apache License 2.0**. The chart attribution logo stays enabled.
   TradingView is a trademark of TradingView, Inc.; this project is not

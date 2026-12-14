@@ -127,7 +127,7 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
         {data && data.trades.length === 0 && (
           <EmptyState title="No paper trades yet">
             Record one above and it will appear here and in the activity log on the Risk page.
-            Paper trades are practice records in this app only — not eToro trades, and not proof
+            Paper trades are practice records in this app only. They are not eToro trades and not proof
             that a strategy works.
           </EmptyState>
         )}

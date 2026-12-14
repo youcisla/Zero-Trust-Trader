@@ -26,11 +26,11 @@ export function EvidenceClient() {
         </CardHeader>
         <CardContent className="space-y-2 text-sm">
           <ul className="list-disc space-y-1 pl-5">
-            <li>Every decision is recorded, including NO_TRADE — only counting the trades taken would flatter the record.</li>
+            <li>Every decision is recorded, including NO_TRADE. Counting only the trades taken would flatter the record.</li>
             <li>Outcomes are marked at fixed horizons (1 / 5 / 21 / 63 trading days) against a benchmark, after estimated costs. Returns use adjusted closing prices (dividends/splits included), measured from the trading day after the decision — a measurement convention, not a simulated fill price — and the world-market benchmark is converted into euros so currency moves do not flatter or punish the result.</li>
             <li>Safety checks alone are compared with safety checks + AI votes, so the AIs must earn their place. DeepSeek and Jev are votes only.</li>
-            <li>No comparison is claimed before at least 50 resolved decisions. Small samples are labelled, not spun.</li>
-            <li>Research context: Wang et al. (arXiv 2611.19530) found 0 of 91 LLM trading-agent runs had significant risk-adjusted alpha — most return was market exposure, not skill.</li>
+            <li>No comparison is claimed before at least 50 resolved decisions. Small samples are labelled as small.</li>
+            <li>Research context: Wang et al. (arXiv 2611.19530) found 0 of 91 LLM trading-agent runs had significant risk-adjusted alpha. Most of the return was market exposure.</li>
           </ul>
           <p>
             <Link href="/risk" className="underline underline-offset-4">
