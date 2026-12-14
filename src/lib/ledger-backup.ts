@@ -27,6 +27,7 @@ import {
   isValidOutcomeIdentity,
   LEDGER_SCHEMA_VERSION,
   OUTCOME_HORIZONS,
+  sanitizeLedgerDecisionTrace,
   type DecisionRow,
   type OutcomeRow,
 } from "./ledger";
@@ -307,7 +308,7 @@ const DECISION_KEYS = new Set([
   "verdict_gates_deepseek", "verdict_gates_jev", "reasons",
   "plain_reasons", "cost_paper", "cost_measurement", "context_sha256",
   "news", "fundamentals_status", "durability", "ai_usage",
-  "risk_durability",
+  "risk_durability", "decision_trace",
 ]);
 const GATE_KEYS = new Set([
   "id", "name", "applicable", "status", "value", "threshold", "detail", "plain",
@@ -443,6 +444,18 @@ function validateDecisionRows(rows: unknown): string[] {
         errors.push(`${at} (${row.id}): ai_usage must be a plain {deepseek, jev} object`);
       else
         errors.push(...unknownKeyErrors(r.ai_usage, AI_USAGE_KEYS, `${at} (${row.id}) ai_usage`));
+    }
+    if (r.decision_trace !== undefined) {
+      // Sprint 6 (OBS-02): traced rows are restorable only when the
+      // trace is exactly its sanitised form (allowlist-only, no
+      // secrets/PII); anything else rejects, never silently cleaned.
+      let traceOk = false;
+      try {
+        traceOk = isRecord(r.decision_trace) &&
+          canonicalJson(sanitizeLedgerDecisionTrace(r.decision_trace)) === canonicalJson(r.decision_trace);
+      } catch { traceOk = false; }
+      if (!traceOk)
+        errors.push(`${at} (${row.id}): decision_trace must be the sanitised trace block`);
     }
     if (r.risk_durability !== undefined && typeof r.risk_durability !== "string")
       errors.push(`${at} (${row.id}): risk_durability must be a string`);

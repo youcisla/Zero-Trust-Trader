@@ -128,7 +128,7 @@ export function LoginPortal() {
             "The access token lives only in an encrypted, httpOnly cookie in your browser (1 hour). No token in a database, log or repo.",
             "Session lasts about 1 hour. When it expires, reconnecting returns you to the page you were on; your positions do not change.",
             "Disconnect revokes the token at eToro and deletes the cookie. You can also revoke the app in eToro at any time.",
-            "If you created the eToro app behind this deployment, narrow its scopes in the eToro Builders Portal to Real read + Demo read. Remove write, trading and withdrawal scopes — this app never uses them.",
+            "If you created the eToro app behind this deployment, narrow its scopes in the eToro Builders Portal to real:read + demo:read (verify whether money.balance:read is also required for balances before removing it). Remove write, trading and withdrawal scopes — this app never uses them.",
           ].map((t) => (
             <li key={t} className="flex items-start gap-2"><Check className="mt-0.5 size-4 shrink-0 text-up" /><span>{t}</span></li>
           ))}

@@ -20,7 +20,15 @@ import { createHash } from "node:crypto";
 // gates-only vs gates+LLM ablation stays separable across changes.
 // Bump the prompt version whenever the prompt text below changes.
 export const DEEPSEEK_MODEL = "deepseek-chat";
-export const DEEPSEEK_PROMPT_VERSION = "deepseek-prompt-v4-2026-12";
+/** Research 2026-12-14: DeepSeek silently replaced the checkpoint
+ *  behind the deepseek-chat/flash aliases with V4.1-Flash-1214.
+ *  The direct API offers no dated slug to pin (dated slug exists
+ *  only via OpenRouter: deepseek/deepseek-v4.1-flash-1214), so
+ *  calibration cohorts are split by this cohort label + prompt
+ *  version bump; pre-1214 rows must never pool with post-1214.
+ *  Tool/computer-use is NOT enabled for votes (no tools field). */
+export const DEEPSEEK_COHORT = "v4.1-flash-1214-from-2026-12-14";
+export const DEEPSEEK_PROMPT_VERSION = "deepseek-prompt-v5-1214-cohort";
 export const JEV_MODEL = "typesafe/jev-1.14";
 export const JEV_PROMPT_VERSION = "jev-prompt-v4-2026-12";
 /** Jev's event, fixed to the prompt definition (ledger Brier scoring). */
@@ -542,4 +550,21 @@ export async function jevVerdict(context: unknown, opts: AiCallOptions = {}): Pr
     calibration_note:
       "p = Jev forecast probability that the price rises more than 5% in the next 30 calendar days. It is a forecast, not a fact; the cost gate and the other gates still apply.",
   };
+}
+
+/** WITHHOLD reason codes (research 2026-12-14, QuantCrew-style):
+ *  every non-BUY AI outcome carries a stable machine-readable code so
+ *  abstention is measured, not silent. Pure mapping, fail-closed. */
+export type WithholdCode =
+  | "withhold_not_run" | "withhold_error" | "withhold_hold"
+  | "withhold_sell" | "withhold_unparseable" | "none";
+export function withholdCode(verdict: unknown): WithholdCode {
+  switch (verdict) {
+    case "BUY": return "none";
+    case "HOLD": return "withhold_hold";
+    case "SELL": return "withhold_sell";
+    case "not_run": return "withhold_not_run";
+    case "error": return "withhold_error";
+    default: return "withhold_unparseable";
+  }
 }

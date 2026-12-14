@@ -72,7 +72,7 @@ export function UniverseBrowser() {
           {q && <Button type="button" variant="outline" onClick={() => { setQ(""); setInput(""); setPage(1); }}>Clear</Button>}
           <label className="sr-only" htmlFor="universe-sort">Sort</label>
           <select id="universe-sort" value={sort} onChange={(e) => setSort(e.target.value)}
-            className="h-10 rounded-md border border-input bg-background px-2 text-sm">
+            className="h-10 rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             <option value="catalogue">Catalogue order</option>
             <option value="momentum">Momentum (this page)</option>
             <option value="price">Price (this page, mixes currencies)</option>
@@ -103,8 +103,12 @@ export function UniverseBrowser() {
           <p className="text-sm text-muted-foreground">No symbols match “{q}” in this category. Try a ticker (AAPL, AI.PA, BTC-USD, EURUSD=X) or a company name.</p>
         )}
         {data && data.items.length > 0 && (
-          <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Market universe table">
+          <div className="overflow-x-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} role="region" aria-label="Market universe table">
             <table className="w-full text-left text-sm">
+              <caption className="sr-only">
+                Market symbols, page {data.page} of {data.pages}, {data.total.toLocaleString()} matching symbols.
+                Prices are delayed closes from Yahoo Finance. Activate a symbol to open its decision page.
+              </caption>
               <thead><tr className="border-b text-xs font-medium text-muted-foreground">
                 <th scope="col" className="py-2 pr-2">Symbol</th><th scope="col" className="pr-2">Name</th><th scope="col" className="pr-2">Category</th>
                 <th scope="col" className="pr-2 text-right">Price</th><th scope="col" className="pr-2 text-right">12m</th><th scope="col" className="pr-2 text-right">1m</th>

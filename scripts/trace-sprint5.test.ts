@@ -27,7 +27,7 @@ test("OBS-02: trace carries build, request id, leg latencies/statuses", () => {
     commitSha: FAKE_SHA.toUpperCase(),
     requestId: "req-123_ABC.def:1",
     legs: [
-      { leg: "yahoo", status: "ok", latencyMs: 120.4, httpStatus: 200, attempts: 1 },
+      { leg: "yahoo", status: "ok", latencyMs: 120, httpStatus: 200, attempts: 1 },
       { leg: "news", status: "timeout", latency_ms: 5000, error_code: "provider_timeout" },
       { leg: "deepseek", status: "not_run" },
       { leg: "jev", status: "rate_limited", latencyMs: 42, httpStatus: 429, attempts: 2 },
@@ -106,8 +106,10 @@ test("OBS-02: latencies/attempts/http statuses are bounded or null, not invented
   const leg = sanitizeDecisionLeg({
     leg: "yahoo", status: "ok", latencyMs: 10 ** 12, attempts: 999, httpStatus: 200,
   });
-  assert.equal(leg.latency_ms, 600_000);
-  assert.equal(leg.attempts, 10);
+  // Sprint 6 P2: over-max values are rejected, not clamped into a
+  // fabricated latency/attempt count.
+  assert.equal(leg.latency_ms, null);
+  assert.equal(leg.attempts, null);
   for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY, "120", null]) {
     const l = sanitizeDecisionLeg({ leg: "yahoo", status: "ok", latencyMs: bad, attempts: bad });
     assert.equal(l.latency_ms, null, String(bad));

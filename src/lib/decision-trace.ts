@@ -131,23 +131,26 @@ function sanitizeLegLabel(value: unknown): string {
   return LEG_LABEL_SHAPE.test(label) ? label : "unknown_leg";
 }
 
-const STATUS_ALIASES: Record<string, DecisionLegStatus> = {
-  ok: "ok", success: "ok", succeeded: "ok", completed: "ok", complete: "ok",
-  pass: "pass", passed: "pass",
-  fail: "fail", failed: "fail", failure: "fail",
-  error: "error", errored: "error", unavailable: "error",
-  timeout: "timeout", timed_out: "timeout", abort: "timeout", aborted: "timeout",
-  rate_limited: "rate_limited", rate_limit: "rate_limited", "429": "rate_limited",
-  not_run: "not_run", notrun: "not_run",
-  not_applicable: "not_applicable", n_a: "not_applicable", na: "not_applicable",
-  skipped: "skipped", skip: "skipped",
-  unknown: "unknown",
-};
+// Map, not a plain record: a record lookup resolves prototype keys
+// ("constructor", "__proto__", "toString", …) through Object.prototype,
+// leaking a function/object past the allowlist as a bogus status.
+const STATUS_ALIASES = new Map<string, DecisionLegStatus>([
+  ["ok", "ok"], ["success", "ok"], ["succeeded", "ok"], ["completed", "ok"], ["complete", "ok"],
+  ["pass", "pass"], ["passed", "pass"],
+  ["fail", "fail"], ["failed", "fail"], ["failure", "fail"],
+  ["error", "error"], ["errored", "error"], ["unavailable", "error"],
+  ["timeout", "timeout"], ["timed_out", "timeout"], ["abort", "timeout"], ["aborted", "timeout"],
+  ["rate_limited", "rate_limited"], ["rate_limit", "rate_limited"], ["429", "rate_limited"],
+  ["not_run", "not_run"], ["notrun", "not_run"],
+  ["not_applicable", "not_applicable"], ["n_a", "not_applicable"], ["na", "not_applicable"],
+  ["skipped", "skipped"], ["skip", "skipped"],
+  ["unknown", "unknown"],
+]);
 
 export function sanitizeLegStatus(value: unknown): DecisionLegStatus {
   if (typeof value !== "string" && typeof value !== "number") return "unknown";
   const key = String(value).trim().toLowerCase().replace(/[\s/-]+/g, "_");
-  return STATUS_ALIASES[key] ?? "unknown";
+  return STATUS_ALIASES.get(key) ?? "unknown";
 }
 
 // Allowlisted error codes only (SEC-12): a raw upstream message or
@@ -166,9 +169,13 @@ function sanitizeErrorCode(value: unknown): string | null {
 }
 
 function boundedInt(value: unknown, min: number, max: number): number | null {
-  if (typeof value !== "number" || !Number.isFinite(value)) return null;
-  const rounded = Math.round(value);
-  return rounded < min ? null : Math.min(rounded, max);
+  // Non-integers are rejected outright, and the range check runs on
+  // the value as supplied, never after rounding: 600000.4 ms and
+  // 10.4 attempts must not round down into the bound, and a rounded
+  // 120.4 -> 120 is a fabricated latency. Out-of-range is likewise
+  // rejected, not clamped (same rule as HTTP statuses below).
+  if (typeof value !== "number" || !Number.isInteger(value)) return null;
+  return value < min || value > max ? null : value;
 }
 
 export function sanitizeDecisionLeg(input: unknown): DecisionLegTrace {
