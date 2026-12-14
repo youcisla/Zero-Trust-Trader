@@ -255,6 +255,11 @@ export async function GET(req: Request) {
     let chunks: ReturnType<typeof splitSessionCookie>;
     try { chunks = splitSessionCookie(result.sessionCookie); } catch { chunks = []; }
     for (const c of chunks) res.cookies.set(c.name, c.value, cookieOpts(3600));
+    // Expire stale higher chunks from a previous larger session,
+    // or assembly would join new + stale garbage.
+    for (const name of allSessionCookieNames())
+      if (!chunks.some((c) => c.name === name))
+        res.cookies.set(name, "", { path: "/", maxAge: 0 });
     for (const name of result.clearCookieNames)
       res.cookies.set(name, "", { path: FLOW_COOKIE_PATH, maxAge: 0 });
     // Verify the Set-Cookie actually made it onto the response.
