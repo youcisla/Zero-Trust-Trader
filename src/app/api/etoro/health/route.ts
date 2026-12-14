@@ -46,6 +46,7 @@ export async function GET() {
         "GET https://www.etoro.com/.well-known/openid-configuration",
         "POST token_endpoint (authorization_code + PKCE)",
         "POST revocation_endpoint (disconnect)",
+        "GET https://www.etoro.com/api/sso/v1/userinfo (identity subject)",
         "GET https://public-api.etoro.com/api/v1/trading/info/portfolio (Real, read-only, default)",
         "GET https://public-api.etoro.com/api/v1/trading/info/demo/portfolio (Demo, optional)",
         "GET https://public-api.etoro.com/api/v1/trading/info/aggregate-portfolio (Real totals, best-effort)",

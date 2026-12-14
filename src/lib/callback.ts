@@ -26,8 +26,8 @@
 // action=start, sent in authorize params, stored via
 // buildOAuthStatePayload, forwarded to validateIdToken.
 //
-// Diagnostic A/B flag ETORO_OAUTH_NONCE (server-side only): default
-// ON — unset, "on", or any value other than "off" keeps the nonce
+// Diagnostic flag ETORO_OAUTH_NONCE (server-side only): default
+// OFF (no openid scope) — unset, "on", or any value other than "off" keeps the nonce
 // exactly as above, so a typo cannot silently disable it. Only
 // ETORO_OAUTH_NONCE=off (trimmed, case-insensitive) drops the nonce:
 // no authorize `nonce` parameter is sent and the signed state

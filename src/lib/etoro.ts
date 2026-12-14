@@ -1,6 +1,7 @@
 // eToro OAuth SSO (OpenID Connect + PKCE) and portfolio reads.
 // Same flow as the FastAPI app: discovery → authorize (code + PKCE S256)
-// → token exchange (Basic auth) → JWKS-validated ID token (RS256, issuer
+// → token exchange (Basic auth) → userinfo subject (or JWKS-validated
+// ID token if returned, RS256, issuer
 // https://www.etoro.com, audience = client id) → access token kept ONLY
 // in an encrypted httpOnly cookie. No token in a database, log, or repo.
 // The ID-token nonce claim is checked against the signed state cookie
@@ -177,8 +178,8 @@ export async function discovery(): Promise<Discovery> {
     typeof disc !== "object" ||
     disc.issuer !== "https://www.etoro.com" ||
     ![disc.authorization_endpoint, disc.token_endpoint, disc.revocation_endpoint, disc.jwks_uri].every(pinned) ||
-    // userinfo is unused today; pin it too when present so a future
-    // caller cannot be steered off-domain by a poisoned document.
+    // userinfo carries identity (no openid scope); pin it so a
+    // poisoned document cannot steer the access token off-domain.
     (disc.userinfo_endpoint != null && !pinned(disc.userinfo_endpoint))
   ) {
     throw new Error("eToro discovery document failed endpoint pinning — refusing to use it");

@@ -14,9 +14,11 @@ export default function PrivacyPage() {
       </p>
       <h2 className="text-base font-semibold">What the app does today</h2>
       <p>
-        eToro sign-in uses OAuth; the access token is kept only in an encrypted, httpOnly cookie
-        in your browser and is used to read your own portfolio (Real read-only by default, Demo
-        optional). The app places no orders and moves no money. Disconnecting deletes the cookie
+        eToro sign-in uses OAuth and asks for your email and profile plus read-only access to your
+        Real and Demo portfolios, balances and market data. Your email and profile are not stored;
+        only a hashed account subject is kept in the session cookie. The access token is kept only
+        in an encrypted, httpOnly cookie in your browser and is used to read your own portfolio
+        (Real shown first, Demo if you switch). The app places no orders and moves no money. Disconnecting deletes the cookie
         and asks eToro to revoke the token.
       </p>
       <p>

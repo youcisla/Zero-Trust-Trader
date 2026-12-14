@@ -25,7 +25,7 @@ export const AUTH_STEPS = [
 ] as const;
 
 export const CONNECT_CAN = [
-  "Read your Real balance, positions and trades (Demo only if you choose it)",
+  "Read your Real and Demo balances, positions and trades (Real shown first)",
   "Show paper-trading decisions beside your account, clearly separated",
   "Disconnect and revoke the token at eToro from this app",
 ] as const;

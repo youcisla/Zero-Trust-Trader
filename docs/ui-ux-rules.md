@@ -90,7 +90,7 @@ Checked 2026-12-14 against each upstream repo at the pinned commit.
 - **Copy.** The humanizer pass in `docs/humanizer.md` covers every
   user-facing surface, with labels, facts and risk lines preserved.
 - **Consent (AI UX catalog).** The permission line now states
-  exactly what is requested today, openid only, and what the app
+  exactly what is requested today — email, profile and read-only Real/Demo portfolio, balance and market-data access — and what the app
   does not use. Disconnect and revoke stay one visible action.
 
 Not applied, honestly: no Figma file exists for this fix, so the

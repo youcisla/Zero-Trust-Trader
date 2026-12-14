@@ -193,10 +193,9 @@ streaming; delayed is not live.
 `ETORO_REDIRECT_URI=https://youcisla-trade-bot.vercel.app/api/connect?action=callback`,
 `APP_SECRET` (32+ random chars), `DEEPSEEK_API_KEY`,
 `OPENROUTER_API_KEY`. Values are never shown in the UI or health API.
-Optional diagnostic: `ETORO_OAUTH_NONCE=off` drops the authorize
-`nonce` parameter and the expected-nonce check, to A/B test
-whether the nonce itself breaks sign-in. Unset (the default) keeps
-the nonce on. Do not leave it off after the test. The
+Optional diagnostic: `ETORO_OAUTH_NONCE=on` adds the authorize
+`nonce` parameter and the expected-nonce check. Unset (the
+default) keeps it off, because no openid scope is requested. The
 `authorize_start` log line records which side of the test a flow
 started on (`claim_mode`), and `id_token_check` records
 `claim_expected`, so the two runs can be compared in the logs.
