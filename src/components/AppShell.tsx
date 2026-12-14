@@ -18,6 +18,7 @@ import { Button } from "./ui/button";
 import { CONNECT_ERRORS } from "./connect-errors";
 import { JourneyBar } from "./JourneyBar";
 import { SIGN_IN_ATTEMPT_KEY } from "@/lib/auth-journey";
+import { providerErrorLine } from "@/lib/provider-error";
 
 type NavItem = { label: string; href: string; match: (path: string) => boolean; icon: typeof Home };
 
@@ -120,7 +121,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             : "Connected to eToro. Your balance and trades are on the Portfolio page, read-only. Real is the default view. Demo is optional.",
       );
     } else if (q.get("error")) {
-      setConnectMsg(CONNECT_ERRORS[q.get("error") ?? ""] ?? "Connecting to eToro failed. Please try again.");
+      // Same detail line as /login, sanitised the same way. The whole
+      // query string is stripped below, provider text included.
+      const detail = providerErrorLine(q.get("provider_error"), q.get("provider_detail"));
+      const base = CONNECT_ERRORS[q.get("error") ?? ""] ?? "Connecting to eToro failed. Please try again.";
+      setConnectMsg(detail ? `${base} ${detail}` : base);
     } else {
       return;
     }

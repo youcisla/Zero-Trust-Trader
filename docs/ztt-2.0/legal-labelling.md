@@ -122,7 +122,7 @@ Factual tracker inventory from code (2026-12-14), now disclosed on
 | Item | Type | Purpose | Lifetime |
 |---|---|---|---|
 | `ztt_etoro` | cookie, httpOnly, Secure, SameSite=Lax | encrypted eToro session (access token) | 1 hour |
-| `ztt_oauth` | cookie, httpOnly, Secure, SameSite=Lax, path `/api/connect` | signed OAuth state + PKCE verifier + nonce | 10 minutes |
+| `ztt_oauth_*` (one per sign-in attempt, max 5 pending; legacy `ztt_oauth` still accepted for in-flight flows) | cookie, httpOnly, Secure, SameSite=Lax, path `/api/connect` | signed OAuth state + PKCE verifier + nonce | 10 minutes |
 | `ztt-theme` | localStorage | theme choice | until cleared |
 | `ztt-account-v2` | localStorage | Real/Demo view choice | until cleared / disconnect |
 | `ztt-journey-v1` | localStorage | visits, recent symbols, last-known account/kill-switch/AI state | until cleared / disconnect |

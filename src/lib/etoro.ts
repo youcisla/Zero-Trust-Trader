@@ -12,6 +12,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { isValidOidcNonce, oidcNonceMatches } from "./callback";
 import { portfolioInstrumentIds, summarizePortfolio, type PortfolioSummary } from "./portfolio";
+import { sanitizeProviderErrorDescription } from "./provider-error";
 
 export const DISCOVERY_URL = "https://www.etoro.com/.well-known/openid-configuration";
 export const DEMO_PORTFOLIO = "https://public-api.etoro.com/api/v1/trading/info/demo/portfolio";
@@ -203,7 +204,8 @@ export async function discovery(): Promise<Discovery> {
  * it exactly or this throws — fail closed. An absent claim is
  * accepted explicitly until a live sign-in verifies eToro echoes the
  * nonce; see the header of src/lib/callback.ts. expectedNonce=null is
- * the legacy pre-nonce cookie case. The connect route forwards the
+ * the legacy pre-nonce cookie case, or a flow started with
+ * ETORO_OAUTH_NONCE=off. The connect route forwards the
  * stored nonce here (validateIdToken(t, clientId, nonce)).
  */
 export async function validateIdToken(
@@ -235,7 +237,7 @@ export async function exchangeCode(
   code: string,
   redirectUri: string,
   codeVerifier: string,
-): Promise<{ access_token?: string; id_token?: string; error?: string }> {
+): Promise<{ access_token?: string; id_token?: string; error?: string; error_description?: string }> {
   // Fail closed before any network call: malformed inputs or missing
   // client credentials must never reach the token endpoint (an empty
   // Basic credential would also leak that the app is unconfigured).
@@ -270,7 +272,11 @@ export async function exchangeCode(
     const err = typeof body.error === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(body.error)
       ? body.error
       : `token_http_${res.status}`;
-    return { error: err };
+    // The description helps tell an expired code from a scope problem,
+    // but it is provider text: it only travels on after sanitising,
+    // and only when it survives (no empty field to render).
+    const description = sanitizeProviderErrorDescription(body.error_description);
+    return description ? { error: err, error_description: description } : { error: err };
   }
   // Allowlist the response: only the two tokens this app uses may
   // propagate. A refresh_token or anything else eToro returns is
