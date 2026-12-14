@@ -88,6 +88,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
     // MAX/5Y are decades of daily/weekly bars that change once a day —
     // do not refetch them every minute.
     refetchInterval: timeframe === "1D" || timeframe === "1W" ? 30_000 : timeframe === "MAX" || timeframe === "5Y" ? false : 60_000,
+    staleTime: timeframe === "MAX" || timeframe === "5Y" ? 10 * 60_000 : 30_000,
   });
   const candles = useMemo(() => data?.candles ?? [], [data]);
   const renderCandles = useMemo(() => downsampleForRender(candles), [candles]);
@@ -208,10 +209,15 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
       value: c.volume as number,
       color: c.close >= c.open ? `${p.up}73` : `${p.down}73`,
     })));
-    const closes = renderCandles.map((c) => c.close);
-    const line = (period: number) =>
-      ema(closes, period).flatMap((v, i) =>
-        v === null ? [] : [{ time: renderCandles[i].time as Ts, value: v }]);
+    const closes = candles.map((c) => c.close);
+    const stride = Math.max(1, Math.ceil(candles.length / Math.max(1, renderCandles.length)));
+    const line = (period: number) => {
+      const full = ema(closes, period);
+      return renderCandles.flatMap((c, i) => {
+        const v = full[Math.min(candles.length - 1, (i + 1) * stride - 1)];
+        return v === null || v === undefined ? [] : [{ time: c.time as Ts, value: v }];
+      });
+    };
     r.ema50.setData(line(50));
     r.ema200.setData(line(200));
     const fitKey = `${ticker}|${timeframe}`;
@@ -219,7 +225,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
       fitKeyRef.current = fitKey;
       r.chart.timeScale().fitContent();
     }
-  }, [renderCandles, ticker, timeframe, theme, chartReady]);
+  }, [candles, renderCandles, ticker, timeframe, theme, chartReady]);
 
   const stale = Boolean(error) && candles.length >= 2;
   const refreshing = isFetching && !isLoading;
