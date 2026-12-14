@@ -988,13 +988,40 @@ export type DailyBar = {
   adjClose: number | null; // null => unadjusted fallback, flagged
 };
 
+/** Entry bar must be the first bar after the decision AND close to
+ *  it: a first-available bar months later (halt/delist gap, or a fetch
+ *  window that starts after the decision) is not the decision's entry
+ *  and must not be measured as if it were (P1-2). 14 calendar days
+ *  covers weekends, holiday closures and short halts. */
+export const ENTRY_BAR_MAX_GAP_DAYS = 14;
+
+const DAY_MS = 86_400_000;
+/** Whole calendar days from date `a` to date `b` (YYYY-MM-DD, UTC). */
+function calendarDaysBetween(a: string, b: string): number {
+  return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY_MS);
+}
+
 /** Yahoo daily bars with adjclose (dividends/splits) where feasible.
  *  Returns [] on any failure — the caller records honest nulls/skips,
- *  never an invented price. */
-export async function fetchDailyBars(ticker: string, fetchFn: FetchFn = fetch): Promise<DailyBar[]> {
+ *  never an invented price. `fromDate` (YYYY-MM-DD) switches from the
+ *  default 2y range to an explicit period covering that date, so
+ *  marking can fetch back to the oldest pending decision instead of
+ *  silently measuring from the start of a too-short window (P1-2). */
+export async function fetchDailyBars(
+  ticker: string,
+  fetchFn: FetchFn = fetch,
+  opts?: { fromDate?: string; now?: Date },
+): Promise<DailyBar[]> {
   try {
+    const fromMs =
+      opts?.fromDate && /^\d{4}-\d{2}-\d{2}$/.test(opts.fromDate)
+        ? Date.parse(`${opts.fromDate}T00:00:00Z`)
+        : Number.NaN;
+    const range = Number.isFinite(fromMs)
+      ? `period1=${Math.floor(fromMs / 1000)}&period2=${Math.floor(((opts?.now ?? new Date()).getTime() + DAY_MS) / 1000)}`
+      : "range=2y";
     const res = await fetchFn(
-      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=2y&interval=1d&events=div,splits`,
+      `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?${range}&interval=1d&events=div,splits`,
       { headers: { "User-Agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(15000) },
     );
     if (!res.ok) return [];
@@ -1027,7 +1054,16 @@ export async function fetchDailyBars(ticker: string, fetchFn: FetchFn = fetch): 
 const adj = (b: DailyBar) => b.adjClose ?? b.close;
 
 /** Pure outcome computation. Returns null when not yet due (exit bar
- *  does not exist yet) — no row is written, marking stays idempotent.
+ *  does not exist yet), when there is no entry bar within
+ *  ENTRY_BAR_MAX_GAP_DAYS of the decision (P1-2 — marking classifies
+ *  that as no_entry_bar), or when the decision row is too corrupt to
+ *  date. No row is written for null, marking stays idempotent.
+ *  Transient gaps (benchmark/FX bars missing, adjclose missing) are
+ *  reported in unavailable_reason; markOutcomes defers those instead
+ *  of appending a permanent row that would block re-marking (P1-1).
+ *  Only genuinely invalid stored data (invalid_bar, unsupported/
+ *  unknown currency) is meant to be appended as a permanent honest
+ *  null.
  *
  *  PRICE BASIS (one basis, stated honestly): adjclose-to-adjclose.
  *  Entry reference = adjusted close of the first bar strictly after the
@@ -1059,25 +1095,32 @@ export function computeOutcome(
   fxBars: DailyBar[],
   now = new Date(),
 ): OutcomeRow | null {
+  if (typeof decision.created_at !== "string") return null;
   const decisionDate = decision.created_at.slice(0, 10);
   const entryIdx = bars.findIndex((b) => b.date > decisionDate);
   if (entryIdx < 0) return null;
+  if (calendarDaysBetween(decisionDate, bars[entryIdx].date) > ENTRY_BAR_MAX_GAP_DAYS)
+    return null; // first bar after the decision is too far away to be its entry
   const exitIdx = entryIdx + horizon;
   if (exitIdx >= bars.length) return null; // not due yet
   const entry = bars[entryIdx];
   const exit = bars[exitIdx];
   const reasons: string[] = [];
-  // Zero/negative/non-finite bars can never produce a return: record
-  // an explicit invalid_bar outcome instead of dividing by zero or
-  // retrying forever (FIN-06).
-  const badBar = (b: DailyBar) => !Number.isFinite(adj(b)) || adj(b) <= 0;
+  // A present-but-zero/negative/non-finite adjclose can never produce
+  // a return: record an explicit invalid_bar outcome instead of
+  // dividing by zero or retrying forever (FIN-06). A *missing*
+  // adjclose is different — it may be a transient provider gap, so it
+  // is flagged unadjusted_close and marking defers it (P1-1) rather
+  // than poisoning the outcome with an unadjusted-close return.
+  const badBar = (b: DailyBar) =>
+    b.adjClose != null && (!Number.isFinite(b.adjClose) || b.adjClose <= 0);
   if (badBar(entry) || badBar(exit)) {
     return {
       decision_id: decision.id, symbol: decision.symbol, horizon_bars: horizon,
       marked_at: now.toISOString(), entry_date: entry.date, entry_open: entry.open,
-      entry_close_adj: Number.isFinite(adj(entry)) ? adj(entry) : null,
+      entry_close_adj: entry.adjClose != null && Number.isFinite(entry.adjClose) ? entry.adjClose : null,
       exit_date: exit.date,
-      exit_close_adj: Number.isFinite(adj(exit)) ? adj(exit) : null,
+      exit_close_adj: exit.adjClose != null && Number.isFinite(exit.adjClose) ? exit.adjClose : null,
       raw_return: null,
       benchmark_symbol: decision.category === "companies" || decision.category === "etfs" ? "ACWI" : "CASH",
       benchmark_return: null, excess_return: null, net_excess_return: null,
@@ -1089,7 +1132,11 @@ export function computeOutcome(
   }
   if (entry.adjClose == null || exit.adjClose == null) reasons.push("unadjusted_close");
 
-  const rawLocal = adj(exit) / adj(entry) - 1;
+  // Fallback-close arithmetic is only for direct callers inspecting a
+  // deferred row; guard it so a zero/missing close yields null, never
+  // Infinity/NaN dressed as a return.
+  const rawLocalRaw = adj(exit) / adj(entry) - 1;
+  const rawLocal = Number.isFinite(rawLocalRaw) ? rawLocalRaw : null;
 
   const benchmarkSymbol =
     decision.category === "companies" || decision.category === "etfs" ? "ACWI" : "CASH";
@@ -1098,30 +1145,44 @@ export function computeOutcome(
     const byDate = new Map(benchmarkBars.map((b) => [b.date, b]));
     const bEntry = byDate.get(entry.date);
     const bExit = byDate.get(exit.date);
-    if (bEntry && bExit) benchUsd = adj(bExit) / adj(bEntry) - 1;
-    else {
+    if (!bEntry || !bExit || badBar(bEntry) || badBar(bExit) || !(adj(bEntry) > 0) || !(adj(bExit) > 0)) {
+      // Missing exact-date benchmark bars (provider gap or calendar
+      // mismatch) and invalid benchmark bars are deferred by marking,
+      // never appended as a permanent benchmark-less outcome (P1-1).
       benchUsd = null;
       reasons.push("benchmark_unavailable");
+    } else {
+      if (bEntry.adjClose == null || bExit.adjClose == null) {
+        if (!reasons.includes("unadjusted_close")) reasons.push("unadjusted_close");
+      }
+      const benchRaw = adj(bExit) / adj(bEntry) - 1;
+      benchUsd = Number.isFinite(benchRaw) ? benchRaw : null;
+      if (benchUsd == null) reasons.push("benchmark_unavailable");
     }
   }
 
   // EURUSD=X is USD per EUR: a USD return r is worth (1+r)*fxEntry/fxExit-1
   // in EUR. Needed for the ACWI leg always, and for USD instruments.
-  const currency = decision.currency?.toUpperCase() ?? null;
+  // (FX has no dividends/splits, so its close is the rate; a missing,
+  // zero or non-finite rate is fx_unavailable and marking defers.)
+  const currency = typeof decision.currency === "string" ? decision.currency.toUpperCase() : null;
   const fx = new Map(fxBars.map((b) => [b.date, adj(b)]));
   const fxEntry = fx.get(entry.date);
   const fxExit = fx.get(exit.date);
-  const fxFactor = fxEntry && fxExit ? fxEntry / fxExit : null;
+  const fxFactor =
+    fxEntry != null && fxExit != null && Number.isFinite(fxEntry) && Number.isFinite(fxExit) && fxEntry > 0 && fxExit > 0
+      ? fxEntry / fxExit
+      : null;
   const toEur = (r: number) => (fxFactor == null ? null : (1 + r) * fxFactor - 1);
 
   let raw: number | null = rawLocal;
   let assetInEur = currency === "EUR";
   if (currency === "USD") {
-    const converted = toEur(rawLocal);
+    const converted = rawLocal == null ? null : toEur(rawLocal);
     if (converted != null) {
       raw = converted;
       assetInEur = true;
-    } else if (!reasons.includes("fx_unavailable")) reasons.push("fx_unavailable");
+    } else if (rawLocal != null && !reasons.includes("fx_unavailable")) reasons.push("fx_unavailable");
   } else if (currency !== "EUR") {
     reasons.push(currency == null ? "fx_unknown_currency" : "fx_not_supported_v1");
   }
@@ -1132,11 +1193,15 @@ export function computeOutcome(
     if (bench == null && !reasons.includes("fx_unavailable")) reasons.push("fx_unavailable");
   }
 
-  const excess = assetInEur && bench != null ? raw - bench : null;
-  const costBps = decision.cost_measurement.round_trip_bps_exact ?? decision.cost_measurement.round_trip_bps;
-  const netExcess = excess != null && costBps != null ? excess - costBps / 10_000 : null;
-  const paperBps = decision.cost_paper.round_trip_bps_exact ?? decision.cost_paper.round_trip_bps;
-  const netExcessPaper = excess != null && paperBps != null ? excess - paperBps / 10_000 : null;
+  const excess = assetInEur && bench != null && raw != null ? raw - bench : null;
+  // Defensive access: a corrupt stored row missing its cost objects
+  // must not throw here (P1-3). markOutcomes validates shape first
+  // and counts such rows invalid_decision_row without marking them;
+  // a direct caller gets honest null nets instead of a crash.
+  const costBps = decision.cost_measurement?.round_trip_bps_exact ?? decision.cost_measurement?.round_trip_bps ?? null;
+  const netExcess = excess != null && costBps != null && Number.isFinite(costBps) ? excess - costBps / 10_000 : null;
+  const paperBps = decision.cost_paper?.round_trip_bps_exact ?? decision.cost_paper?.round_trip_bps ?? null;
+  const netExcessPaper = excess != null && paperBps != null && Number.isFinite(paperBps) ? excess - paperBps / 10_000 : null;
 
   // Jev event on the 21-bar row, same adjclose basis as the returns:
   // first bar >= decision + 30 calendar days vs last bar on/before the
@@ -1151,7 +1216,12 @@ export function computeOutcome(
     const targetDate = target.toISOString().slice(0, 10);
     const eventBar = bars.find((b) => b.date >= targetDate);
     const baseBar = [...bars].reverse().find((b) => b.date <= decisionDate);
-    if (eventBar && baseBar && adj(baseBar) > 0 && adj(eventBar) > 0) {
+    if (eventBar && baseBar && (eventBar.adjClose == null || baseBar.adjClose == null)) {
+      // Jev event on unadjusted closes could flip on a split/dividend;
+      // flag it so marking defers the 21-bar row (P1-1) instead of
+      // permanently recording a wrong-basis event.
+      if (!reasons.includes("unadjusted_close")) reasons.push("unadjusted_close");
+    } else if (eventBar && baseBar && adj(baseBar) > 0 && adj(eventBar) > 0) {
       jevEvent = adj(eventBar) / adj(baseBar) - 1 > 0.05;
       jevBaseDate = baseBar.date;
       jevEventDate = eventBar.date;
@@ -1165,9 +1235,9 @@ export function computeOutcome(
     marked_at: now.toISOString(),
     entry_date: entry.date,
     entry_open: entry.open,
-    entry_close_adj: adj(entry),
+    entry_close_adj: entry.adjClose ?? null,
     exit_date: exit.date,
-    exit_close_adj: adj(exit),
+    exit_close_adj: exit.adjClose ?? null,
     raw_return: raw,
     benchmark_symbol: benchmarkSymbol,
     benchmark_return: bench,
@@ -1183,95 +1253,600 @@ export function computeOutcome(
   };
 }
 
-export type MarkResult = {
-  deadline_exceeded?: boolean;
-  remaining_pending?: number;
-  /** Corrupt/duplicate rows excluded by the store reads (REL-09),
-   *  when the store exposes detailed reads. */
-  corrupt_decisions?: number;
-  corrupt_outcomes?: number;
-  duplicate_rows_excluded?: number;
-  checked_decisions: number;
-  marked: number;
-  duplicates: number;
-  skipped_not_due: number;
-  skipped_unavailable: number;
-  errors: number;
+/** Why a pending horizon was not marked this run. Every attempted
+ *  horizon that is not marked is counted under exactly one reason —
+ *  unmarkable outcomes are reported, never silently skipped
+ *  (AUTO-06/EXE-04). `not_due` is expected to resolve with time;
+ *  `no_bars`/`fetch_error`/`benchmark_unavailable`/`fx_unavailable`/
+ *  `adjclose_unavailable` may be transient provider failure and are
+ *  deferred WITHOUT appending an outcome, so a later run can still
+ *  mark the horizon properly (P1-1); `no_entry_bar`/`invalid_*`/
+ *  long-overdue `not_due` is dead-letter material (see
+ *  dead_letter_candidates). */
+export type MarkUnmarkableReason =
+  | "not_due"
+  | "no_bars"
+  | "fetch_error"
+  | "no_entry_bar"
+  | "benchmark_unavailable"
+  | "fx_unavailable"
+  | "adjclose_unavailable"
+  | "invalid_decision_date"
+  | "invalid_symbol"
+  | "invalid_decision_row"
+  | "append_failed"
+  | "deadline_exceeded";
+
+/** A pending decision that looks permanently unmarkable as stored
+ *  (invalid date/symbol/row shape, no proximate entry bar, or a
+ *  horizon still not due long past its age bound — e.g. delisted
+ *  after entry). Reporting only: rows are never deleted or rewritten
+ *  by marking; an operator decides whether the symbol is dead. */
+export type DeadLetterCandidate = {
+  decision_id: string;
+  symbol: string | null;
+  created_at: string;
+  reason: MarkUnmarkableReason;
 };
 
+export type MarkResult = {
+  deadline_exceeded: boolean;
+  /** Corrupt/duplicate rows excluded by the store reads (REL-09),
+   *  when the store exposes detailed reads. */
+  corrupt_decisions: number;
+  corrupt_outcomes: number;
+  duplicate_rows_excluded: number;
+  checked_decisions: number;
+  marked: number;
+  /** Marked rows whose unavailable_reason is set. Only genuinely
+   *  invalid/unsupported stored data lands here now (invalid_bar,
+   *  unknown/unsupported currency): transient benchmark/FX/adjclose
+   *  gaps are deferred unappended instead (P1-1). These rows are not
+   *  usable evidence and must not be read as clean marks. */
+  marked_unavailable: number;
+  duplicates: number;
+  /** Attempted horizons not yet due (exit bar does not exist yet). */
+  skipped_not_due: number;
+  /** Attempted horizons blocked by unavailable/invalid data
+   *  (no_bars + fetch_error + no_entry_bar + benchmark/fx/adjclose
+   *  unavailable + invalid_*). */
+  skipped_unavailable: number;
+  errors: number;
+  /** Pending before the run: decisions missing >=1 horizon, the
+   *  missing horizons, and their distinct symbols. Lower bounds when
+   *  read_window reports truncation. */
+  pending_decisions: number;
+  pending_outcomes: number;
+  pending_symbols: number;
+  /** Earliest valid-dated pending decision, or null when none. */
+  oldest_pending: { decision_id: string; symbol: string; created_at: string } | null;
+  /** Symbols actually attempted vs pending symbols left for a later
+   *  run (slice budget, attempt cap, or deadline). */
+  symbols_attempted: number;
+  symbols_deferred: number;
+  decisions_deferred: number;
+  /** Still pending after the run (always reported, not only on
+   *  deadline): decisions missing >=1 horizon, and missing horizons. */
+  remaining_pending: number;
+  remaining_pending_outcomes: number;
+  /** Per-reason counts of horizons not marked among attempted
+   *  decisions (unattempted work is in the deferred counts). */
+  unmarkable: Record<MarkUnmarkableReason, number>;
+  /** Capped sample of dead-letter candidates; dead_letter_total is
+   *  the full count even when the sample is capped. */
+  dead_letter_candidates: DeadLetterCandidate[];
+  dead_letter_total: number;
+  /** False when the benchmark/FX fetch returned no bars: affected
+   *  horizons were deferred unappended this run (P1-1), not marked
+   *  benchmark/fx-less. */
+  benchmark_bars_available: boolean;
+  fx_bars_available: boolean;
+  /** Read-window accounting (EXE-04/P1-4): the store API is
+   *  newest-first with a limit and no offset/cursor, so marking
+   *  expands its read window (doubling, sentinel cap+1) up to a hard
+   *  cap until the whole ledger is in view, then attempts the oldest
+   *  pending first. Beyond the hard cap the window is the newest
+   *  slice only: truncation is reported, pending counts are lower
+   *  bounds, and the oldest pending overall may sit outside the
+   *  window — `note` says so explicitly. */
+  read_window: {
+    decisions_scanned: number;
+    outcomes_scanned: number;
+    decisions_limit: number;
+    outcomes_limit: number;
+    decisions_truncated: boolean;
+    outcomes_truncated: boolean;
+    note: string;
+  };
+};
+
+/** Store read defaults (see createEphemeralStore/createRedisStore).
+ *  The store API has no offset/cursor (newest-first + limit), so
+ *  marking starts at these caps and doubles its window — sentinel
+ *  cap+1 each time — until the ledger fits or the hard cap is hit
+ *  (P1-4). Every row read is considered; truncation past the hard
+ *  cap is reported, never silent. */
+const MARK_DECISION_READ_CAP = 5000;
+const MARK_OUTCOME_READ_CAP = 20000;
+const MARK_DECISION_READ_HARD_CAP = 20000;
+const MARK_OUTCOME_READ_HARD_CAP = 80000;
+const DEAD_LETTER_SAMPLE_CAP = 20;
+/** A decision older than this with no entry bar / no bars at all is
+ *  a dead-letter candidate: 63 trading days is ~91 calendar days,
+ *  so 120 leaves buffer for halts and data lag before flagging. */
+const DEAD_LETTER_AGE_DAYS = 120;
+/** Horizon still not due this long after the decision is dead-letter
+ *  material (delisted-after-entry, P1-4): entry-gap allowance +
+ *  horizon bar-days at 7/5 calendar days each + 30d halt/lag buffer. */
+const notDueDeadLetterAgeDays = (h: OutcomeHorizon) =>
+  ENTRY_BAR_MAX_GAP_DAYS + Math.ceil((h * 7) / 5) + 30;
+/** Bar fetches cover from this many days before the oldest pending
+ *  decision (Jev base bar + entry proximity need pre-decision bars),
+ *  floored at ~10 years back so a corrupt ancient date cannot demand
+ *  an unbounded history fetch (P1-2). */
+const MARK_FETCH_LOOKBACK_DAYS = 45;
+const MARK_FETCH_MAX_AGE_DAYS = 3653;
+
+/** Shape marking actually needs from a stored decision row. Anything
+ *  else is corrupt as stored (P1-3): counted invalid_decision_row +
+ *  dead-lettered per decision, never thrown into the whole run and
+ *  never marked with invented costs/benchmark. Cost bps may be null
+ *  (honest unknown at decision time); they may not be strings/NaN. */
+function hasMarkableShape(d: DecisionRow): boolean {
+  const bpsOk = (c: unknown) => {
+    if (!c || typeof c !== "object" || Array.isArray(c)) return false;
+    const r = c as Record<string, unknown>;
+    return [r.round_trip_bps, r.round_trip_bps_exact].every(
+      (v) => v == null || (typeof v === "number" && Number.isFinite(v) && v >= 0),
+    );
+  };
+  return (
+    ["forex","crypto","companies","etfs","indices","commodities","bonds"].includes(d.category as string) &&
+    (d.currency == null || typeof d.currency === "string") &&
+    bpsOk(d.cost_measurement) && bpsOk(d.cost_paper)
+  );
+}
+
 /** Bounded, idempotent marking run. Price fetcher injectable for tests.
- *  Missing bars => skip + count (no row), so a transient Yahoo failure
- *  never permanently poisons an outcome. */
+ *  Missing/transient data (no bars, fetch error, benchmark/FX/adjclose
+ *  unavailable) => skip + count with a reason, NO row appended, so a
+ *  transient Yahoo failure never permanently poisons an outcome and
+ *  a later run can still mark it (P1-1). Only genuinely invalid
+ *  stored data is appended as a permanent honest null. A corrupt
+ *  decision row is contained per decision (P1-3): the rest of the
+ *  run still makes and reports its partial progress.
+ *
+ *  Ordering / anti-starvation (AUTO-06/P1-4): pending decisions are
+ *  attempted oldest-first, grouped by symbol in order of each
+ *  symbol's oldest pending decision. The maxSymbols budget counts
+ *  only "productive" symbols — those that actually resolved at least
+ *  one horizon this run. A symbol whose horizons are all not-due
+ *  (recent, or delisted after entry), transiently unavailable, or
+ *  failing appends does not consume a slice slot and cannot starve
+ *  every symbol behind it run after run; long-overdue not-due
+ *  horizons are dead-lettered. Total symbol attempts are still
+ *  hard-capped (4x maxSymbols) and deadline-bounded, and whatever is
+ *  not attempted is reported as deferred — so the bound is explicit,
+ *  never a silent truncation. Without persistent attempt state a
+ *  queue of >4x maxSymbols dead symbols can still delay the tail;
+ *  dead_letter_candidates exists to surface exactly that. */
 export async function markOutcomes(opts: {
   store: LedgerStore;
-  fetchBars?: (ticker: string) => Promise<DailyBar[]>;
+  /** Second arg carries the fetch window start (oldest pending
+   *  decision minus lookback) so real fetches cover old decisions. */
+  fetchBars?: (ticker: string, opts?: { fromDate: string }) => Promise<DailyBar[]>;
   maxSymbols?: number;
   now?: Date;
-  /** Wall-clock budget; marking stops cleanly and reports partial
+  /** Wall-clock budget from run start (reads and benchmark/FX
+   *  fetches included); marking stops cleanly and reports partial
    *  progress instead of being killed by maxDuration (AUTO-03). */
   deadlineMs?: number;
 }): Promise<MarkResult> {
-  const fetchBars = opts.fetchBars ?? ((t: string) => fetchDailyBars(t));
-  const maxSymbols = opts.maxSymbols ?? 40;
-  const decisionsRead = opts.store.listDecisionsDetailed
-    ? await opts.store.listDecisionsDetailed()
-    : { rows: await opts.store.listDecisions(), scanned: 0, corrupt: 0, duplicates: 0 };
-  const outcomesRead = opts.store.listOutcomesDetailed
-    ? await opts.store.listOutcomesDetailed()
-    : { rows: await opts.store.listOutcomes(), scanned: 0, corrupt: 0, duplicates: 0 };
-  const decisions = decisionsRead.rows;
-  const existing = new Set(outcomesRead.rows.map((o) => outcomeKey(o)));
+  const startedAt = Date.now();
+  const now = opts.now ?? new Date();
+  const fetchBars =
+    opts.fetchBars ?? ((t: string, o?: { fromDate: string }) => fetchDailyBars(t, fetch, o));
+  // Fail closed on a nonsense budget: slice(0, -1) would otherwise
+  // mean "almost every symbol". Invalid => attempt nothing, report
+  // everything deferred.
+  const maxSymbols =
+    opts.maxSymbols === undefined
+      ? 40
+      : Number.isFinite(opts.maxSymbols) && opts.maxSymbols > 0
+        ? Math.floor(opts.maxSymbols)
+        : 0;
+  const attemptCap = maxSymbols * 4;
+  const deadlineMs =
+    opts.deadlineMs === undefined
+      ? 45_000
+      : Number.isFinite(opts.deadlineMs) && opts.deadlineMs >= 0
+        ? opts.deadlineMs
+        : 0;
+  const pastDeadline = () => Date.now() - startedAt >= deadlineMs;
+
+  // Expanding read window (P1-4): no offset/cursor in the store API,
+  // so double the newest-first window until it holds the whole
+  // ledger or hits the hard cap. Oldest-pending-first then applies
+  // to the full ledger in the normal case; past the hard cap the
+  // truncation + lower-bound counts are reported honestly.
+  let readDeadlineExceeded = false;
+  async function readExpanding<T extends DecisionRow | OutcomeRow>(
+    detailed: ((limit: number) => Promise<LedgerReadResult<T>>) | undefined,
+    plain: (limit: number) => Promise<T[]>,
+    startCap: number,
+    hardCap: number,
+  ): Promise<{ read: LedgerReadResult<T>; scanned: number; limit: number; truncated: boolean }> {
+    let cap = startCap;
+    for (;;) {
+      const read = detailed
+        ? await detailed(cap + 1)
+        : { rows: await plain(cap + 1), scanned: 0, corrupt: 0, duplicates: 0 };
+      const scanned = read.scanned || read.rows.length;
+      if (scanned <= cap || cap >= hardCap)
+        return { read, scanned, limit: cap, truncated: scanned > cap };
+      if (pastDeadline()) {
+        readDeadlineExceeded = true;
+        return { read, scanned, limit: cap, truncated: true };
+      }
+      cap = Math.min(cap * 2, hardCap);
+    }
+  }
+  const decisionsWindow = await readExpanding<DecisionRow>(
+    opts.store.listDecisionsDetailed?.bind(opts.store),
+    (limit) => opts.store.listDecisions(limit),
+    MARK_DECISION_READ_CAP, MARK_DECISION_READ_HARD_CAP,
+  );
+  const outcomesWindow = await readExpanding<OutcomeRow>(
+    opts.store.listOutcomesDetailed?.bind(opts.store),
+    (limit) => opts.store.listOutcomes(limit),
+    MARK_OUTCOME_READ_CAP, MARK_OUTCOME_READ_HARD_CAP,
+  );
+  const decisionsRead = decisionsWindow.read;
+  const outcomesRead = outcomesWindow.read;
+  // Identity-corrupt rows from a fallback store are excluded +
+  // counted here, never crashed on (P1-3); detailed stores already
+  // excluded and counted theirs, so valid rows pass straight through.
+  let inRunCorruptOutcomes = 0;
+  const existing = new Set<string>();
+  for (const o of outcomesRead.rows) {
+    if (isValidOutcomeIdentity(o)) existing.add(outcomeKey(o));
+    else inRunCorruptOutcomes++;
+  }
+
+  const unmarkable: Record<MarkUnmarkableReason, number> = {
+    not_due: 0, no_bars: 0, fetch_error: 0, no_entry_bar: 0,
+    benchmark_unavailable: 0, fx_unavailable: 0, adjclose_unavailable: 0,
+    invalid_decision_date: 0, invalid_symbol: 0, invalid_decision_row: 0,
+    append_failed: 0, deadline_exceeded: 0,
+  };
+  const deadLetter: DeadLetterCandidate[] = [];
+  let deadLetterTotal = 0;
+  const addDeadLetter = (d: DecisionRow, reason: MarkUnmarkableReason) => {
+    deadLetterTotal++;
+    if (deadLetter.length < DEAD_LETTER_SAMPLE_CAP)
+      deadLetter.push({
+        decision_id: d.id,
+        symbol: typeof d.symbol === "string" && d.symbol ? d.symbol : null,
+        created_at: typeof d.created_at === "string" ? d.created_at : "",
+        reason,
+      });
+  };
+
+  // Dedupe by id in-run too: a fallback store may return duplicate
+  // rows, and marking must stay idempotent regardless of the store.
+  // Identity-less rows are corrupt: excluded + counted, never a
+  // whole-run crash on d.id of a null/garbage entry (P1-3).
+  const seenIds = new Set<string>();
+  let inRunDuplicates = 0;
+  let inRunCorruptDecisions = 0;
+  const decisions: DecisionRow[] = [];
+  for (const d of decisionsRead.rows) {
+    if (!isValidDecisionIdentity(d)) { inRunCorruptDecisions++; continue; }
+    if (seenIds.has(d.id)) { inRunDuplicates++; continue; }
+    seenIds.add(d.id);
+    decisions.push(d);
+  }
+
+  const missingByDecision = new Map<string, OutcomeHorizon[]>();
+  const pendingAll: DecisionRow[] = [];
+  for (const d of decisions) {
+    const missing = OUTCOME_HORIZONS.filter((h) => !existing.has(`${d.id}:${h}`));
+    if (missing.length) {
+      missingByDecision.set(d.id, missing);
+      pendingAll.push(d);
+    }
+  }
+
+  const readTruncated = decisionsWindow.truncated || outcomesWindow.truncated;
   const result: MarkResult = {
-    corrupt_decisions: decisionsRead.corrupt,
-    corrupt_outcomes: outcomesRead.corrupt,
-    duplicate_rows_excluded: decisionsRead.duplicates + outcomesRead.duplicates,
+    deadline_exceeded: readDeadlineExceeded,
+    corrupt_decisions: decisionsRead.corrupt + inRunCorruptDecisions,
+    corrupt_outcomes: outcomesRead.corrupt + inRunCorruptOutcomes,
+    duplicate_rows_excluded:
+      decisionsRead.duplicates + outcomesRead.duplicates + inRunDuplicates,
     checked_decisions: decisions.length,
     marked: 0,
+    marked_unavailable: 0,
     duplicates: 0,
     skipped_not_due: 0,
     skipped_unavailable: 0,
     errors: 0,
+    pending_decisions: pendingAll.length,
+    pending_outcomes: [...missingByDecision.values()].reduce((n, m) => n + m.length, 0),
+    pending_symbols: 0,
+    oldest_pending: null,
+    symbols_attempted: 0,
+    symbols_deferred: 0,
+    decisions_deferred: 0,
+    remaining_pending: pendingAll.length,
+    remaining_pending_outcomes: 0,
+    unmarkable,
+    dead_letter_candidates: deadLetter,
+    dead_letter_total: 0,
+    benchmark_bars_available: false,
+    fx_bars_available: false,
+    read_window: {
+      decisions_scanned: decisionsWindow.scanned,
+      outcomes_scanned: outcomesWindow.scanned,
+      decisions_limit: decisionsWindow.limit,
+      outcomes_limit: outcomesWindow.limit,
+      decisions_truncated: decisionsWindow.truncated,
+      outcomes_truncated: outcomesWindow.truncated,
+      note: readTruncated
+        ? "TRUNCATED: ledger exceeds the marking read hard cap (or the deadline stopped window expansion); the window is the newest slice, pending counts are lower bounds, the oldest pending overall may be outside the window, and the oldest pending inside the window was attempted first."
+        : "Complete ledger within the expanded read window; oldest pending attempted first.",
+    },
   };
-  // Oldest pending first (AUTO-06): listDecisions is newest-first, so
-  // reverse before slicing or old symbols starve forever.
-  const pending = decisions
-    .filter((d) => OUTCOME_HORIZONS.some((h) => !existing.has(`${d.id}:${h}`)))
-    .sort((a, b) => a.created_at.localeCompare(b.created_at));
-  const symbols = [...new Set(pending.map((d) => d.symbol))].slice(0, maxSymbols);
-  const inScope = pending.filter((d) => symbols.includes(d.symbol));
+  result.remaining_pending_outcomes = result.pending_outcomes;
 
-  const barsCache = new Map<string, DailyBar[]>();
-  const getBars = async (t: string) => {
-    if (!barsCache.has(t)) barsCache.set(t, await fetchBars(t).catch(() => []));
-    return barsCache.get(t)!;
-  };
-  const benchBars = await getBars("ACWI");
-  const fxBars = await getBars("EURUSD=X");
-
-  const deadline = Date.now() + (opts.deadlineMs ?? 45_000);
-  for (const d of inScope) {
-    if (Date.now() > deadline) {
-      result.deadline_exceeded = true;
-      result.remaining_pending = pending.length;
-      break;
-    }
-    const bars = await getBars(d.symbol);
-    for (const h of OUTCOME_HORIZONS) {
-      if (existing.has(`${d.id}:${h}`)) continue;
-      if (!bars.length) {
-        result.skipped_unavailable++;
-        continue;
-      }
-      const outcome = computeOutcome(d, h, bars, benchBars, fxBars, opts.now);
-      if (!outcome) {
-        result.skipped_not_due++;
-        continue;
-      }
-      const appended = await opts.store.appendOutcome(outcome);
-      if (!appended.ok) result.errors++;
-      else if (appended.duplicate) result.duplicates++;
-      else result.marked++;
+  // Fail closed, per decision, on rows that can never be marked as
+  // stored: an unparseable created_at would otherwise sort/compare
+  // as garbage and could mark against the wrong entry bar; a missing
+  // symbol has nothing to fetch; a corrupt shape (missing
+  // cost_measurement/cost_paper/category, non-numeric bps) must not
+  // throw the whole run or be marked with invented values (P1-3).
+  // Counted + dead-lettered, never attempted, no slice budget used;
+  // every other decision still marks and reports partial progress.
+  const validPending: DecisionRow[] = [];
+  for (const d of pendingAll) {
+    const missing = missingByDecision.get(d.id)!.length;
+    const dateOk = (() => {
+      if (typeof d.created_at !== "string") return false;
+      const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d.created_at);
+      if (!m || Number.isNaN(Date.parse(d.created_at))) return false;
+      const dt = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+      return dt.getUTCFullYear() === +m[1] && dt.getUTCMonth() === +m[2] - 1 && dt.getUTCDate() === +m[3];
+    })();
+    const invalidReason: MarkUnmarkableReason | null = !dateOk
+      ? "invalid_decision_date"
+      : typeof d.symbol !== "string" || !d.symbol.trim()
+        ? "invalid_symbol"
+        : !hasMarkableShape(d)
+          ? "invalid_decision_row"
+          : null;
+    if (invalidReason) {
+      unmarkable[invalidReason] += missing;
+      result.skipped_unavailable += missing;
+      addDeadLetter(d, invalidReason);
+    } else {
+      validPending.push(d);
     }
   }
+
+  // Oldest pending first (AUTO-06): listDecisions is newest-first, so
+  // sort explicitly (id tie-break for determinism) before slicing or
+  // old symbols starve forever.
+  validPending.sort(
+    (a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id),
+  );
+  if (validPending.length) {
+    const oldest = validPending[0];
+    result.oldest_pending = {
+      decision_id: oldest.id, symbol: oldest.symbol, created_at: oldest.created_at,
+    };
+  }
+  const bySymbol = new Map<string, DecisionRow[]>();
+  for (const d of validPending) {
+    const group = bySymbol.get(d.symbol);
+    if (group) group.push(d);
+    else bySymbol.set(d.symbol, [d]);
+  }
+  result.pending_symbols = bySymbol.size;
+
+  // Fetch window covers the oldest pending decision (P1-2): without
+  // it, a fixed 2y fetch silently starts after an old decision and
+  // the first bar in-window masquerades as its entry. Floored ~10y
+  // back; entry-proximity + dead-letter rules handle anything older.
+  const fetchFromDate = validPending.length
+    ? new Date(Math.min(now.getTime(), Math.max(
+        Date.parse(validPending[0].created_at) - MARK_FETCH_LOOKBACK_DAYS * DAY_MS,
+        now.getTime() - MARK_FETCH_MAX_AGE_DAYS * DAY_MS,
+      ))).toISOString().slice(0, 10)
+    : null;
+
+  const barsCache = new Map<string, { bars: DailyBar[]; error: boolean }>();
+  const getBars = async (t: string) => {
+    if (!barsCache.has(t)) {
+      try {
+        const raw = await fetchBars(t, fetchFromDate ? { fromDate: fetchFromDate } : undefined);
+        if (!Array.isArray(raw)) throw new Error("bars payload is not an array");
+        // Normalise provider rows: drop garbage entries, sort, and
+        // dedupe dates so index-based horizons cannot be shifted by
+        // duplicates or crash on a null bar (P1-3 containment).
+        const byDate = new Map<string, DailyBar>();
+        for (const b of raw) {
+          if (!b || typeof b !== "object") continue;
+          if (typeof b.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(b.date)) continue;
+          if (typeof b.close !== "number" || !Number.isFinite(b.close)) continue;
+          if (byDate.has(b.date)) continue;
+          byDate.set(b.date, {
+            date: b.date,
+            open: typeof b.open === "number" && Number.isFinite(b.open) ? b.open : null,
+            close: b.close,
+            adjClose: typeof b.adjClose === "number" && Number.isFinite(b.adjClose) ? b.adjClose : null,
+          });
+        }
+        const bars = [...byDate.values()].sort((x, y) => x.date.localeCompare(y.date));
+        barsCache.set(t, { bars, error: false });
+      } catch {
+        barsCache.set(t, { bars: [], error: true });
+      }
+    }
+    return barsCache.get(t)!;
+  };
+
+  let benchBars: DailyBar[] = [];
+  let fxBars: DailyBar[] = [];
+  if (validPending.length && maxSymbols > 0 && !pastDeadline()) {
+    benchBars = (await getBars("ACWI")).bars;
+    fxBars = (await getBars("EURUSD=X")).bars;
+    result.benchmark_bars_available = benchBars.length > 0;
+    result.fx_bars_available = fxBars.length > 0;
+  }
+
+  const resolvedByDecision = new Map<string, number>();
+  const fullyAttempted = new Set<string>();
+  let productiveSymbols = 0;
+
+  for (const [symbol, group] of bySymbol) {
+    if (productiveSymbols >= maxSymbols || result.symbols_attempted >= attemptCap) break;
+    if (pastDeadline()) { result.deadline_exceeded = true; break; }
+    result.symbols_attempted++;
+    const { bars, error: fetchError } = await getBars(symbol);
+    // Productive = resolved at least one horizon this run (P1-4).
+    // Entry-bar existence alone (all not-due / transiently blocked /
+    // append-failing) must not consume the slice budget.
+    let madeProgress = false;
+    for (const d of group) {
+      const missing = missingByDecision.get(d.id)!;
+      const classified = new Set<OutcomeHorizon>();
+      let deadLettered = false;
+      let attemptedAll = true;
+      const deadLetterOnce = (reason: MarkUnmarkableReason) => {
+        if (!deadLettered) { addDeadLetter(d, reason); deadLettered = true; }
+      };
+      try {
+        const decisionDate = d.created_at.slice(0, 10);
+        const entryIdx = bars.findIndex((b) => b.date > decisionDate);
+        const entryGapDays =
+          entryIdx >= 0 ? calendarDaysBetween(decisionDate, bars[entryIdx].date) : null;
+        const ageDays = (now.getTime() - Date.parse(d.created_at)) / DAY_MS;
+        for (const h of missing) {
+          if (existing.has(`${d.id}:${h}`)) { classified.add(h); continue; } // resolved in-run
+          if (pastDeadline()) {
+            result.deadline_exceeded = true;
+            unmarkable.deadline_exceeded++;
+            attemptedAll = false;
+            classified.add(h);
+            continue;
+          }
+          if (fetchError || !bars.length) {
+            const reason = fetchError ? "fetch_error" : "no_bars";
+            unmarkable[reason]++;
+            result.skipped_unavailable++;
+            if (ageDays > DEAD_LETTER_AGE_DAYS) deadLetterOnce(reason);
+            classified.add(h);
+            continue;
+          }
+          if (entryIdx < 0 || (entryGapDays != null && entryGapDays > ENTRY_BAR_MAX_GAP_DAYS)) {
+            // No entry bar, or the first bar after the decision is
+            // too far away to be its entry (P1-2): never measure
+            // from that distant bar. Dead-letter when old, or when
+            // bars on/before the decision prove the gap is real
+            // coverage, not a truncated fetch window.
+            unmarkable.no_entry_bar++;
+            result.skipped_unavailable++;
+            if (ageDays > DEAD_LETTER_AGE_DAYS || entryIdx > 0) deadLetterOnce("no_entry_bar");
+            classified.add(h);
+            continue;
+          }
+          if (entryIdx + h >= bars.length) {
+            unmarkable.not_due++;
+            result.skipped_not_due++;
+            // Delisted-after-entry must not sit not_due forever
+            // (P1-4): past the horizon's age bound it is surfaced
+            // as a dead-letter candidate (reporting only).
+            if (ageDays > notDueDeadLetterAgeDays(h)) deadLetterOnce("not_due");
+            classified.add(h);
+            continue;
+          }
+          const outcome = computeOutcome(d, h, bars, benchBars, fxBars, now);
+          if (!outcome) { // defensive: classification above says due
+            unmarkable.not_due++;
+            result.skipped_not_due++;
+            classified.add(h);
+            continue;
+          }
+          // Transient gaps defer WITHOUT appending (P1-1): an appended
+          // benchmark/fx/adjclose-less row would permanently block
+          // re-marking this horizon once the provider recovers.
+          const transient: MarkUnmarkableReason | null =
+            outcome.unavailable_reason?.split(";").includes("benchmark_unavailable")
+              ? "benchmark_unavailable"
+              : outcome.unavailable_reason?.split(";").includes("fx_unavailable")
+                ? "fx_unavailable"
+                : outcome.unavailable_reason?.split(";").includes("unadjusted_close")
+                  ? "adjclose_unavailable"
+                  : null;
+          if (transient) {
+            unmarkable[transient]++;
+            result.skipped_unavailable++;
+            if (ageDays > DEAD_LETTER_AGE_DAYS) deadLetterOnce(transient);
+            classified.add(h);
+            continue;
+          }
+          let appended: AppendResult;
+          try {
+            appended = await opts.store.appendOutcome(outcome);
+          } catch {
+            appended = { ok: false };
+          }
+          classified.add(h);
+          if (!appended.ok) {
+            result.errors++;
+            unmarkable.append_failed++;
+            continue;
+          }
+          existing.add(`${d.id}:${h}`);
+          resolvedByDecision.set(d.id, (resolvedByDecision.get(d.id) ?? 0) + 1);
+          madeProgress = true;
+          if (appended.duplicate) result.duplicates++;
+          else {
+            result.marked++;
+            if (outcome.unavailable_reason) result.marked_unavailable++;
+          }
+        }
+      } catch {
+        // Per-decision containment (P1-3): an unexpected throw on one
+        // corrupt row counts its unclassified horizons and the run
+        // continues with truthful partial progress — never a
+        // whole-run failure after earlier appends.
+        attemptedAll = false;
+        for (const h of missing) {
+          if (classified.has(h) || existing.has(`${d.id}:${h}`)) continue;
+          unmarkable.invalid_decision_row++;
+          result.skipped_unavailable++;
+        }
+        deadLetterOnce("invalid_decision_row");
+      }
+      if (attemptedAll) fullyAttempted.add(d.id);
+    }
+    if (madeProgress) productiveSymbols++;
+  }
+  if (pastDeadline() && result.symbols_attempted < bySymbol.size)
+    result.deadline_exceeded = true;
+
+  result.symbols_deferred = bySymbol.size - result.symbols_attempted;
+  result.decisions_deferred = validPending.filter((d) => !fullyAttempted.has(d.id)).length;
+  let resolvedOutcomes = 0;
+  let remainingDecisions = 0;
+  for (const d of pendingAll) {
+    const resolved = resolvedByDecision.get(d.id) ?? 0;
+    resolvedOutcomes += resolved;
+    if (resolved < missingByDecision.get(d.id)!.length) remainingDecisions++;
+  }
+  result.remaining_pending = remainingDecisions;
+  result.remaining_pending_outcomes = result.pending_outcomes - resolvedOutcomes;
+  result.dead_letter_total = deadLetterTotal;
   return result;
 }

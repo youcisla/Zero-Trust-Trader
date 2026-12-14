@@ -3,9 +3,13 @@ import type { NextConfig } from "next";
 // Security headers (Round 2, S-4). Enforced CSP is deliberately narrow —
 // frame-ancestors/base-uri/object-src/form-action only — so it cannot
 // break Next.js inline bootstrap or Lightweight Charts canvas. The full
-// policy ships as Report-Only first; promote it to enforced once the
-// console shows no violations in production (needs a nonce or
-// 'unsafe-inline' decision for Next inline scripts).
+// policy ships as Report-Only first; promote it to enforced once
+// production shows no violations (needs a nonce or 'unsafe-inline'
+// decision for Next inline scripts). SEC-11 (Sprint 4): Report-Only
+// violations are now reported to /api/csp-report (report-uri for
+// legacy browsers, report-to + Reporting-Endpoints for the Reporting
+// API) instead of only appearing in each visitor's console. The
+// endpoint sanitises/bounds before logging — see src/lib/csp-report.ts.
 const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -32,7 +36,13 @@ const securityHeaders = [
       "base-uri 'self'",
       "object-src 'none'",
       "form-action 'self'",
+      "report-uri /api/csp-report",
+      "report-to csp-endpoint",
     ].join("; "),
+  },
+  {
+    key: "Reporting-Endpoints",
+    value: 'csp-endpoint="/api/csp-report"',
   },
 ];
 

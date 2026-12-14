@@ -34,7 +34,7 @@ export function NewsFeed({ symbol }: { symbol?: string } = {}) {
         </CardTitle>
         <CardDescription>
           News with sources (Google News + Yahoo Finance RSS). Sentiment is a crude keyword count — noisy, not a fact.
-          {data ? ` ${data.total} headlines · sentiment ${data.sentimentScore ?? data.sentiment_score ?? "unknown"} (+${data.pos}/−${data.neg}) · ${freshnessLabel(data.as_of)}.` : ""}
+          {data ? ` ${data.total} fresh headlines${data.stale_excluded ? ` (${data.stale_excluded} stale excluded)` : ""}${data.duplicates_removed ? ` (${data.duplicates_removed} duplicates removed)` : ""} · sentiment ${data.sentimentScore ?? data.sentiment_score ?? "unknown"} (+${data.pos}/−${data.neg}) · ${freshnessLabel(data.as_of)}.` : ""}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">

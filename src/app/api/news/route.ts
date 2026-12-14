@@ -22,6 +22,12 @@ export async function GET(req: Request) {
       pos: row.pos,
       neg: row.neg,
       sources: row.sources,
+      headlines_considered: row.headlinesConsidered,
+      duplicates_removed: row.duplicatesRemoved,
+      stale_excluded: row.staleExcluded,
+      undated_excluded: row.undatedExcluded,
+      future_dated_excluded: row.futureDatedExcluded,
+      max_headline_age_hours: row.maxHeadlineAgeHours,
       as_of: new Date().toISOString(),
       note: "Sentiment is a crude keyword count — noisy, not a fact. Each item links to its source; read the source before acting on a headline.",
     });

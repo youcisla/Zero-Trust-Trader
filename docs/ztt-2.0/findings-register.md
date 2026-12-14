@@ -4,13 +4,13 @@ Consolidated from the eight audit reports (product-architecture, ui-ux,
 finance-execution-risk, quant, ai-automations, security, reliability-perf,
 regulatory-docs), 2026-12-13. The audits name **176 finding IDs**
 (RSI-14 is an indicator name in quant.md, not a finding, and is
-excluded from the denominator). Status after Sprint 1 (PR #28, merged 15b816ea under G6) + Sprint 2 (PR #29, merged 3373d353 under G6) + Sprint 3 implementation (PR pending owner G6; first
+excluded from the denominator). Status after Sprint 1 (PR #28, merged 15b816ea under G6) + Sprint 2 (PR #29, merged 3373d353 under G6) + Sprint 3 (PR #33 merged 1c275f32 under G6; first
 independent review BLOCKED the first head, re-review APPROVE WITH
 FIXES docs-only — it caught 12 reliability-perf IDs this register
 had omitted: PERF-07, OBS-01…05, TEST-01…06, now added below with
 evidence-based statuses; PERF-08 corrected deferred → partial
 because the AI spend cap shipped):
-**14 fixed, 87 partial, 75 deferred** of 176 findings (Sprint 3, 2026-12-14; Sprint 2 was 13/82/81, Sprint 1 12/68/96).
+**14 fixed, 94 partial, 68 deferred** of 176 findings (Sprint 4, 2026-12-14; Sprint 3 was 14/87/75, Sprint 2 13/82/81, Sprint 1 12/68/96).
 "Partial" means a feasible slice shipped with a regression test and the
 remainder is named below / in the task graph. Deferred items are
 not silently dropped: they stay here until closed with evidence.
@@ -55,7 +55,7 @@ adoption remain). Tests 94 → 157.
 | AI-08 | Medium | partial | Model identity is not pinned or verified | ai-automations.md |
 | AI-09 | Medium | partial | Ablation design is honest but the sampling can be gamed by repetition and self-selection | ai-automations.md |
 | AI-10 | Medium | deferred | "Multi-agent" surface overstates the system; dead agents and a non-durable kill-switch | ai-automations.md |
-| AI-11 | Medium | deferred | News gate/sentiment: stale, syndicated, substring-matched headlines can pass the gate and steer votes | ai-automations.md |
+| AI-11 | Medium | partial | News gate/sentiment: stale, syndicated, substring-matched headlines can pass the gate and steer votes | ai-automations.md |
 | AI-12 | Medium | deferred | AI layer is effectively untestable as written; contract tests absent | ai-automations.md |
 | AI-13 | Low | fixed | Raw DeepSeek text and raw error strings are returned to anonymous callers | ai-automations.md |
 | ARCH-01 | High | partial | One global mutable state object serves every visitor; risk/paper/strategy/activity are neither per-user nor durable | product-architecture.md |
@@ -146,7 +146,7 @@ adoption remain). Tests 94 → 157.
 | REG-11 | Medium | deferred | AI transparency & model-provider terms (DeepSeek/Jev) | regulatory-docs.md |
 | REG-12 | Medium | deferred | Tax: flags only (no advice) | regulatory-docs.md |
 | REG-13 | Low | deferred | SEC EDGAR: right source, wrong identity, no rate budget | regulatory-docs.md |
-| REG-14 | Medium | deferred | Open-source / IP inventory: no licence for own code, no SBOM/notices file | regulatory-docs.md |
+| REG-14 | Medium | partial | Open-source / IP inventory: no licence for own code, no SBOM/notices file | regulatory-docs.md |
 | REG-15 | Medium | deferred | Financial promotion / performance presentation | regulatory-docs.md |
 | RISK-01 | — | partial | Kill-switch and limits are per-instance, global across users, and reset on cold start | finance-execution-risk.md |
 | RISK-02 | — | partial | Headline limits are unenforced: daily loss, max-position-%, stop/target, aggregate exposure | finance-execution-risk.md |
@@ -164,10 +164,10 @@ adoption remain). Tests 94 → 157.
 | SEC-08 | Medium | partial | Public information disclosure: activity, paper trades, risk, config, instance metadata; cacheable sensitive GETs. **Explicitly accepted exposure:** `GET /api/status` and `GET /api/risk` publicly expose kill-switch state/reason, limits and risk durability (read-only, no account data; the guest UI polls them) — accepted 2026-12-13, revisit if the owner wants them operator-gated (that would change the guest Risk page). Activity/stream/paper detail are operator-gated | security.md |
 | SEC-09 | Medium | fixed | Raw eToro portfolio returned to browser and rendered | security.md |
 | SEC-10 | Low | partial | Session/OIDC hardening gaps (nonce, cookie prefix, key management, revocation) | security.md |
-| SEC-11 | Low | deferred | CSP enforced policy is minimal; Report-Only has `unsafe-inline` and no reporting endpoint | security.md |
+| SEC-11 | Low | partial | CSP enforced policy is minimal; Report-Only has `unsafe-inline` and no reporting endpoint | security.md |
 | SEC-12 | Low | partial | Error/observability hygiene: `String(e)` to clients, no durable audit, sensitive-ish global state | security.md |
 | SEC-13 | Low | deferred | Input validation / injection residuals (mostly sound) | security.md |
-| SEC-14 | Medium | deferred | Supply chain: lockfile present, but no CI/audit/SBOM/provenance in staging | security.md |
+| SEC-14 | Medium | partial | Supply chain: lockfile present, but no CI/audit/SBOM/provenance in staging | security.md |
 | UX-01 | — | fixed | Orb shows hardcoded catalogue counts before data loads and on scan error | ui-ux.md |
 | UX-02 | — | partial | Scan sample framed against the full catalogue; momentum windows and price times hidden | ui-ux.md |
 | UX-03 | — | partial | Portfolio money is hardcoded USD; allocation denominator is not account value; position numbers unitless | ui-ux.md |
@@ -176,14 +176,14 @@ adoption remain). Tests 94 → 157.
 | UX-06 | — | partial | AI verdict lacks timestamp, probability definition, and gate values; raw machine verdicts leak | ui-ux.md |
 | UX-07 | — | fixed | Markets table invents 0.00% for missing returns, assumes trend, sorts price across currencies | ui-ux.md |
 | UX-08 | — | deferred | Momentum bars and strategy scores: unlabelled scale, direction by colour, rubric-free score | ui-ux.md |
-| UX-09 | — | deferred | Evidence: as-of never shown, denominators missing, guest permission buttons enabled | ui-ux.md |
+| UX-09 | — | partial | Evidence: as-of never shown, denominators missing, guest permission buttons enabled | ui-ux.md |
 | UX-10 | — | deferred | News sentiment score has no scale; total vs shown conflated; source names raw | ui-ux.md |
 | UX-11 | — | partial | Paper ticket: amount validation, sell semantics, confirm copy, result state | ui-ux.md |
 | UX-12 | — | deferred | Auth journey: connected account vs selected account can disagree; no disconnect confirm; expiry is time-only | ui-ux.md |
 | UX-13 | — | deferred | Header badge overload and sticky height on mobile; focus can hide under chrome | ui-ux.md |
 | UX-14 | — | partial | Contrast failures: light focus ring/accent, stale-warning amber, dark destructive button, input borders | ui-ux.md |
 | UX-15 | — | deferred | Focus visibility and target sizes are inconsistent outside the Button primitive | ui-ux.md |
-| UX-16 | — | deferred | Loading/stale/offline/refetch states: no offline handling, silent background refresh, uneven announcements | ui-ux.md |
+| UX-16 | — | partial | Loading/stale/offline/refetch states: no offline handling, silent background refresh, uneven announcements | ui-ux.md |
 | UX-17 | — | deferred | Error/empty/permission consistency and the default 404 | ui-ux.md |
 | UX-18 | — | deferred | Tables and allocation visuals: no captions, duplicated representations, 3D tilt, scroll regions | ui-ux.md |
 | UX-19 | — | deferred | Time, locale and number-format inconsistency | ui-ux.md |
@@ -214,7 +214,7 @@ adoption remain). Tests 94 → 157.
 | OBS-02 | Medium | partial | Decision reconstruction good in the ledger, incomplete outside it. Shipped slice: provider `ai_usage` recorded per row alongside model/prompt versions and hashes; remainder: app version/commit, leg latencies/statuses, request id, replay limits for hash-only context | reliability-perf.md |
 | OBS-03 | High | partial | Health ≠ readiness; no freshness/alerting (ephemeral ledger, cron miss, provider 429, stale prices, spend page nobody). `/api/status` exposes risk durability, but nothing alerts on it. Shipped slice: `/api/status` separates health from readiness (configuration booleans + stable blocker/degraded codes, no price-freshness claim) and exposes an alert-evaluation summary (counts + stable codes only, from the same booleans); remainder: alert delivery/paging, provider-error/staleness and AI-cap counters wired into evaluation, freshness alerting | reliability-perf.md |
 | OBS-04 | Medium | partial | No runbooks. Shipped slice: `experiments-adrs-runbooks.md` (kill-switch/risk unavailable, ledger ephemeral, AI spend spike, secret rotation, provider outage, rollback); remainder: provider-outage matrix, eToro scope/token incident, game-day walkthrough | reliability-perf.md |
-| OBS-05 | Medium | deferred | Client errors invisible: error boundaries exist, no reporting/beacon | reliability-perf.md |
+| OBS-05 | Medium | partial | Client errors invisible: error boundaries exist, no reporting/beacon | reliability-perf.md |
 | TEST-01 | High | partial | No coverage measurement; route handlers and components untested. Shipped slice: `scripts/ztt20.test.ts` regression tests over guards/risk-store/ledger with fake fetch/store; remainder: coverage floor, true route-handler and component tests | reliability-perf.md |
 | TEST-02 | High | deferred | No e2e / a11y / visual tests (login portal, Real/Demo/Paper labelling, kill-switch UX all manual) | reliability-perf.md |
 | TEST-03 | Medium | deferred | No property/mutation/fuzz testing of parsers and gates | reliability-perf.md |
@@ -239,3 +239,19 @@ First independent review BLOCKED; P1 fixes applied (evidence-bar
 materiality ≥ 0.05R + 877 floor, ledger backup, eToro sanitiser);
 second BLOCK (registry reorder) fixed; final re-review APPROVE WITH FIXES (docs-only), G5 passed for Sprint 3.
 Tests 157 -> 223 at integration (typecheck/build pass, lint 1 pre-existing warning).
+
+Sprint 4 (2026-12-14, XQC-SWARM 4 slices, effective model Muse Spark):
+marking anti-starvation + dead-letter reporting (AUTO-06/EXE-04 partial;
+no persistent attempt state, read-window truncation flagged not eliminated);
+CSP Report-Only reporting endpoint + deterministic CycloneDX SBOM generator
+(SEC-11/SEC-14/REG-14 deferred→partial; enforced CSP still minimal, no CI/
+provenance/committed SBOM/own-code licence); news integrity dedupe/staleness/
+word-boundary sentiment wired into /api/news + decision gate detail + NewsFeed
+(AI-11 deferred→partial; QUANT-06 stays deferred — keyword veto still has no
+measured edge); client-error beacon with sanitised bounded reports + evidence
+as-of/denominators/offline-stale panel states (OBS-05/UX-09/UX-16
+deferred→partial; log-only, guest permission buttons and other panels remain).
+Tests 223 -> 282 at integration. Strategy validity still 0, research mode;
+G2 not passed, G3 harness not passed, G4 BLOCKED_PENDING_OBSERVATION.
+Owner blockers unchanged: CRON_SECRET, Upstash/KV, OWNER_ETORO_SUB, eToro
+scopes/rotation, legal REG-01/03/04, paid data.

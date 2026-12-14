@@ -69,7 +69,7 @@ export type StrategiesResponse = {
   research: string;
 };
 
-export type NewsResponse = import("./types").NewsResult & { as_of: string; note: string };
+export type NewsResponse = import("./types").NewsResult & { as_of: string; note: string; headlines_considered?: number; duplicates_removed?: number; stale_excluded?: number; undated_excluded?: number; future_dated_excluded?: number; max_headline_age_hours?: number };
 
 export type HistoryResponse = {
   ticker: string;
