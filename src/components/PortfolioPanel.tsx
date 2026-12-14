@@ -59,6 +59,28 @@ export function PortfolioPanel() {
   const errCode = (error as { code?: string; status?: number } | null)?.code;
   const errStatus = (error as { status?: number } | null)?.status;
   const canFallback = errStatus !== 401 && errCode !== "not_connected" && errCode !== "etoro_token_expired";
+  // The sanitised checking copy is row-capped server-side; when a cap
+  // dropped rows it says so (truncated/counts) instead of looking
+  // complete. `portfolio` is typed unknown in the client, so narrow
+  // defensively here. The summary above is computed from the full
+  // eToro response and is not truncated.
+  const sanitised = data?.portfolio as
+    | { truncated?: unknown; counts?: Record<string, { total?: unknown; returned?: unknown; omitted?: unknown }> }
+    | undefined;
+  const bucketLabels: Record<string, string> = {
+    positions: "positions", mirrors: "mirrors", mirrorPositions: "mirror positions",
+    orders: "orders", ordersForOpen: "orders for open", history: "history",
+    closedPositions: "closed positions", trades: "trades",
+  };
+  const truncationParts = sanitised?.truncated === true
+    ? Object.entries(sanitised.counts ?? {}).flatMap(([bucket, c]) => {
+        const { total, returned, omitted } = c ?? {};
+        return Number.isInteger(total) && Number.isInteger(returned) && Number.isInteger(omitted) &&
+          (total as number) >= 0 && (returned as number) >= 0 && (omitted as number) > 0
+          ? [`${bucketLabels[bucket] ?? bucket} ${returned} of ${total} shown (${omitted} omitted)`]
+          : [];
+      })
+    : [];
 
   return (
     <Card id="portfolio">
@@ -242,8 +264,15 @@ export function PortfolioPanel() {
                 eToro did not return: {s.missing.join(", ")} — shown as “—” above, not guessed.
               </p>
             )}
+            {sanitised?.truncated === true && (
+              <p className="text-xs text-warn" role="note">
+                Sanitised eToro response below is truncated
+                {truncationParts.length > 0 ? `: ${truncationParts.join("; ")}` : ""}. The
+                summary above is computed server-side from the full eToro response.
+              </p>
+            )}
             <details>
-              <summary className="cursor-pointer text-xs text-muted-foreground">Raw eToro response (for checking)</summary>
+              <summary className="cursor-pointer text-xs text-muted-foreground">eToro response (sanitised{sanitised?.truncated === true ? ", truncated" : ""}, for checking)</summary>
               <pre className="mt-2 max-h-64 overflow-auto rounded-lg bg-secondary p-3 text-xs tnum">
                 {JSON.stringify(data.portfolio, null, 2)}
               </pre>

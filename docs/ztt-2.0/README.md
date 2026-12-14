@@ -64,7 +64,7 @@ Scale **0–100 per domain; target ≥95 per applicable domain** (mission
 25–31). No points for unavailable evidence: **Current is not credited
 for an unverified Preview** — until Preview verification and
 independent re-review pass, Current reflects local tests/code only and
-is capped accordingly. Baseline = PR #26. Current = Sprint 2 local verification (PR pending G6; Sprint 1 PR #28 merged 15b816ea). Target = the ≥95 gate bar;
+is capped accordingly. Baseline = PR #26. Current = Sprint 3 local verification (PR pending G6; Sprint 1 PR #28 merged 15b816ea, Sprint 2 PR #29 merged 3373d353). Target = the ≥95 gate bar;
 reaching it is a claim that needs production evidence over time, not a
 sprint. **Engineering quality and strategy validity are scored
 separately** — a well-built bot with no measured edge is still a bot
@@ -90,7 +90,7 @@ with no measured edge.
 Why Current is not higher: durable storage is not yet provisioned in
 production (BUY fail-closed until then), Preview/re-review are pending,
 there is no Next.js CI job, legal/licensing questions (REG-01/03/04)
-are unresolved, and 81 of 176 findings remain deferred (176 = every
+are unresolved, and 75 of 176 findings remain deferred (176 = every
 finding ID in the eight audits, RSI-14 excluded as an indicator name). Scores move
 only with evidence: Preview verification, re-review pass, production
 observation.
@@ -113,7 +113,8 @@ read as strategy validity.
 
 - **G0 Evidence** — baseline, inventory, findings register, frozen
   rubrics. IN PROGRESS: register complete against the audits
-  (13 fixed / 82 partial / 81 deferred of 176 after Sprint 2; G5 re-review caught
+  (14 fixed / 87 partial / 75 deferred of 176 after Sprint 3 at last
+  count verified at integration; G5 re-review caught
   12 omitted reliability-perf IDs, now added); before/after
   screenshots and full evidence pack still outstanding.
 - **G1 Engineering** — critical/high fixes with regression tests, local
@@ -137,9 +138,13 @@ read as strategy validity.
   cap 2-call headroom, owner-aware stream gate, checklist items,
   SEC-08 accepted exposure). Final confirmation on the new head
   pending; G5 not passed until then.
+  Sprint 3: first independent review **BLOCKED**; P1 fixes then
+  applied (evidence-bar materiality/877 floor, ledger backup,
+  eToro sanitiser — see Sprint 3 metrics); **second review BLOCKED on registry reordering; fixes applied (non-decreasing-within-family order, canonical no-whitespace IDs, JWT-shaped correlation rejection, concatenated auth-code redaction); final re-review APPROVE WITH FIXES (docs-only), so G5 passed for Sprint 3** and
+  no pass is claimed here.
 - **G6 Owner authorization** — explicit owner yes to merge/deploy.
-  Granted for Sprint 1 PR #28 (merged 15b816ea, live verified).
-  **NOT GRANTED for Sprint 2**: do not merge the Sprint 2 PR. Production-affecting merge
+  Granted for Sprint 1 PR #28 (merged 15b816ea) and Sprint 2 PR #29 (merged 3373d353), both live verified.
+  **NOT GRANTED for Sprint 3**: do not merge the Sprint 3 PR. Production-affecting merge
   needs implementation → independent review → tests → PR → isolated
   Preview → Preview verification → owner approval → merge → live
   verification, in that order.
@@ -225,3 +230,26 @@ no verbatim copy). This note changes no finding counts or scores.
    restore, alerting, route correlation IDs, structured-output live
    proof, CI/SBOM when `workflows` permission exists, legal review.
 7. Evidence accumulation; no edge claim before the pre-registered bar.
+
+
+Sprint 3 metrics (2026-12-14): XQC-SWARM 4 parallel slices — evidence
+bar/trial registry, correlation IDs + alert evaluation, ledger backup/
+restore-plan, eToro sanitiser + OIDC nonce. First independent review
+**BLOCKED**; P1 fixes applied in response, including the evidence-bar
+materiality floor (observed mean ≥ 0.05R) and 877-symbol
+multiplicity/registration floor, ledger-backup hardening (checksum-
+verified envelope + dry-run restore plan; still no apply endpoint or
+scheduled/off-site backup), and eToro portfolio sanitiser hardening.
+Second review BLOCKED (registry reorder); fixes applied; final re-review APPROVE WITH FIXES (docs-only) — G5 passed for Sprint 3. Review P2 follow-ups: log redaction extended
+(`code`/`verifier`/`nonce`/`sub`/`pin`/`otp` etc., event + correlation
+id sanitised), structured `status.checked` log line, typed 502 on
+eToro discovery failure at connect start.
+Tests 157 -> 223 at integration (typecheck/build pass, lint 1 pre-existing warning). Findings
+13/82/81 -> 14 fixed / 87 partial / 75 deferred verified at integration. Strategy validity
+still 0, research mode; G2 not passed, G3 harness not passed, G4
+BLOCKED_PENDING_OBSERVATION. Owner blockers unchanged: CRON_SECRET,
+Upstash/KV, OWNER_ETORO_SUB, eToro scopes/rotation, legal REG-01/03/04,
+paid data. Next: PR + Preview,
+owner G6; then persist trial registry, wire evidence bar into ledger
+summary, alert delivery, backup apply/schedule (owner-approved),
+verify nonce echo on live sign-in.

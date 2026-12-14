@@ -3,10 +3,14 @@
 // → token exchange (Basic auth) → JWKS-validated ID token (RS256, issuer
 // https://www.etoro.com, audience = client id) → access token kept ONLY
 // in an encrypted httpOnly cookie. No token in a database, log, or repo.
+// The ID-token nonce claim is checked against the signed state cookie
+// (see callback.ts), and portfolio data reaches the browser only
+// through the allowlist sanitiser below (SEC-09).
 // Portfolio reads only: Real by default, Demo optional — read-only both. There is
 // NO order endpoint in this app, and it cannot create eToro accounts.
 
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { isValidOidcNonce, oidcNonceMatches } from "./callback";
 import { portfolioInstrumentIds, summarizePortfolio, type PortfolioSummary } from "./portfolio";
 
 export const DISCOVERY_URL = "https://www.etoro.com/.well-known/openid-configuration";
@@ -21,6 +25,10 @@ export class EtoroError extends Error {
   }
 }
 export function etoroHumanError(status: number, what: string): EtoroError {
+  // `what` is interpolated into a user-visible message: keep it to a
+  // short plain label even if a future caller passes untrusted text.
+  what = String(what ?? "data").replace(/[^A-Za-z0-9 ,.'-]/g, "").trim().slice(0, 80) || "data";
+  if (!Number.isInteger(status)) status = 0;
   if (status === 401)
     return new EtoroError(status, "etoro_token_expired",
       "Your eToro sign-in expired or was revoked. Please sign in again — nothing was traded.");
@@ -37,8 +45,13 @@ export function etoroHumanError(status: number, what: string): EtoroError {
     `eToro request failed (HTTP ${status}) while loading ${what}.`);
 }
 function requestId(): string {
-  return globalThis.crypto?.randomUUID?.() ?? Math.random().toString(16).slice(2) + Date.now().toString(16);
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  return Buffer.from(bytes).toString("hex");
 }
+
+const hasControlOrSpace = (v: string): boolean => /[\u0000-\u0020\u007f]/.test(v);
 
 export type Discovery = {
   issuer: string;
@@ -55,10 +68,11 @@ export async function discovery(): Promise<Discovery> {
   if (discoveryCache) return discoveryCache;
   const res = await fetch(DISCOVERY_URL, { signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error(`eToro discovery HTTP ${res.status}`);
-  const disc = (await res.json()) as Discovery;
+  const disc = (await res.json().catch(() => null)) as Discovery | null;
   // Pin discovery endpoints before any secret is sent to them: https on
   // etoro.com (or a subdomain) only, issuer exactly as expected.
-  const pinned = (u: string) => {
+  const pinned = (u: unknown) => {
+    if (typeof u !== "string" || u.length > 512) return false;
     try {
       const url = new URL(u);
       return url.protocol === "https:" && (url.hostname === "etoro.com" || url.hostname.endsWith(".etoro.com"));
@@ -67,8 +81,13 @@ export async function discovery(): Promise<Discovery> {
     }
   };
   if (
+    !disc ||
+    typeof disc !== "object" ||
     disc.issuer !== "https://www.etoro.com" ||
-    ![disc.authorization_endpoint, disc.token_endpoint, disc.revocation_endpoint, disc.jwks_uri].every(pinned)
+    ![disc.authorization_endpoint, disc.token_endpoint, disc.revocation_endpoint, disc.jwks_uri].every(pinned) ||
+    // userinfo is unused today; pin it too when present so a future
+    // caller cannot be steered off-domain by a poisoned document.
+    (disc.userinfo_endpoint != null && !pinned(disc.userinfo_endpoint))
   ) {
     throw new Error("eToro discovery document failed endpoint pinning — refusing to use it");
   }
@@ -76,7 +95,27 @@ export async function discovery(): Promise<Discovery> {
   return discoveryCache;
 }
 
-export async function validateIdToken(idToken: string, clientId: string): Promise<string> {
+/**
+ * Validate an ID token (signature, issuer, audience, expiry via jose)
+ * and return its subject. When expectedNonce is given (the nonce from
+ * the signed OAuth state cookie), a present `nonce` claim must match
+ * it exactly or this throws — fail closed. An absent claim is
+ * accepted explicitly until a live sign-in verifies eToro echoes the
+ * nonce; see the header of src/lib/callback.ts. expectedNonce=null is
+ * the legacy pre-nonce cookie case. The connect route forwards the
+ * stored nonce here (validateIdToken(t, clientId, nonce)).
+ */
+export async function validateIdToken(
+  idToken: string,
+  clientId: string,
+  expectedNonce?: string | null,
+): Promise<string> {
+  if (typeof idToken !== "string" || !idToken || idToken.length > 16384 || hasControlOrSpace(idToken))
+    throw new Error("ID token is malformed");
+  if (typeof clientId !== "string" || !clientId || clientId.length > 256 || hasControlOrSpace(clientId))
+    throw new Error("eToro client id is not configured");
+  if (expectedNonce != null && !isValidOidcNonce(expectedNonce))
+    throw new Error("Expected OIDC nonce is malformed");
   const disc = await discovery();
   const jwks = createRemoteJWKSet(new URL(disc.jwks_uri));
   const { payload } = await jwtVerify(idToken, jwks, {
@@ -84,7 +123,10 @@ export async function validateIdToken(idToken: string, clientId: string): Promis
     audience: clientId,
     algorithms: ["RS256"],
   });
-  if (typeof payload.sub !== "string") throw new Error("ID token has no sub");
+  if (!oidcNonceMatches(payload.nonce, expectedNonce))
+    throw new Error("ID token nonce mismatch");
+  if (typeof payload.sub !== "string" || !payload.sub || payload.sub.length > 256)
+    throw new Error("ID token has no sub");
   return payload.sub;
 }
 
@@ -93,9 +135,21 @@ export async function exchangeCode(
   redirectUri: string,
   codeVerifier: string,
 ): Promise<{ access_token?: string; id_token?: string; error?: string }> {
+  // Fail closed before any network call: malformed inputs or missing
+  // client credentials must never reach the token endpoint (an empty
+  // Basic credential would also leak that the app is unconfigured).
+  if (
+    typeof code !== "string" || !code || code.length > 2048 || hasControlOrSpace(code) ||
+    typeof codeVerifier !== "string" || !/^[A-Za-z0-9_-]{43,128}$/.test(codeVerifier) ||
+    typeof redirectUri !== "string" || !redirectUri || redirectUri.length > 512 || hasControlOrSpace(redirectUri)
+  ) {
+    return { error: "invalid_token_request" };
+  }
+  if (!process.env.ETORO_CLIENT_ID || !process.env.ETORO_CLIENT_SECRET)
+    return { error: "etoro_not_configured" };
   const disc = await discovery();
   const basic = Buffer.from(
-    `${process.env.ETORO_CLIENT_ID ?? ""}:${process.env.ETORO_CLIENT_SECRET ?? ""}`,
+    `${process.env.ETORO_CLIENT_ID}:${process.env.ETORO_CLIENT_SECRET}`,
   ).toString("base64");
   const res = await fetch(disc.token_endpoint, {
     method: "POST",
@@ -108,16 +162,34 @@ export async function exchangeCode(
     }),
     signal: AbortSignal.timeout(15000),
   });
-  const body = (await res.json().catch(() => ({}))) as { access_token?: string; id_token?: string; error?: string };
-  if (!res.ok && !body.access_token) return { error: body.error ?? `token_http_${res.status}` };
-  return body;
+  const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  // A non-2xx token response is a failure even if it carries a token
+  // field — never accept credentials from an error response.
+  if (!res.ok) {
+    const err = typeof body.error === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(body.error)
+      ? body.error
+      : `token_http_${res.status}`;
+    return { error: err };
+  }
+  // Allowlist the response: only the two tokens this app uses may
+  // propagate. A refresh_token or anything else eToro returns is
+  // dropped here, not stored, logged, or handed to the callback.
+  const token = (v: unknown): string | undefined =>
+    typeof v === "string" && v.length > 0 && v.length <= 16384 && !hasControlOrSpace(v) ? v : undefined;
+  return { access_token: token(body.access_token), id_token: token(body.id_token) };
 }
 
 export async function revokeToken(token: string): Promise<void> {
   try {
+    if (
+      typeof token !== "string" || !token || token.length > 8192 || hasControlOrSpace(token) ||
+      !process.env.ETORO_CLIENT_ID || !process.env.ETORO_CLIENT_SECRET
+    ) {
+      return;
+    }
     const disc = await discovery();
     const basic = Buffer.from(
-      `${process.env.ETORO_CLIENT_ID ?? ""}:${process.env.ETORO_CLIENT_SECRET ?? ""}`,
+      `${process.env.ETORO_CLIENT_ID}:${process.env.ETORO_CLIENT_SECRET}`,
     ).toString("base64");
     await fetch(disc.revocation_endpoint, {
       method: "POST",
@@ -131,9 +203,21 @@ export async function revokeToken(token: string): Promise<void> {
 }
 
 async function etoroGet(accessToken: string, url: string, what = "data"): Promise<unknown> {
+  // The token becomes a Bearer header: reject anything that could
+  // smuggle header lines, and only ever call the pinned public API.
+  if (typeof accessToken !== "string" || !accessToken || accessToken.length > 8192 || hasControlOrSpace(accessToken))
+    throw new EtoroError(401, "etoro_token_expired", "Your eToro sign-in expired or was revoked. Please sign in again — nothing was traded.");
+  let target: URL;
+  try {
+    target = new URL(url);
+  } catch {
+    throw new EtoroError(0, "etoro_bad_request", "Could not load eToro data. Please try again.");
+  }
+  if (target.protocol !== "https:" || target.hostname !== "public-api.etoro.com")
+    throw new EtoroError(0, "etoro_bad_request", "Could not load eToro data. Please try again.");
   let res: Response;
   try {
-    res = await fetch(url, {
+    res = await fetch(target, {
       headers: { Authorization: `Bearer ${accessToken}`, "x-request-id": requestId(), Accept: "application/json" },
       signal: AbortSignal.timeout(15000),
     });
@@ -141,43 +225,298 @@ async function etoroGet(accessToken: string, url: string, what = "data"): Promis
     throw new EtoroError(0, "etoro_network", `Could not reach eToro while loading ${what}. Check your connection and try again.`);
   }
   if (!res.ok) throw etoroHumanError(res.status, what);
-  return await res.json();
+  try {
+    return await res.json();
+  } catch {
+    throw new EtoroError(502, "etoro_bad_response", `eToro returned an unreadable response while loading ${what}. Try again shortly.`);
+  }
 }
 
+// --- Portfolio sanitiser (SEC-09) ---------------------------------------
+// The raw eToro portfolio must never reach the browser: it can carry
+// account identifiers, mirror/copy-trader details and any field eToro
+// adds tomorrow. This is an ALLOWLIST, not a denylist — only the
+// fields summarizePortfolio actually consumes survive, each type-
+// checked (finite numbers, bounded control-free strings, real
+// booleans), with bucket sizes capped. Unknown/raw fields are
+// stripped at every level. The summary itself is still computed
+// server-side from the full response, so money totals never depend
+// on these caps; only the browser-bound copy is sanitised. When a
+// cap drops rows, `truncated` is true and `counts` says how many
+// rows each bucket held vs. returned, so the capped copy can never
+// pass itself off as the complete portfolio.
+
+/** Rows in one sanitised bucket: `omitted` is total − returned
+ *  (cap-dropped plus invalid rows the sanitiser rejected). */
+export type SanitizedPortfolioBucketCount = {
+  total: number;
+  returned: number;
+  omitted: number;
+};
+
+export type SanitizedEtoroPortfolio = {
+  clientPortfolio: Record<string, unknown> & {
+    positions: Record<string, unknown>[];
+    mirrors: { positions: Record<string, unknown>[] }[];
+    orders: Record<string, unknown>[];
+    ordersForOpen: Record<string, unknown>[];
+    history: Record<string, unknown>[];
+    closedPositions: Record<string, unknown>[];
+    trades: Record<string, unknown>[];
+  };
+  /** True when any bucket cap dropped rows from this copy. */
+  truncated: boolean;
+  counts: {
+    positions: SanitizedPortfolioBucketCount;
+    mirrors: SanitizedPortfolioBucketCount;
+    /** Positions inside the retained mirrors only; mirrors dropped
+     *  by the mirror cap are counted under `mirrors`. */
+    mirrorPositions: SanitizedPortfolioBucketCount;
+    orders: SanitizedPortfolioBucketCount;
+    ordersForOpen: SanitizedPortfolioBucketCount;
+    history: SanitizedPortfolioBucketCount;
+    closedPositions: SanitizedPortfolioBucketCount;
+    trades: SanitizedPortfolioBucketCount;
+  };
+};
+
+const MAX_PORTFOLIO_ROWS = 2000;
+const MAX_MIRRORS = 500;
+
+type Obj = Record<string, unknown>;
+const asObj = (v: unknown): Obj =>
+  v && typeof v === "object" && !Array.isArray(v) ? (v as Obj) : {};
+const asArr = (v: unknown, cap: number): unknown[] =>
+  Array.isArray(v) ? v.slice(0, cap) : [];
+
+function pickNums(src: Obj, keys: string[], out: Obj): void {
+  for (const k of keys) {
+    const v = src[k];
+    if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
+  }
+}
+function pickIds(src: Obj, keys: string[], out: Obj): void {
+  for (const k of keys) {
+    const v = src[k];
+    if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
+    else if (typeof v === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v)) out[k] = v;
+  }
+}
+function pickStrs(src: Obj, keys: string[], out: Obj, cap = 128): void {
+  for (const k of keys) {
+    const v = src[k];
+    if (typeof v !== "string") continue;
+    const clean = v.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, cap);
+    if (clean) out[k] = clean;
+  }
+}
+function pickBools(src: Obj, keys: string[], out: Obj): void {
+  for (const k of keys) if (typeof src[k] === "boolean") out[k] = src[k];
+}
+function pickPnl(src: Obj, keys: string[], out: Obj): void {
+  for (const k of keys) {
+    const inner: Obj = {};
+    pickNums(asObj(src[k]), ["pnL", "pnl"], inner);
+    if (Object.keys(inner).length) out[k] = inner;
+  }
+}
+
+function sanitizePosition(v: unknown): Record<string, unknown> | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const p = v as Obj;
+  const out: Obj = {};
+  pickIds(p, ["positionID", "positionId", "id", "instrumentID", "instrumentId"], out);
+  pickStrs(p, ["symbol"], out, 64);
+  pickStrs(p, ["instrumentName"], out);
+  pickStrs(p, ["openDateTime"], out, 64);
+  pickBools(p, ["isBuy", "IsBuy"], out);
+  pickNums(p, [
+    "units", "Units", "openRate", "openPrice", "entryPrice",
+    "currentRate", "currentPrice", "closeRate", "amount",
+    "investmentAmount", "exposure", "initialAmountInDollars",
+    "netProfit", "pnl", "profit",
+  ], out);
+  pickPnl(p, ["unrealizedPnL", "unrealisedPnL"], out);
+  return out;
+}
+function sanitizeOrder(v: unknown): Record<string, unknown> | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const o = v as Obj;
+  const out: Obj = {};
+  pickIds(o, ["orderID", "orderId", "id", "instrumentID", "instrumentId"], out);
+  pickStrs(o, ["symbol"], out, 64);
+  pickStrs(o, ["instrumentName"], out);
+  pickBools(o, ["isBuy"], out);
+  pickNums(o, ["amount", "amountInDollars", "rate", "openRate", "triggerRate"], out);
+  return out;
+}
+function sanitizeClosed(v: unknown): Record<string, unknown> | null {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const t = v as Obj;
+  const out: Obj = {};
+  pickIds(t, ["positionID", "tradeID", "id", "instrumentID", "instrumentId"], out);
+  pickStrs(t, ["symbol"], out, 64);
+  pickStrs(t, ["instrumentName"], out);
+  pickStrs(t, ["closeDateTime", "closeDate"], out, 64);
+  pickNums(t, ["netProfit", "pnl", "profit", "realizedPnl"], out);
+  pickPnl(t, ["realizedPnL", "unrealizedPnL"], out);
+  return out;
+}
+const sanitizeRows = (
+  v: unknown,
+  fn: (row: unknown) => Record<string, unknown> | null,
+): Record<string, unknown>[] =>
+  asArr(v, MAX_PORTFOLIO_ROWS)
+    .map(fn)
+    .filter((r): r is Record<string, unknown> => r !== null);
+
+const bucketCount = (v: unknown, returned: number): SanitizedPortfolioBucketCount => {
+  const total = Array.isArray(v) ? v.length : 0;
+  return { total, returned, omitted: Math.max(0, total - returned) };
+};
+const capHit = (v: unknown, cap: number): boolean => Array.isArray(v) && v.length > cap;
+
+/** Strip an eToro portfolio response down to the allowlisted fields
+ *  the UI/summary use. Safe to return to the browser; the raw
+ *  response is not. Always returns the { clientPortfolio } shape,
+ *  plus `truncated`/`counts` describing any cap-dropped rows. */
+export function sanitizeEtoroPortfolio(raw: unknown): SanitizedEtoroPortfolio {
+  const root = asObj(raw);
+  const cp = asObj(root.clientPortfolio ?? root);
+  const out: Obj = {};
+  pickNums(cp, ["credit", "availableCash", "cash", "balance"], out);
+  const currency = typeof cp.currency === "string" ? cp.currency
+    : typeof root.currency === "string" ? root.currency : null;
+  if (currency && /^[A-Za-z]{3}$/.test(currency.trim()))
+    out.currency = currency.trim().toUpperCase();
+
+  const positions = sanitizeRows(cp.positions, sanitizePosition);
+  // Mirror rows keep only their positions: who is being copied
+  // (ids, usernames) is personal data the UI never shows.
+  let mirrorPositionsTotal = 0;
+  let mirrorPositionsReturned = 0;
+  let mirrorPositionsCapHit = false;
+  const mirrors = asArr(cp.mirrors, MAX_MIRRORS).map((m) => {
+    const rawPositions = asObj(m).positions;
+    const rows = sanitizeRows(rawPositions, sanitizePosition);
+    mirrorPositionsTotal += Array.isArray(rawPositions) ? rawPositions.length : 0;
+    mirrorPositionsReturned += rows.length;
+    if (capHit(rawPositions, MAX_PORTFOLIO_ROWS)) mirrorPositionsCapHit = true;
+    return { positions: rows };
+  });
+  const orders = sanitizeRows(cp.orders, sanitizeOrder);
+  const ordersForOpen = sanitizeRows(cp.ordersForOpen, sanitizeOrder);
+  const history = sanitizeRows(cp.history, sanitizeClosed);
+  const closedPositions = sanitizeRows(cp.closedPositions, sanitizeClosed);
+  const trades = sanitizeRows(cp.trades, sanitizeClosed);
+
+  const truncated =
+    mirrorPositionsCapHit ||
+    capHit(cp.positions, MAX_PORTFOLIO_ROWS) ||
+    capHit(cp.mirrors, MAX_MIRRORS) ||
+    capHit(cp.orders, MAX_PORTFOLIO_ROWS) ||
+    capHit(cp.ordersForOpen, MAX_PORTFOLIO_ROWS) ||
+    capHit(cp.history, MAX_PORTFOLIO_ROWS) ||
+    capHit(cp.closedPositions, MAX_PORTFOLIO_ROWS) ||
+    capHit(cp.trades, MAX_PORTFOLIO_ROWS);
+
+  return {
+    clientPortfolio: {
+      ...out,
+      positions,
+      mirrors,
+      orders,
+      ordersForOpen,
+      history,
+      closedPositions,
+      trades,
+    },
+    truncated,
+    counts: {
+      positions: bucketCount(cp.positions, positions.length),
+      mirrors: bucketCount(cp.mirrors, mirrors.length),
+      mirrorPositions: {
+        total: mirrorPositionsTotal,
+        returned: mirrorPositionsReturned,
+        omitted: Math.max(0, mirrorPositionsTotal - mirrorPositionsReturned),
+      },
+      orders: bucketCount(cp.orders, orders.length),
+      ordersForOpen: bucketCount(cp.ordersForOpen, ordersForOpen.length),
+      history: bucketCount(cp.history, history.length),
+      closedPositions: bucketCount(cp.closedPositions, closedPositions.length),
+      trades: bucketCount(cp.trades, trades.length),
+    },
+  };
+}
+
+function portfolioUrl(account: "demo" | "real"): string {
+  if (account !== "demo" && account !== "real")
+    throw new EtoroError(400, "bad_account", "account must be real or demo");
+  return account === "demo" ? DEMO_PORTFOLIO : REAL_PORTFOLIO;
+}
+
+/** Server-side only: the full eToro response, for summary totals.
+ *  Never return this to the browser — use sanitizeEtoroPortfolio. */
+async function fetchPortfolioRaw(accessToken: string, account: "demo" | "real"): Promise<unknown> {
+  return etoroGet(accessToken, portfolioUrl(account), "your portfolio");
+}
+
+/** Portfolio read, sanitised for the browser (SEC-09). Real is the
+ *  caller's default; Demo only when explicitly requested. Read-only. */
 export async function fetchPortfolio(
   accessToken: string,
   account: "demo" | "real",
-): Promise<unknown> {
-  return etoroGet(accessToken, account === "demo" ? DEMO_PORTFOLIO : REAL_PORTFOLIO, "your portfolio");
-}
-
-/** eToro instrument search (market-data). Best-effort enrichment only:
- *  the catalogue/prices fallback is Yahoo, labelled as such in the UI. */
-export async function searchInstruments(accessToken: string, query: string): Promise<unknown> {
-  const url = `https://public-api.etoro.com/api/v1/market-data/search?query=${encodeURIComponent(query)}`;
-  return etoroGet(accessToken, url, "instrument search");
+): Promise<SanitizedEtoroPortfolio> {
+  return sanitizeEtoroPortfolio(await fetchPortfolioRaw(accessToken, account));
 }
 
 export async function fetchRates(accessToken: string, instrumentIds: number[]): Promise<Map<number, number>> {
   const rates = new Map<number, number>();
-  if (!instrumentIds.length) return rates;
+  // Only positive-integer ids may reach the URL; dedupe so a corrupt
+  // or duplicated id list cannot inflate the request.
+  const ids = [...new Set(
+    (Array.isArray(instrumentIds) ? instrumentIds : []).filter(
+      (id) => Number.isInteger(id) && id > 0,
+    ),
+  )];
+  if (!ids.length) return rates;
   const d = (await etoroGet(accessToken,
-    `https://public-api.etoro.com/api/v1/market-data/instruments/rates?instrumentIds=${instrumentIds.join(",")}`,
-    "live rates")) as { rates?: { instrumentID: number; lastExecution?: number; bid?: number; ask?: number }[] };
-  for (const r of d.rates ?? []) {
-    const v = r.lastExecution ?? r.bid ?? r.ask;
-    if (typeof v === "number") rates.set(r.instrumentID, v);
+    `https://public-api.etoro.com/api/v1/market-data/instruments/rates?instrumentIds=${ids.join(",")}`,
+    "live rates")) as { rates?: unknown };
+  for (const row of Array.isArray(d?.rates) ? d.rates : []) {
+    const r = asObj(row);
+    const id = r.instrumentID;
+    if (!Number.isInteger(id) || (id as number) <= 0) continue;
+    const v = [r.lastExecution, r.bid, r.ask].find(
+      (x): x is number => typeof x === "number" && Number.isFinite(x) && x > 0,
+    );
+    if (v !== undefined) rates.set(id as number, v);
   }
   return rates;
 }
 
-/** Portfolio + best-effort instrument names and live rates, normalised. */
+/**
+ * Portfolio + best-effort instrument names and live rates, normalised.
+ * `summary` is computed server-side from the full eToro response;
+ * `portfolio` (and its back-compat alias `raw`, which the connect
+ * route still destructures) is the SANITISED allowlist copy — the
+ * only portfolio shape that may reach the browser (SEC-09), and
+ * the panel labels it "eToro response (sanitised, for checking)".
+ * Its `truncated`/`counts` flag any cap-dropped rows in that copy;
+ * the summary above is unaffected (full response).
+ */
 export async function fetchPortfolioSummary(
   accessToken: string,
   account: "demo" | "real",
-): Promise<{ raw: unknown; summary: PortfolioSummary; fetchedAt: string; warnings: string[] }> {
+): Promise<{
+  raw: SanitizedEtoroPortfolio;
+  portfolio: SanitizedEtoroPortfolio;
+  summary: PortfolioSummary;
+  fetchedAt: string;
+  warnings: string[];
+}> {
   const warnings: string[] = [];
-  const raw = await fetchPortfolio(accessToken, account);
+  const raw = await fetchPortfolioRaw(accessToken, account);
   // Enrich open + mirror + pending + closed instruments, not just open
   // positions, so pending/closed rows get symbol/name too.
   const ids = portfolioInstrumentIds(raw);
@@ -187,14 +526,31 @@ export async function fetchPortfolioSummary(
     const q = ids.join(",");
     try {
       const d = (await etoroGet(accessToken, `https://public-api.etoro.com/api/v1/market-data/instruments?instrumentIds=${q}`)) as {
-        instrumentDisplayDatas?: { instrumentID: number; instrumentDisplayName?: string; symbolFull?: string }[];
+        instrumentDisplayDatas?: unknown;
       };
-      for (const it of d.instrumentDisplayDatas ?? []) {
-        instruments.set(it.instrumentID, { symbol: it.symbolFull ?? null, name: it.instrumentDisplayName ?? null });
+      const cleanLabel = (v: unknown): string | null => {
+        if (typeof v !== "string") return null;
+        const clean = v.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 128);
+        return clean || null;
+      };
+      for (const row of Array.isArray(d?.instrumentDisplayDatas) ? d.instrumentDisplayDatas : []) {
+        const it = asObj(row);
+        if (!Number.isInteger(it.instrumentID) || (it.instrumentID as number) <= 0) continue;
+        instruments.set(it.instrumentID as number, {
+          symbol: cleanLabel(it.symbolFull),
+          name: cleanLabel(it.instrumentDisplayName),
+        });
       }
     } catch { warnings.push("Instrument names unavailable from eToro market-data; showing instrument IDs."); }
     try { for (const [k, v] of await fetchRates(accessToken, ids)) rates.set(k, v); }
     catch { warnings.push("Live rates unavailable from eToro; current price shows — where missing."); }
   }
-  return { raw, summary: summarizePortfolio(raw, instruments, rates), fetchedAt: new Date().toISOString(), warnings };
+  const portfolio = sanitizeEtoroPortfolio(raw);
+  return {
+    raw: portfolio,
+    portfolio,
+    summary: summarizePortfolio(raw, instruments, rates),
+    fetchedAt: new Date().toISOString(),
+    warnings,
+  };
 }

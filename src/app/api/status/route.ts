@@ -5,11 +5,21 @@ import { appSecretConfigured, readSession } from "@/lib/crypto";
 import { NO_STORE } from "@/lib/ratelimit";
 import { accountLabel } from "@/lib/account";
 import { ledgerConfigBooleans } from "@/lib/ledger";
-import { buildReadiness } from "@/lib/log";
+import {
+  buildReadiness,
+  correlationIdFromHeaders,
+  correlationResponseHeaders,
+  createLogger,
+  evaluateAlerts,
+  summarizeAlerts,
+} from "@/lib/log";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
+  // OBS-01: echo a sanitised inbound correlation id (or mint one) so a
+  // caller-reported failure can be traced in the structured logs.
+  const correlationId = correlationIdFromHeaders(req.headers);
   const jar = await cookies();
   const session = readSession(jar.get("ztt_etoro")?.value);
   const account = session?.a ?? null;
@@ -27,6 +37,36 @@ export async function GET() {
     deepseekConfigured: Boolean(process.env.DEEPSEEK_API_KEY),
     jevConfigured: Boolean(process.env.OPENROUTER_API_KEY),
     etoroConfigured: Boolean(process.env.ETORO_CLIENT_ID),
+  });
+  // OBS-03/AUTO-12: alert-worthy conditions from the same booleans.
+  // Summary only (counts + stable codes, already mirrored in
+  // readiness) under the SEC-08 accepted exposure — no secret values,
+  // account data or provider payloads. AI-cap usage and provider
+  // error/staleness counters are not readable from this route yet, so
+  // those evaluateAlerts inputs stay unwired here rather than faked.
+  const alerts = summarizeAlerts(
+    evaluateAlerts({
+      durableStoreConfigured: ledgerCfg.durable_configured,
+      riskDurability: riskLoad.durability,
+      cronSecretConfigured: ledgerCfg.cron_secret_configured,
+      appSecretConfigured: appSecretConfigured(),
+      providersNotConfigured: [
+        ...(process.env.DEEPSEEK_API_KEY ? [] : ["deepseek"]),
+        ...(process.env.OPENROUTER_API_KEY ? [] : ["jev_openrouter"]),
+        ...(process.env.ETORO_CLIENT_ID ? [] : ["etoro"]),
+      ],
+    }),
+  );
+  // OBS-01: one structured line per status check, carrying the same
+  // correlation id returned in the body/header — booleans, counts and
+  // stable codes only, no session/account identifiers.
+  createLogger({ correlationId }).info("status.checked", {
+    ready: readiness.ready,
+    alert_total: alerts.total,
+    highest_severity: alerts.highest_severity,
+    connected: session != null,
+    account,
+    risk_durability: riskLoad.durability,
   });
   return NextResponse.json(
     {
@@ -57,7 +97,9 @@ export async function GET() {
         cron_secret_configured: ledgerCfg.cron_secret_configured,
       },
       health: { status: "ok", checked_at: new Date().toISOString() },
+      correlation_id: correlationId,
       readiness,
+      alerts,
       ai: {
         main: "DeepSeek — scout / skeptic / chief / jury (vote only)",
         premium: "Jev via OpenRouter, model typesafe/jev-1.14 — probability vote",
@@ -68,6 +110,6 @@ export async function GET() {
       risk_note: riskLoad.note,
       disclaimer: "Not financial advice. Past momentum is not a prediction. You can lose money.",
     },
-    { headers: NO_STORE },
+    { headers: correlationResponseHeaders(correlationId, { ...NO_STORE }) },
   );
 }
