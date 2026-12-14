@@ -13,7 +13,16 @@ import {
   validateIdToken,
 } from "@/lib/etoro";
 import { state } from "@/lib/state";
-import { buildOAuthStatePayload, generateOidcNonce, processCallback } from "@/lib/callback";
+import {
+  buildOAuthAuthorizeParams,
+  buildOAuthStatePayload,
+  oauthFlowCookieName,
+  oauthNonceForStart,
+  planOAuthFlowCookiePrune,
+  processCallback,
+} from "@/lib/callback";
+import { verifySessionCookieValue, type AuthDiagnosticEvent } from "@/lib/auth-diagnostics";
+import { correlationIdFromHeaders, createLogger } from "@/lib/log";
 import {
   appSecretConfigured,
   fernetEncrypt,
@@ -52,6 +61,23 @@ function json(body: unknown, status = 200) {
   return NextResponse.json(body, { status, headers: NO_STORE });
 }
 
+const SESSION_COOKIE = "ztt_etoro";
+const FLOW_COOKIE_PATH = "/api/connect";
+
+/** Structured stage logging for sign-in: one redacted JSON line per
+ *  stage (src/lib/log.ts scrubs secret-shaped keys/values again).
+ *  Events carry categories/counts only — never codes, state, tokens,
+ *  subjects, or cookie values. */
+function authLogger(req: Request) {
+  const logger = createLogger({ correlationId: correlationIdFromHeaders(req.headers) });
+  return (event: AuthDiagnosticEvent) => {
+    const { stage, outcome, ...fields } = event;
+    const line = { stage, outcome, ...fields };
+    if (outcome === "failed") logger.warn("etoro_auth_stage", line);
+    else logger.info("etoro_auth_stage", line);
+  };
+}
+
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const action = url.searchParams.get("action") ?? "status";
@@ -82,7 +108,13 @@ export async function GET(req: Request) {
     if (rawAccount !== null && !isAccount(rawAccount)) {
       return json({ error: "bad_account", message: "account must be real or demo" }, 400);
     }
+    const logAuth = authLogger(req);
     if (needsSetup()) {
+      logAuth({
+        stage: "authorize_start",
+        outcome: "failed",
+        failure_category: "not_configured",
+      });
       return json(
         {
           error: "not_configured",
@@ -98,6 +130,11 @@ export async function GET(req: Request) {
     } catch {
       // Typed 502, no raw provider detail (SEC-12): discovery can
       // throw on network failure, a non-200, or endpoint pinning.
+      logAuth({
+        stage: "authorize_start",
+        outcome: "failed",
+        failure_category: "discovery_unavailable",
+      });
       return json(
         {
           error: "etoro_discovery_unavailable",
@@ -112,39 +149,64 @@ export async function GET(req: Request) {
     // Real is the default on connection; Demo only when explicitly chosen.
     const account = parseAccount(rawAccount);
     const returnTo = validateReturnTo(url.searchParams.get("returnTo"));
-    const nonce = generateOidcNonce();
+    // Default ON; ETORO_OAUTH_NONCE=off (diagnostic A/B only) drops
+    // the authorize nonce param and stores expectedNonce=null.
+    const nonce = oauthNonceForStart(process.env.ETORO_OAUTH_NONCE);
     const payload = buildOAuthStatePayload({ state: st, verifier, account, returnTo, nonce });
     const authUrl =
       `${disc.authorization_endpoint}?` +
-      new URLSearchParams({
-        client_id: process.env.ETORO_CLIENT_ID!,
-        response_type: "code",
+      buildOAuthAuthorizeParams({
+        clientId: process.env.ETORO_CLIENT_ID!,
         // openid only (see ETORO_OAUTH_SCOPES): requesting the exact
         // prefixed read scopes broke sign-in silently when the app
         // registration lacked them, so they stay unrequested until
         // the portal registration is proven to contain them.
         scope: ETORO_SCOPE_PARAM,
-        redirect_uri: redirectUri(),
+        redirectUri: redirectUri(),
         state: st,
         nonce,
-        code_challenge: challenge,
-        code_challenge_method: "S256",
+        codeChallenge: challenge,
       }).toString();
     const res = json({ redirect_to: authUrl });
-    res.cookies.set("ztt_oauth", `${encodeURIComponent(payload)}.${signValue(payload)}`, {
-      httpOnly: true, secure: true, sameSite: "lax", path: "/api/connect", maxAge: 600,
+    // Multi-tab safe: this flow gets its OWN cookie, so a second
+    // tab starting sign-in cannot overwrite this tab's state /
+    // verifier / nonce. Expired/excess older flows are pruned;
+    // the legacy single cookie is left for its own tab to consume.
+    const existingNames = jar.getAll().map((c) => c.name);
+    const prune = planOAuthFlowCookiePrune(existingNames);
+    for (const name of prune)
+      res.cookies.set(name, "", { path: FLOW_COOKIE_PATH, maxAge: 0 });
+    res.cookies.set(oauthFlowCookieName(st), `${encodeURIComponent(payload)}.${signValue(payload)}`, {
+      httpOnly: true, secure: true, sameSite: "lax", path: FLOW_COOKIE_PATH, maxAge: 600,
+    });
+    logAuth({
+      stage: "authorize_start",
+      outcome: "ok",
+      failure_category: null,
+      account,
+      pending_flows: existingNames.filter((n) => n.startsWith("ztt_oauth")).length,
+      pruned_flows: prune.length,
+      // Which side of the nonce A/B this flow started on. Named to
+      // survive the logger's secret-key redaction (a field with
+      // "nonce" in its name would be redacted, value or not).
+      claim_mode: nonce === null ? "off" : "on",
     });
     return res;
   }
 
   if (action === "callback") {
-    // Browser landing page: always redirect to the dashboard, never JSON.
+    // Browser landing page: always redirect to a human page, never JSON.
+    const logAuth = authLogger(req);
     const result = await processCallback(
       {
         code: url.searchParams.get("code") ?? "",
         state: url.searchParams.get("state") ?? "",
-        rawCookie: jar.get("ztt_oauth")?.value ?? "",
+        oauthCookies: jar.getAll().map((c) => ({ name: c.name, value: c.value })),
         providerError: url.searchParams.get("error") ?? undefined,
+        // Sanitised in processCallback before it can reach the login
+        // page. error_uri is deliberately not forwarded: a provider
+        // URL is not something this page should send people to.
+        providerErrorDescription: url.searchParams.get("error_description") ?? undefined,
       },
       {
         exchangeCode: (code, verifier) => exchangeCode(code, redirectUri(), verifier),
@@ -152,12 +214,102 @@ export async function GET(req: Request) {
         encryptSession: fernetEncrypt,
         verifySigned,
         hashSubject: (sub) => createHash("sha256").update(sub).digest("hex").slice(0, 16),
+        log: logAuth,
+        // Pre-redirect persistence pre-check: size + decrypt
+        // round-trip + chosen account, before any redirect is sent.
+        verifySessionCookie: (value, account) =>
+          verifySessionCookieValue(SESSION_COOKIE, value, readSession, account),
       },
     );
-    const res = NextResponse.redirect(new URL(result.location, req.url), 302);
+    if (!result.sessionCookie) {
+      const res = NextResponse.redirect(new URL(result.location, req.url), 302);
+      res.headers.set("Cache-Control", "private, no-store");
+      // Expire ONLY the consumed flow; other tabs stay signed-in-able.
+      for (const name of result.clearCookieNames)
+        res.cookies.set(name, "", { path: FLOW_COOKIE_PATH, maxAge: 0 });
+      return res;
+    }
+    // Success: set the session cookie, then hop through
+    // session-check, which proves the browser actually stored and
+    // returns the cookie BEFORE landing on the dashboard. A cookie
+    // the browser silently dropped (size, blocking) now lands on
+    // /login with a named error instead of a dashboard that looks
+    // signed out with no explanation.
+    const checkUrl = new URL("/api/connect", req.url);
+    checkUrl.searchParams.set("action", "session-check");
+    checkUrl.searchParams.set("returnTo", result.returnTo);
+    // Retry context only: if the cookie does not come back, the
+    // login banner keeps the account the person chose instead of
+    // silently resetting a Demo choice to Real. On success the
+    // account still comes from the session itself.
+    checkUrl.searchParams.set("account", result.account);
+    const res = NextResponse.redirect(checkUrl, 302);
     res.headers.set("Cache-Control", "private, no-store");
-    if (result.sessionCookie) res.cookies.set("ztt_etoro", result.sessionCookie, cookieOpts(3600));
-    res.cookies.set("ztt_oauth", "", { path: "/api/connect", maxAge: 0 });
+    res.cookies.set(SESSION_COOKIE, result.sessionCookie, cookieOpts(3600));
+    for (const name of result.clearCookieNames)
+      res.cookies.set(name, "", { path: FLOW_COOKIE_PATH, maxAge: 0 });
+    // Verify the Set-Cookie actually made it onto the response.
+    const setCookies =
+      typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : [];
+    if (!setCookies.some((h) => h.startsWith(`${SESSION_COOKIE}=`))) {
+      logAuth({
+        stage: "cookie_persistence_precheck",
+        outcome: "failed",
+        failure_category: "set_cookie_header_missing",
+        account: result.account,
+      });
+      const failUrl = new URL("/login", req.url);
+      failUrl.searchParams.set("error", "session_cookie_failed");
+      failUrl.searchParams.set("returnTo", result.returnTo);
+      failUrl.searchParams.set("account", result.account);
+      const failRes = NextResponse.redirect(failUrl, 302);
+      failRes.headers.set("Cache-Control", "private, no-store");
+      for (const name of result.clearCookieNames)
+        failRes.cookies.set(name, "", { path: FLOW_COOKIE_PATH, maxAge: 0 });
+      return failRes;
+    }
+    return res;
+  }
+
+  if (action === "session-check") {
+    // Persistence proof hop (see callback): the browser must send
+    // the just-set session cookie back. On success the account
+    // comes from the session itself; the account param is only the
+    // retry context for the failure banner. returnTo is
+    // allowlist-validated, so query params can never pick an
+    // external target.
+    const logAuth = authLogger(req);
+    const returnTo = validateReturnTo(url.searchParams.get("returnTo"));
+    const retryAccount = parseAccount(url.searchParams.get("account"));
+    const rawSession = jar.get(SESSION_COOKIE)?.value;
+    const session = readSession(rawSession);
+    if (!session) {
+      logAuth({
+        stage: "cookie_persistence_check",
+        outcome: "failed",
+        failure_category: rawSession ? "value_unreadable" : "value_not_returned",
+      });
+      const failUrl = new URL("/login", req.url);
+      failUrl.searchParams.set("error", "session_cookie_failed");
+      failUrl.searchParams.set("returnTo", returnTo);
+      failUrl.searchParams.set("account", retryAccount);
+      const res = NextResponse.redirect(failUrl, 302);
+      res.headers.set("Cache-Control", "private, no-store");
+      if (rawSession) res.cookies.set(SESSION_COOKIE, "", { path: "/", maxAge: 0 });
+      return res;
+    }
+    logAuth({
+      stage: "cookie_persistence_check",
+      outcome: "ok",
+      failure_category: null,
+      account: session.a,
+    });
+    const sep = returnTo.includes("?") ? "&" : "?";
+    const res = NextResponse.redirect(
+      new URL(`${returnTo}${sep}connected=1&account=${session.a}`, req.url),
+      302,
+    );
+    res.headers.set("Cache-Control", "private, no-store");
     return res;
   }
 

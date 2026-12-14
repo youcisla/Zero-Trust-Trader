@@ -34,8 +34,9 @@ export default function PrivacyPage() {
           eToro session so you stay signed in.
         </li>
         <li>
-          <code>ztt_oauth</code> cookie (httpOnly, Secure, SameSite=Lax, 10 minutes, sign-in
-          path only) — signed sign-in state that protects the OAuth redirect.
+          <code>ztt_oauth_*</code> cookies (httpOnly, Secure, SameSite=Lax, 10 minutes, sign-in
+          path only, one per sign-in attempt) — signed sign-in state that protects the OAuth
+          redirect, including when you sign in from more than one tab.
         </li>
         <li>
           <code>ztt-theme</code> and <code>ztt-account-v2</code> in local storage — your theme
