@@ -10,13 +10,15 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { fmtPct } from "@/lib/utils";
 import { friendlyError } from "./format";
+import { EmptyState, ErrorBanner, LoadingState } from "./ui/states";
+import { Skeleton } from "./ui/skeleton";
 
 export function StrategyChooser() {
   const qc = useQueryClient();
   const strategyId = useUi((s) => s.strategyId);
   const setStrategyId = useUi((s) => s.setStrategyId);
   const [openId, setOpenId] = useState<string | null>(null);
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["strategies"],
     queryFn: () => api<StrategiesResponse>("/api/strategies"),
     refetchInterval: 300_000,
@@ -30,8 +32,23 @@ export function StrategyChooser() {
     },
   });
 
-  if (isLoading) return <Card><CardContent className="p-5 text-sm text-muted-foreground">Loading strategies…</CardContent></Card>;
-  if (error || !data) return <Card><CardContent className="p-5 text-sm text-destructive">Strategies unavailable: {friendlyError(error, "the strategy list could not be loaded. It retries automatically.")}</CardContent></Card>;
+  if (isLoading) return (
+    <Card><CardContent className="p-5">
+      <LoadingState label="Loading strategies…">
+        <Skeleton className="h-5 w-56" /><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" />
+      </LoadingState>
+    </CardContent></Card>
+  );
+  if (error || !data) return (
+    <Card><CardContent className="p-5">
+      <ErrorBanner message={`Strategies unavailable: ${friendlyError(error, "the strategy list could not be loaded. It retries automatically.")}`} onRetry={() => refetch()} />
+    </CardContent></Card>
+  );
+  if (data.strategies.length === 0) return (
+    <Card><CardContent className="p-5">
+      <EmptyState title="No strategies returned">The strategy list came back empty, so there is nothing to choose. No default is invented.</EmptyState>
+    </CardContent></Card>
+  );
 
   const selectedId = strategyId ?? data.default_id;
   const selected = data.strategies.find((s) => s.id === selectedId) ?? data.strategies[0];
@@ -42,7 +59,7 @@ export function StrategyChooser() {
         <CardTitle>Strategy — choose one, see the full score</CardTitle>
         <CardDescription>
           Default: <strong>{selected.name}</strong> ({selected.total}/100). Automatic runs are paper trades only — no real orders.
-          A high score means the evidence base is stronger — never “this will win”.
+          A high score means the evidence base is stronger — never “this will win”.{isFetching ? " Refreshing…" : ""}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -98,21 +115,30 @@ export function MomentumBars({ rows }: { rows: import("@/lib/types").ScanRow[] }
   const bottom = rows.slice(-5).reverse();
   // Normalise to the largest shown magnitude so bar lengths compare honestly
   // instead of saturating at 100% for every strong mover.
-  const maxAbs = Math.max(1, ...[...top, ...bottom].map((r) => Math.abs(r.momentumPct ?? 0)));
+  // Missing momentum is unknown, never 0%: it gets no bar, no arrow, no
+  // up/down colour, and does not set the scale for the rows that have data.
+  const known = [...top, ...bottom].flatMap((r) => (r.momentumPct == null ? [] : [Math.abs(r.momentumPct)]));
+  const maxAbs = Math.max(1, ...known);
   const bar = (r: import("@/lib/types").ScanRow) => {
-    const up = (r.momentumPct ?? 0) >= 0;
+    const pct = r.momentumPct;
+    const up = pct != null && pct >= 0;
     return (
       <div key={r.ticker} className="flex items-center gap-2 text-sm">
         <span className="w-20 font-medium">{r.ticker}</span>
         <div className="h-2.5 flex-1 rounded bg-secondary">
-          <div
-            className={`h-2.5 rounded ${up ? "bg-up" : "bg-down"}`}
-            style={{ width: `${(Math.abs(r.momentumPct ?? 0) / maxAbs) * 100}%` }}
-          />
+          {pct != null && (
+            <div
+              aria-hidden="true"
+              className={`h-2.5 rounded ${up ? "bg-up" : "bg-down"}`}
+              style={{ width: `${(Math.abs(pct) / maxAbs) * 100}%` }}
+            />
+          )}
         </div>
-        <span className={`tnum w-20 text-right font-medium ${up ? "text-up" : "text-down"}`}>
-          {up ? <ArrowUpRight className="mr-0.5 inline size-3" /> : <ArrowDownRight className="mr-0.5 inline size-3" />}
-          {fmtPct(r.momentumPct ?? 0)}
+        <span className={`tnum w-20 text-right font-medium ${pct == null ? "text-muted-foreground" : up ? "text-up" : "text-down"}`}>
+          {pct == null ? "—" : (<>
+            {up ? <ArrowUpRight className="mr-0.5 inline size-3" aria-label="up" /> : <ArrowDownRight className="mr-0.5 inline size-3" aria-label="down" />}
+            {fmtPct(pct)}
+          </>)}
         </span>
       </div>
     );
@@ -124,9 +150,13 @@ export function MomentumBars({ rows }: { rows: import("@/lib/types").ScanRow[] }
         <CardDescription>12m return minus 1m return. Momentum is the trend that already happened — not a prediction.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
+        {rows.length === 0 ? (
+          <EmptyState title="No momentum rows yet">The latest scan returned no priced symbols, so there is nothing to rank. Missing momentum is shown as “—”, never as 0%.</EmptyState>
+        ) : (<>
         {top.map(bar)}
         <div className="pt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Weakest</div>
         {bottom.map(bar)}
+        </>)}
       </CardContent>
     </Card>
   );

@@ -181,6 +181,10 @@ using the skill vendored at `.agents/skills/unslop/` and
 Mission, frozen scorecard, gates G0–G6, findings register, invariants,
 threat model, experiments, ADRs and runbooks: [docs/ztt-2.0/](docs/ztt-2.0/README.md).
 Privacy/terms/mentions légales pages are drafts pending legal review.
+Legal labelling (AI Act Article 50, MiCA/AMF non-authorisation, approved
+and prohibited label copy): [docs/ztt-2.0/legal-labelling.md](docs/ztt-2.0/legal-labelling.md).
+This app holds no MiCA/PSCA authorisation and is not AMF approved or
+supervised; no AI Act compliance is claimed.
 
 ## Swarm audit (2026-12-12)
 

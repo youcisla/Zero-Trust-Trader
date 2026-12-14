@@ -8,6 +8,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/
 import { Button } from "./ui/button";
 import { AccountToggle } from "./AccountToggle";
 import { friendlyError } from "./format";
+import { EmptyState, LoadingState } from "./ui/states";
+import { Skeleton } from "./ui/skeleton";
 
 export function usePortfolio() {
   const account = useUi((s) => s.account);
@@ -52,7 +54,7 @@ function Pnl({ v, pct, currency }: { v: number | null; pct?: number | null; curr
 }
 
 export function PortfolioPanel() {
-  const { connected, account, data, isLoading, error, refetch } = usePortfolio();
+  const { connected, account, data, isLoading, error, refetch, isFetching } = usePortfolio();
   const setAccount = useUi((s) => s.setAccount);
   const s = data?.summary;
   const viewed = data?.account ?? account;
@@ -99,16 +101,22 @@ export function PortfolioPanel() {
       </CardHeader>
       <CardContent className="space-y-4">
         {connected === undefined && (
-          <p className="text-sm text-muted-foreground">Checking whether eToro is connected…</p>
+          <LoadingState label="Checking whether eToro is connected…">
+            <Skeleton className="h-10 w-40" /><Skeleton className="h-4 w-3/4" />
+          </LoadingState>
         )}
         {connected === false && (
-          <p className="text-sm text-muted-foreground">
-            Not connected — <a href="/login?returnTo=%2Fportfolio" className="underline">sign in with eToro</a> and you
+          <EmptyState title="Not connected — no balance to show">
+            <a href="/login?returnTo=%2Fportfolio" className="rounded underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Sign in with eToro</a> and you
             will land back here with your balance and open trades, read-only — Real by default, Demo
             optional. Nothing is invented while you are not connected.
-          </p>
+          </EmptyState>
         )}
-        {connected && isLoading && <p className="text-sm text-muted-foreground">Loading your eToro portfolio…</p>}
+        {connected && isLoading && (
+          <LoadingState label="Loading your eToro portfolio…">
+            <Skeleton className="h-10 w-40" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-2/3" />
+          </LoadingState>
+        )}
         {connected && error && (
           <div className="text-sm">
             <p className="text-destructive" role="alert">
@@ -150,7 +158,7 @@ export function PortfolioPanel() {
               <div>
                 <div className="text-xs font-medium text-muted-foreground">Unrealized P&amp;L</div>
                 <div className="text-2xl font-semibold tracking-tight"><Pnl v={s.unrealizedPnl} currency={s.currency} /></div>
-                <p className="text-xs text-muted-foreground">{s.pendingOrders} pending order(s)</p>
+                <p className="tnum text-xs text-muted-foreground">{s.pendingOrders} pending order(s)</p>
               </div>
             </div>
 
@@ -207,8 +215,12 @@ export function PortfolioPanel() {
                 what eToro returned.
               </p>
             ) : (
-              <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Open positions table">
+              <div className="overflow-x-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} role="region" aria-label="Open positions table">
                 <table className="w-full text-left text-sm">
+                  <caption className="sr-only">
+                    Open positions in your {viewed === "real" ? "Real account, read-only" : "Demo account, optional"}.
+                    {data.fetched_at ? ` Fetched from eToro at ${new Date(data.fetched_at).toLocaleString()}.` : ""}
+                  </caption>
                   <thead>
                     <tr className="border-b text-xs font-medium text-muted-foreground">
                       <th scope="col" className="py-2 pr-2">Instrument</th><th scope="col" className="pr-2">Direction</th>
@@ -239,7 +251,7 @@ export function PortfolioPanel() {
             {(data.warnings?.length ?? 0) > 0 && (
               <p className="text-xs text-warn">{data.warnings!.join(" ")}</p>
             )}
-            {data.fetched_at && <p className="text-xs text-muted-foreground">Fetched from eToro at {new Date(data.fetched_at).toLocaleTimeString()} · {data.source ?? ""}</p>}
+            {data.fetched_at && <p className="tnum text-xs text-muted-foreground" aria-live="polite">Fetched from eToro at {new Date(data.fetched_at).toLocaleString()} · {data.source ?? ""}{isFetching && !isLoading ? " · Refreshing…" : ""}</p>}
             {s.closedTrades.length > 0 && (
               <div>
                 <h3 className="mb-1 text-sm font-medium">Closed trades returned by eToro{s.realizedPnl !== null ? <> · realized P&amp;L <Pnl v={s.realizedPnl} currency={s.currency} /></> : null}</h3>
@@ -255,7 +267,7 @@ export function PortfolioPanel() {
               </div>
             )}
             {s.pendingOrderRows.length > 0 && (
-              <p className="text-xs text-muted-foreground">
+              <p className="tnum text-xs text-muted-foreground">
                 Pending: {s.pendingOrderRows.map((o) => `${o.direction ?? "order"} ${o.amount ?? "—"} @ ${o.rate ?? "—"}`).join(" · ")}
               </p>
             )}
@@ -272,7 +284,7 @@ export function PortfolioPanel() {
               </p>
             )}
             <details>
-              <summary className="cursor-pointer text-xs text-muted-foreground">eToro response (sanitised{sanitised?.truncated === true ? ", truncated" : ""}, for checking)</summary>
+              <summary className="flex min-h-11 cursor-pointer items-center rounded text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">eToro response (sanitised{sanitised?.truncated === true ? ", truncated" : ""}, for checking)</summary>
               <pre className="mt-2 max-h-64 overflow-auto rounded-lg bg-secondary p-3 text-xs tnum">
                 {JSON.stringify(data.portfolio, null, 2)}
               </pre>

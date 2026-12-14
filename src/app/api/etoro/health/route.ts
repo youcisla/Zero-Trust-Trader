@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { UNIVERSE_COUNTS } from "@/lib/universe";
 import { appSecretConfigured, readSession } from "@/lib/crypto";
+import { ETORO_OAUTH_SCOPES, ETORO_SCOPE_GUIDANCE, ETORO_STALE_AFTER_SECONDS } from "@/lib/etoro";
 import { NO_STORE } from "@/lib/ratelimit";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +32,9 @@ export async function GET() {
       needs_setup: needsSetup,
       session_valid: readSession(jar.get("ztt_etoro")?.value) != null,
       login_url: "/login",
-      scopes_used: "openid sign-in; Real portfolio read by default, Demo read optional — both read-only. Write/trading/withdrawal scopes are never used — narrow the app scopes in the eToro Builders Portal to Real read + Demo read only.",
+      scopes_requested: ETORO_OAUTH_SCOPES,
+      scope_guidance: ETORO_SCOPE_GUIDANCE,
+      stale_after_seconds: ETORO_STALE_AFTER_SECONDS,
       account_default: "real",
       endpoints: [
         "GET https://www.etoro.com/.well-known/openid-configuration",
@@ -39,6 +42,8 @@ export async function GET() {
         "POST revocation_endpoint (disconnect)",
         "GET https://public-api.etoro.com/api/v1/trading/info/portfolio (Real, read-only, default)",
         "GET https://public-api.etoro.com/api/v1/trading/info/demo/portfolio (Demo, optional)",
+        "GET https://public-api.etoro.com/api/v1/trading/info/aggregate-portfolio (Real totals, best-effort)",
+        "GET https://public-api.etoro.com/api/v1/trading/info/demo/aggregate-portfolio (Demo totals, best-effort)",
         "GET https://public-api.etoro.com/api/v1/market-data/instruments",
         "GET https://public-api.etoro.com/api/v1/market-data/instruments/rates",
       ],

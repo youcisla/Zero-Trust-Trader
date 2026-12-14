@@ -100,6 +100,13 @@ export type PortfolioResponse = {
   warnings?: string[];
   source?: string;
   note?: string;
+  aggregate?: unknown;
+  age_seconds?: number | null;
+  stale?: boolean;
+  stale_after_seconds?: number;
+  snapshot_at?: string | null;
+  snapshot_age_seconds?: number | null;
+  snapshot_stale?: boolean | null;
 };
 export type UniverseResponse = {
   total: number; page: number; pages: number; scanned: number; scanned_of: number;

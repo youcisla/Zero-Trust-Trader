@@ -1,13 +1,20 @@
-// Ledger backup envelope + dry-run restore planning
-// (REL-06, ARCH-04, FIN-07, AUTO-04).
+// Ledger backup envelope, dry-run restore planning, and the
+// owner-gated insert-only restore apply (REL-06, ARCH-04, FIN-07,
+// AUTO-04).
 //
 // Scope, honestly: this makes an export *verifiable* (versioned
-// envelope, counts, completeness flags, sha256 over canonical JSON)
-// and a restore *plannable* (insert / skip / conflict diff, conflicts
-// block, nothing is ever overwritten silently). It deliberately does
-// NOT implement an actual restore/write path: applying a plan needs
-// an owner-approved, audited endpoint against durable storage, which
-// does not exist yet. There is no destructive restore here.
+// envelope, counts, completeness flags, sha256 over canonical JSON),
+// a restore *plannable* (insert / skip / conflict diff, conflicts
+// block, nothing is ever overwritten silently), and — Sprint 7 —
+// *applicable* through restoreLedgerBackup() below: dry-run by
+// default, apply only with a confirmation bound to the exact backup
+// checksum, only into a durable store, insert-only (never update or
+// delete), idempotent on re-apply, and verified by re-reading the
+// store afterwards. The HTTP boundary (POST /api/ledger/restore)
+// additionally requires the configured owner session; cron auth is
+// never accepted for restore. Scheduled/off-site backup is design
+// code only (resolveLedgerBackupSchedule / planBackupRetention /
+// backupObjectKey): nothing here uploads, schedules, or deletes.
 //
 // A backup whose source read was truncated, or which excluded
 // corrupt/duplicate/dropped rows, can still be exported for forensics
@@ -29,6 +36,7 @@ import {
   OUTCOME_HORIZONS,
   sanitizeLedgerDecisionTrace,
   type DecisionRow,
+  type LedgerStore,
   type OutcomeRow,
 } from "./ledger";
 
@@ -49,7 +57,7 @@ export const LEDGER_BACKUP_RETENTION = {
   min_verified_copies: 2,
   verify_checksum_before_restore: true,
   test_restore_plan_cadence_days: 30,
-  note: "Guidance only: keep at least two checksum-verified copies in separate locations, run a dry-run restorePlan monthly, and never delete the last verified copy. No automated backup, retention, or deletion exists yet.",
+  note: "Guidance only: keep at least two checksum-verified copies in separate locations, run a dry-run restore monthly, and never delete the last verified copy. planBackupRetention() only plans. No automated backup, upload, retention, or deletion exists yet.",
 } as const;
 
 export type LedgerBackupCompleteness = {
@@ -639,9 +647,10 @@ export type RestorePlan = {
    *  conflict, invalid/duplicate existing rows, or orphan outcomes
    *  (outcome whose decision is not in the envelope). */
   blocked: boolean;
-  /** Dry-run only. Even when true, nothing here writes anywhere;
-   *  an approved apply path does not exist yet. False whenever
-   *  blocked — including when orphan_outcomes > 0. */
+  /** The plan itself never writes. True means restoreLedgerBackup()
+   *  may apply it if its own gates also pass (checksum-bound
+   *  confirmation, durable store, complete existing read). False
+   *  whenever blocked — including when orphan_outcomes > 0. */
   can_apply: boolean;
   dry_run: true;
   /** Outcomes in the envelope whose decision_id is not among the
@@ -676,7 +685,7 @@ export type ExistingLedger = {
  *  included (or drop the outcome) before applying. */
 export function restorePlan(backupInput: unknown, existing: ExistingLedger): RestorePlan {
   const note =
-    "Dry-run only: this plan writes nothing. Conflicts block the whole plan and are never overwritten silently; orphan outcomes block it too and are never applied silently. Resolving either is a manual, owner-approved decision. No restore endpoint exists yet.";
+    "Dry-run plan: this plan writes nothing. Conflicts block the whole plan and are never overwritten silently; orphan outcomes block it too and are never applied silently. Resolving either is a manual, owner-approved decision. Applying is a separate owner-gated step (POST /api/ledger/restore, mode=apply with the checksum-bound confirmation).";
   const empty = { insert: 0, skip_identical: 0, skip_existing_unverified: 0, conflict: 0 };
   const validation = validateBackup(backupInput);
   if (!validation.ok)
@@ -759,6 +768,428 @@ export function restorePlan(backupInput: unknown, existing: ExistingLedger): Res
     warnings: validation.warnings,
     entries,
     summary,
+    note,
+  };
+}
+
+// ---------------------------------------------------------- restore apply
+
+/** Confirmation the owner must present to apply: bound to the exact
+ *  envelope checksum they dry-ran, so approving one backup can never
+ *  apply a different (e.g. swapped) one. Not a secret — the owner
+ *  session at the route is the authorization; this is the explicit,
+ *  per-backup consent. */
+export function restoreApplyConfirmation(checksum: string): string {
+  return `APPLY-RESTORE ${checksum}`;
+}
+
+export type RestoreReceipt = {
+  ok: boolean;
+  mode: "dry_run" | "apply";
+  dry_run: boolean;
+  /** True once any append was attempted (even if it then failed). */
+  write_attempted: boolean;
+  /** Deterministic per backup checksum: re-applying the same backup
+   *  reports the same restore_id, so retries are recognisably the
+   *  same restore, not a new one. Null for an invalid envelope. */
+  restore_id: string | null;
+  backup_checksum: string | null;
+  /** Present on a dry-run that could be applied: the exact
+   *  confirmation string an apply of this envelope requires. */
+  apply_confirmation: string | null;
+  store_mode: "durable" | "ephemeral";
+  plan: RestorePlan;
+  /** Apply-gate failures (plan blockers are in plan.errors/blocked). */
+  blockers: string[];
+  inserted: { decisions: number; outcomes: number };
+  /** Appends the store reported as already-present (a concurrent
+   *  writer won the race after planning). Content is still checked
+   *  by post-apply verification — a different-content race fails. */
+  skipped_duplicate: number;
+  failed: { kind: "decision" | "outcome"; id: string; error: string }[];
+  /** Inserts not attempted because an earlier append failed (apply
+   *  stops instead of hammering a failing store). Re-applying the
+   *  same backup resumes: already-inserted rows skip identical. */
+  not_attempted: number;
+  /** Post-apply re-read: every backup row present with identical
+   *  canonical content. Null when nothing was applied. */
+  verification: { checked: number; missing_or_mismatched: string[]; ok: boolean } | null;
+  as_of: string;
+  note: string;
+};
+
+type ExistingRead = {
+  decisions: DecisionRow[];
+  outcomes: OutcomeRow[];
+  /** Reasons the existing-ledger read cannot support a safe apply:
+   *  truncated beyond the caps (conflict detection would be
+   *  incomplete), or corrupt/duplicate rows already present. */
+  problems: string[];
+};
+
+async function readExistingForRestore(store: LedgerStore): Promise<ExistingRead> {
+  const [dec, out] = await Promise.all([
+    store.listDecisionsDetailed
+      ? store.listDecisionsDetailed(LEDGER_BACKUP_MAX_DECISIONS + 1)
+      : store.listDecisions(LEDGER_BACKUP_MAX_DECISIONS + 1)
+          .then((rows) => ({ rows, scanned: rows.length, corrupt: 0, duplicates: 0 })),
+    store.listOutcomesDetailed
+      ? store.listOutcomesDetailed(LEDGER_BACKUP_MAX_OUTCOMES + 1)
+      : store.listOutcomes(LEDGER_BACKUP_MAX_OUTCOMES + 1)
+          .then((rows) => ({ rows, scanned: rows.length, corrupt: 0, duplicates: 0 })),
+  ]);
+  const problems: string[] = [];
+  if (dec.scanned > LEDGER_BACKUP_MAX_DECISIONS || dec.rows.length > LEDGER_BACKUP_MAX_DECISIONS)
+    problems.push(`existing decisions exceed the restore read cap (${LEDGER_BACKUP_MAX_DECISIONS}); conflict detection would be incomplete — apply blocked`);
+  if (out.scanned > LEDGER_BACKUP_MAX_OUTCOMES || out.rows.length > LEDGER_BACKUP_MAX_OUTCOMES)
+    problems.push(`existing outcomes exceed the restore read cap (${LEDGER_BACKUP_MAX_OUTCOMES}); conflict detection would be incomplete — apply blocked`);
+  if (dec.corrupt + out.corrupt > 0)
+    problems.push(`existing ledger has ${dec.corrupt + out.corrupt} corrupt row(s) in the read window — resolve before restoring into it`);
+  if (dec.duplicates + out.duplicates > 0)
+    problems.push(`existing ledger has ${dec.duplicates + out.duplicates} duplicate-identity row(s) in the read window — resolve before restoring into it`);
+  return { decisions: dec.rows, outcomes: out.rows, problems };
+}
+
+const confirmationMatches = (given: string | undefined, expected: string): boolean => {
+  if (typeof given !== "string") return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  // Byte lengths, not string lengths: a multibyte string of the same
+  // character count must mismatch cleanly, not throw in timingSafeEqual.
+  return a.length === b.length && timingSafeEqual(a, b);
+};
+
+/** Dry-run (default) or apply a backup restore against a store.
+ *
+ *  Apply gates, all fail-closed and checked before any write:
+ *  valid checksum-verified envelope, unblocked plan (no conflicts,
+ *  no orphan outcomes, no unverified skips), complete/corrupt-free
+ *  existing read, durable store (restoring into ephemeral memory
+ *  that resets on cold start would fake a recovery), and the
+ *  checksum-bound confirmation. Authorization (configured owner
+ *  session) is the route's job — this function must only be called
+ *  behind it for mode "apply".
+ *
+ *  Apply is insert-only and idempotent: decisions first, then
+ *  outcomes; identical rows skip; the store's own id claim makes a
+ *  retry or a concurrent apply a duplicate-skip, never a second
+ *  copy; nothing is updated or deleted. On the first append failure
+ *  it stops and reports not_attempted — re-applying the same backup
+ *  resumes safely. After applying it re-reads the store and verifies
+ *  every backup row is present byte-identical (canonical JSON), so a
+ *  same-id/different-content race is reported, not hidden. */
+export async function restoreLedgerBackup(input: {
+  backup: unknown;
+  store: LedgerStore;
+  mode?: "dry_run" | "apply";
+  confirmation?: string;
+  now?: Date;
+}): Promise<RestoreReceipt> {
+  const mode = input.mode ?? "dry_run";
+  const storeMode = input.store.health().mode;
+  const base = {
+    mode,
+    dry_run: mode === "dry_run",
+    write_attempted: false,
+    inserted: { decisions: 0, outcomes: 0 },
+    skipped_duplicate: 0,
+    failed: [] as RestoreReceipt["failed"],
+    not_attempted: 0,
+    verification: null,
+    as_of: (input.now ?? new Date()).toISOString(),
+  };
+  const validation = validateBackup(input.backup);
+  if (!validation.ok) {
+    const plan = restorePlan(input.backup, { decisions: [], outcomes: [] });
+    return {
+      ...base, ok: false, restore_id: null, backup_checksum: null,
+      apply_confirmation: null, store_mode: storeMode, plan,
+      blockers: ["backup envelope is invalid — nothing was written"],
+      note: "Invalid backup: fix or re-export the envelope. Nothing was written.",
+    };
+  }
+  const backup = validation.backup;
+  const checksum = backup.checksum.value;
+  const restoreId = `restore_${createHash("sha256").update(`ztt-ledger-restore:${checksum}`).digest("hex").slice(0, 32)}`;
+  const expectedConfirmation = restoreApplyConfirmation(checksum);
+
+  let existing: ExistingRead;
+  try {
+    existing = await readExistingForRestore(input.store);
+  } catch {
+    const plan = restorePlan(backup, { decisions: [], outcomes: [] });
+    return {
+      ...base, ok: false, restore_id: restoreId, backup_checksum: checksum,
+      apply_confirmation: null, store_mode: storeMode,
+      plan: { ...plan, ok: false, blocked: true, can_apply: false },
+      blockers: ["existing ledger could not be read — cannot diff safely, nothing was written"],
+      note: "Existing-ledger read failed (provider detail not exposed). Nothing was written; retry the dry-run.",
+    };
+  }
+  const plan = restorePlan(backup, { decisions: existing.decisions, outcomes: existing.outcomes });
+
+  const blockers: string[] = [...existing.problems];
+  if (plan.blocked)
+    blockers.push("restore plan is blocked (conflict, orphan outcome, or invalid existing rows) — see plan");
+  if (plan.summary.skip_existing_unverified > 0)
+    blockers.push("plan contains unverified skips — apply requires full existing rows for content comparison");
+  if (mode === "apply") {
+    if (storeMode !== "durable")
+      blockers.push("store is ephemeral — restoring into memory that resets on cold start is not a recovery; provision durable storage first");
+    if (!confirmationMatches(input.confirmation, expectedConfirmation))
+      blockers.push("confirmation does not match this backup checksum — dry-run first, then apply with the exact apply_confirmation for this envelope");
+  }
+
+  if (mode === "dry_run") {
+    const canApply = blockers.length === 0 && storeMode === "durable";
+    return {
+      ...base, ok: blockers.length === 0, restore_id: restoreId,
+      backup_checksum: checksum,
+      apply_confirmation: canApply ? expectedConfirmation : null,
+      store_mode: storeMode, plan, blockers,
+      note: canApply
+        ? "Dry-run only: nothing was written. To apply this exact backup, re-send with mode \"apply\" and this apply_confirmation. Apply is insert-only and idempotent; re-applying the same backup inserts nothing twice."
+        : "Dry-run only: nothing was written, and apply is currently blocked — see blockers (a durable store and an unblocked plan are required).",
+    };
+  }
+
+  if (blockers.length > 0) {
+    return {
+      ...base, ok: false, restore_id: restoreId, backup_checksum: checksum,
+      apply_confirmation: null, store_mode: storeMode, plan, blockers,
+      note: "Apply refused before any write — see blockers. Nothing was written.",
+    };
+  }
+
+  const insertIds = new Set(
+    plan.entries.filter((e) => e.action === "insert").map((e) => `${e.kind}:${e.id}`));
+  const queue: { kind: "decision" | "outcome"; id: string; row: DecisionRow | OutcomeRow }[] = [
+    ...backup.rows.decisions
+      .filter((r) => insertIds.has(`decision:${r.id}`))
+      .map((row) => ({ kind: "decision" as const, id: row.id, row })),
+    ...backup.rows.outcomes
+      .filter((r) => insertIds.has(`outcome:${outcomeKey(r)}`))
+      .map((row) => ({ kind: "outcome" as const, id: outcomeKey(row), row })),
+  ];
+
+  const receipt: RestoreReceipt = {
+    ...base, ok: false, restore_id: restoreId, backup_checksum: checksum,
+    apply_confirmation: null, store_mode: storeMode, plan, blockers: [],
+    note: "",
+  };
+  for (let i = 0; i < queue.length; i++) {
+    const item = queue[i];
+    receipt.write_attempted = true;
+    let result;
+    try {
+      result = item.kind === "decision"
+        ? await input.store.appendDecision(item.row as DecisionRow)
+        : await input.store.appendOutcome(item.row as OutcomeRow);
+    } catch {
+      result = { ok: false, error: "append threw (provider detail not exposed)" };
+    }
+    if (!result.ok) {
+      receipt.failed.push({ kind: item.kind, id: item.id, error: result.error ?? "append failed" });
+      receipt.not_attempted = queue.length - i - 1;
+      break;
+    }
+    if (result.duplicate) receipt.skipped_duplicate++;
+    else if (item.kind === "decision") receipt.inserted.decisions++;
+    else receipt.inserted.outcomes++;
+  }
+
+  // Verify by re-reading, even after a partial failure: the receipt
+  // must say exactly which backup rows are (not) in the store now.
+  try {
+    const after = await readExistingForRestore(input.store);
+    const stored = new Map<string, string>();
+    for (const r of after.decisions) stored.set(`decision:${r.id}`, canonicalJson(r));
+    for (const r of after.outcomes) stored.set(`outcome:${outcomeKey(r)}`, canonicalJson(r));
+    const missing: string[] = [];
+    for (const r of backup.rows.decisions)
+      if (stored.get(`decision:${r.id}`) !== canonicalJson(r)) missing.push(`decision:${r.id}`);
+    for (const r of backup.rows.outcomes)
+      if (stored.get(`outcome:${outcomeKey(r)}`) !== canonicalJson(r)) missing.push(`outcome:${outcomeKey(r)}`);
+    // A post-apply read that now exceeds the caps is not a failure
+    // when every backup row was found identical (restoring into a
+    // near-cap ledger legitimately crosses it); corrupt/duplicate
+    // rows appearing still are.
+    const serious = after.problems.filter((p) => /corrupt|duplicate/.test(p));
+    receipt.verification = {
+      checked: backup.rows.decisions.length + backup.rows.outcomes.length,
+      missing_or_mismatched: missing,
+      ok: missing.length === 0 && serious.length === 0,
+    };
+    if (serious.length > 0) receipt.blockers.push(...serious);
+  } catch {
+    receipt.verification = {
+      checked: backup.rows.decisions.length + backup.rows.outcomes.length,
+      missing_or_mismatched: [],
+      ok: false,
+    };
+    receipt.blockers.push("post-apply verification read failed — presence of restored rows is unconfirmed; re-run the dry-run to see what is present");
+  }
+
+  receipt.ok = receipt.failed.length === 0 && receipt.not_attempted === 0 &&
+    receipt.verification?.ok === true;
+  receipt.note = receipt.ok
+    ? "Restore applied and verified: every backup row is present with identical content. Re-applying the same backup is a no-op (all rows skip identical). Save this receipt with the backup."
+    : "Restore did not fully verify — see failed / not_attempted / verification. Rows already inserted stay inserted (insert-only, nothing overwritten); re-applying the same backup resumes idempotently and re-verifies.";
+  return receipt;
+}
+
+// ------------------------------------------- schedule / off-site (design)
+
+/** Proposed daily slot (UTC), after the 07:00 scan and 07:30 outcome
+ *  marking crons, so the backup includes that day's marks. Design
+ *  only: no cron entry exists for it and adding one is an owner
+ *  decision once an off-site destination is provisioned. */
+export const LEDGER_BACKUP_PROPOSED_CRON = "15 8 * * *";
+
+export type LedgerBackupDestination = "s3_compatible" | "vercel_blob" | "owner_download";
+
+export type LedgerBackupSchedule = {
+  /** Owner intent from env; default false. */
+  enabled: boolean;
+  /** Always false today: no upload adapter or cron wiring exists, so
+   *  nothing may claim a scheduled/off-site backup is running. */
+  can_run: false;
+  cron: typeof LEDGER_BACKUP_PROPOSED_CRON;
+  destination: LedgerBackupDestination | null;
+  config_error: string | null;
+  blockers: string[];
+  retention: typeof LEDGER_BACKUP_RETENTION;
+  note: string;
+};
+
+/** Parse the schedule/off-site design config, fail-closed: unset =
+ *  disabled; only the exact string "true" enables intent; any other
+ *  value, or an unknown destination, is a config_error and stays
+ *  disabled. Destination is a kind only — URLs/credentials are never
+ *  read here, so this descriptor is safe to expose. Even enabled +
+ *  destination set cannot run: provisioning the destination, adding
+ *  an upload adapter, wiring the cron, and a first verified off-site
+ *  copy + dry-run restore are owner-approved follow-ups. */
+export function resolveLedgerBackupSchedule(
+  env: Record<string, string | undefined> = process.env,
+): LedgerBackupSchedule {
+  const rawEnabled = env.LEDGER_BACKUP_SCHEDULE_ENABLED?.trim();
+  const rawDestination = env.LEDGER_BACKUP_OFFSITE_DESTINATION?.trim();
+  const destinations: LedgerBackupDestination[] = ["s3_compatible", "vercel_blob", "owner_download"];
+  let configError: string | null = null;
+  if (rawEnabled !== undefined && rawEnabled !== "" && rawEnabled !== "true" && rawEnabled !== "false")
+    configError = "LEDGER_BACKUP_SCHEDULE_ENABLED must be \"true\" or \"false\" (unset = disabled); failing closed to disabled";
+  const destination = destinations.find((d) => d === rawDestination) ?? null;
+  if (rawDestination && !destination)
+    configError = `LEDGER_BACKUP_OFFSITE_DESTINATION must be one of ${destinations.join(", ")}; failing closed to disabled`;
+  const enabled = rawEnabled === "true" && configError === null;
+  const blockers: string[] = [];
+  if (!enabled) blockers.push("scheduled backup is not enabled (LEDGER_BACKUP_SCHEDULE_ENABLED is not \"true\")");
+  if (!destination) blockers.push("no off-site destination kind configured (LEDGER_BACKUP_OFFSITE_DESTINATION)");
+  if (destination === "owner_download")
+    blockers.push("owner_download is the manual export path, not an automated off-site destination");
+  blockers.push("no upload adapter is implemented and no cron entry is wired — provisioning a destination and approving the adapter/cron are owner decisions");
+  blockers.push("first off-site copy must be checksum-verified and dry-run-restored before the schedule is trusted");
+  return {
+    enabled,
+    can_run: false,
+    cron: LEDGER_BACKUP_PROPOSED_CRON,
+    destination,
+    config_error: configError,
+    blockers,
+    retention: LEDGER_BACKUP_RETENTION,
+    note: "Design descriptor only: this code schedules nothing, uploads nothing, and deletes nothing. Manual owner export (GET /api/ledger/export?format=backup) remains the backup path until the blockers are cleared.",
+  };
+}
+
+/** Deterministic, idempotent off-site object key for a backup:
+ *  the same envelope always maps to the same key (re-upload is a
+ *  no-op overwrite of identical bytes), and different content can
+ *  never collide under one key because the checksum is in the name. */
+export function backupObjectKey(backup: Pick<LedgerBackup, "exported_at" | "checksum">): string {
+  if (!isIsoDateTime(backup.exported_at))
+    throw new Error("backupObjectKey: exported_at must be an ISO date-time");
+  if (!/^[0-9a-f]{64}$/.test(backup.checksum?.value ?? ""))
+    throw new Error("backupObjectKey: checksum.value must be 64-char lowercase hex");
+  const day = backup.exported_at.slice(0, 10).replaceAll("-", "/");
+  return `ztt-ledger-backup/${day}/ztt-ledger-backup-${backup.checksum.value}.json`;
+}
+
+export type BackupCopyMeta = {
+  id: string;
+  created_at: string;
+  checksum_verified: boolean;
+  location: string;
+};
+
+/** Retention *plan* over backup-copy metadata (grandfather-father-son:
+ *  newest verified copy per day/week/month bucket, bounded by
+ *  LEDGER_BACKUP_RETENTION). Pure and delete-nothing: it only lists
+ *  prune candidates for an owner/approved job to act on. Safety
+ *  rails: unverified, malformed, or future-dated copies are never
+ *  prune candidates (investigate them manually); the newest verified
+ *  copy is always kept; and candidates are pulled back into keep
+ *  until at least min_verified_copies verified copies in at least
+ *  that many distinct locations would remain. */
+export function planBackupRetention(
+  copies: BackupCopyMeta[],
+  now: Date = new Date(),
+): { keep: string[]; prune_candidates: string[]; note: string } {
+  const note =
+    "Plan only: nothing is deleted here. Prune candidates are verified copies outside the daily/weekly/monthly keep buckets; unverified or malformed copies are kept for manual investigation, and the last verified copies across locations are never candidates.";
+  const keep = new Set<string>();
+  const verified: { copy: BackupCopyMeta; at: number }[] = [];
+  for (const copy of copies) {
+    const at = isIsoDateTime(copy?.created_at) ? Date.parse(copy.created_at) : Number.NaN;
+    if (!copy?.id || !copy.checksum_verified || Number.isNaN(at) || at > now.getTime() ||
+        typeof copy.location !== "string" || !copy.location) {
+      if (copy?.id) keep.add(copy.id);
+      continue;
+    }
+    verified.push({ copy, at });
+  }
+  verified.sort((a, b) => b.at - a.at || a.copy.id.localeCompare(b.copy.id));
+  if (verified.length > 0) keep.add(verified[0].copy.id);
+
+  const bucketOf = (at: number, kind: "day" | "week" | "month"): string => {
+    const d = new Date(at);
+    if (kind === "day") return d.toISOString().slice(0, 10);
+    if (kind === "month") return d.toISOString().slice(0, 7);
+    const monday = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+    return monday.toISOString().slice(0, 10);
+  };
+  const limits = [
+    ["day", LEDGER_BACKUP_RETENTION.daily_keep],
+    ["week", LEDGER_BACKUP_RETENTION.weekly_keep],
+    ["month", LEDGER_BACKUP_RETENTION.monthly_keep],
+  ] as const;
+  for (const [kind, limit] of limits) {
+    const seenBuckets = new Set<string>();
+    for (const { copy, at } of verified) {
+      const bucket = bucketOf(at, kind);
+      if (seenBuckets.has(bucket)) continue;
+      seenBuckets.add(bucket);
+      if (seenBuckets.size <= limit) keep.add(copy.id);
+    }
+  }
+
+  let prune = verified.filter(({ copy }) => !keep.has(copy.id));
+  // Pull newest candidates back until the verified-copy floor holds
+  // across distinct locations.
+  const floorHolds = () => {
+    const keptVerified = verified.filter(({ copy }) => keep.has(copy.id));
+    return keptVerified.length >= LEDGER_BACKUP_RETENTION.min_verified_copies &&
+      new Set(keptVerified.map(({ copy }) => copy.location)).size >=
+        LEDGER_BACKUP_RETENTION.min_verified_copies;
+  };
+  while (prune.length > 0 && !floorHolds()) {
+    keep.add(prune[0].copy.id);
+    prune = prune.slice(1);
+  }
+  return {
+    keep: copies.map((c) => c.id).filter((id) => keep.has(id)),
+    prune_candidates: prune.map(({ copy }) => copy.id),
     note,
   };
 }

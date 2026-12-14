@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { friendlyError } from "./format";
+import { EmptyState, ErrorBanner, LoadingState } from "./ui/states";
 
 export function RiskPanel() {
   const qc = useQueryClient();
@@ -70,7 +71,7 @@ export function RiskPanel() {
 }
 
 export function ActivityFeed() {
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["activity"],
     queryFn: () => api<{ activity: ActivityEntry[]; count: number }>("/api/activity"),
     refetchInterval: 30_000,
@@ -82,18 +83,22 @@ export function ActivityFeed() {
           <Activity className="size-5" /> Activity — audit log
         </CardTitle>
         <CardDescription>
-          Every scan, decision, trade and risk change, newest first. A decision can be replayed from this log alone.
+          Every scan, decision, trade and risk change, newest first. A decision can be replayed from this log alone.{isFetching && !isLoading ? " Refreshing…" : ""}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2 text-sm">
-        {isLoading && <p className="text-muted-foreground">Loading…</p>}
-        {error && <p className="text-destructive" role="alert">Activity unavailable: {friendlyError(error, "the activity log could not be loaded. It retries automatically.")}</p>}
+        {isLoading && <LoadingState label="Loading activity…" />}
+        {error && (
+          <ErrorBanner
+            message={`Activity unavailable: ${friendlyError(error, "the activity log could not be loaded. It retries automatically.")}${data ? " Entries below are the last loaded log and may be stale." : ""}`}
+            onRetry={() => refetch()} />
+        )}
         {data?.activity.length === 0 && (
-          <p className="text-muted-foreground">Nothing yet. Ask the AI about a ticker or record a paper trade and it will appear here.</p>
+          <EmptyState title="No activity yet">Ask the AI about a ticker or record a paper trade and it will appear here.</EmptyState>
         )}
         {data?.activity.slice(0, 12).map((a, i) => (
           <div key={`${a.ts}-${i}`} className="flex gap-2">
-            <span className="shrink-0 text-muted-foreground tnum">{new Date(a.ts).toLocaleTimeString()}</span>
+            <time dateTime={a.ts} className="shrink-0 text-muted-foreground tnum">{new Date(a.ts).toLocaleString()}</time>
             <span><strong className="capitalize">{a.kind}:</strong> {a.message}</span>
           </div>
         ))}

@@ -16,6 +16,7 @@ import { Logo } from "./Logo";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { CONNECT_ERRORS } from "./connect-errors";
+import { JourneyBar } from "./JourneyBar";
 
 type NavItem = { label: string; href: string; match: (path: string) => boolean; icon: typeof Home };
 
@@ -233,6 +234,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </button>
           </div>
         )}
+        <JourneyBar />
         {children}
         <footer className="space-y-2 pt-2 text-center text-xs text-muted-foreground">
           <nav aria-label="Footer" className="flex flex-wrap justify-center gap-x-4 gap-y-1">

@@ -4,6 +4,9 @@ import { createHash } from "node:crypto";
 import {
   discovery,
   EtoroError,
+  ETORO_OAUTH_SCOPES,
+  ETORO_SCOPE_PARAM,
+  etoroFreshness,
   exchangeCode,
   fetchPortfolioSummary,
   revokeToken,
@@ -68,6 +71,7 @@ export async function GET(req: Request) {
       account_default: "real",
       mode: account ? `${account}-read-only` : "not-connected",
       trading_enabled: false,
+      scopes_requested: ETORO_OAUTH_SCOPES,
       needs_setup: needsSetup(),
       login_url: "/login",
     });
@@ -115,7 +119,10 @@ export async function GET(req: Request) {
       new URLSearchParams({
         client_id: process.env.ETORO_CLIENT_ID!,
         response_type: "code",
-        scope: "openid",
+        // Exact read-only scopes (see ETORO_OAUTH_SCOPES): requesting
+        // only what the reads need, instead of inheriting whatever
+        // broader set the portal registration happens to grant.
+        scope: ETORO_SCOPE_PARAM,
         redirect_uri: redirectUri(),
         state: st,
         nonce,
@@ -173,11 +180,20 @@ export async function GET(req: Request) {
     try {
       // Real (default) or Demo (optional) — read-only either way. No order endpoint
       // exists; a Real trade is a manual ticket in eToro itself.
-      const { raw, summary, fetchedAt, warnings } = await fetchPortfolioSummary(session.t, account);
+      const { raw, summary, fetchedAt, aggregate, warnings } = await fetchPortfolioSummary(session.t, account);
       state.etoroLastFetch = { ts: fetchedAt, account, ok: true, detail: `${summary.positions.length} open position(s)` };
+      const fetched = etoroFreshness(fetchedAt);
+      const snapshot = etoroFreshness(aggregate?.snapshotAt);
       return json({
-        mode: `${account}-read-only`, account, portfolio: raw, summary, fetched_at: fetchedAt,
-        warnings, source: "eToro public API (portfolio + market-data enrichment)",
+        mode: `${account}-read-only`, account, portfolio: raw, summary, aggregate,
+        fetched_at: fetchedAt,
+        age_seconds: fetched.ageSeconds,
+        stale: fetched.stale,
+        stale_after_seconds: fetched.staleAfterSeconds,
+        snapshot_at: aggregate?.snapshotAt ?? null,
+        snapshot_age_seconds: snapshot.ageSeconds,
+        snapshot_stale: aggregate ? snapshot.stale : null,
+        warnings, source: "eToro public API (portfolio + aggregate + market-data enrichment)",
         note: "Read-only. This app cannot place orders or create eToro accounts — to open a new Real or Demo account, use eToro itself: https://www.etoro.com/",
       });
     } catch (e) {
@@ -193,6 +209,9 @@ export async function GET(req: Request) {
       const res = json(
         {
           error: err.code,
+          error_category: err.category,
+          retryable: err.retryable,
+          retry_after_seconds: err.retryAfterSeconds,
           message: err.message,
           account,
           fallback_account: fallbackAccount(account),

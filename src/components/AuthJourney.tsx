@@ -5,8 +5,17 @@
 // consent, step indicator, after-auth first-run checklist. Real is the
 // default read-only account, Demo optional, paper trading only.
 import Link from "next/link";
-import { ArrowRight, Check, Globe, ListChecks, Lock, ShieldCheck, X } from "lucide-react";
-import { AUTH_STEPS, CONNECT_CAN, CONNECT_CANNOT, firstRunChecklist } from "@/lib/auth-journey";
+import { useQuery } from "@tanstack/react-query";
+import { ArrowRight, Check, Globe, ListChecks, Lock, ShieldCheck, TriangleAlert, X } from "lucide-react";
+import {
+  AUTH_STEPS,
+  CONNECT_CAN,
+  CONNECT_CANNOT,
+  authReceipt,
+  firstRunChecklist,
+  type AuthReceipt,
+} from "@/lib/auth-journey";
+import { api, type StatusResponse } from "@/lib/client";
 import type { Account } from "@/lib/store";
 import { Button } from "./ui/button";
 import { Card, CardContent } from "./ui/card";
@@ -112,16 +121,135 @@ export function BeforeAuthPanel({ universeTotal }: { universeTotal?: number }) {
   );
 }
 
-/** After-auth first run: confirm mode, snapshot, one next step. */
+/** Auth receipt: the state-machine verdict for the session, shown as a
+ *  receipt (state, authoritative account, expiry, recovery) rather than a
+ *  bare badge. Mismatch and expiry are explicit, with the recovery action
+ *  beside them. Callbacks are optional; without them recovery is a link. */
+export function AuthReceiptPanel({
+  receipt,
+  onReconnect,
+  onAlignAccount,
+}: {
+  receipt: AuthReceipt;
+  onReconnect?: () => void;
+  onAlignAccount?: (account: Account) => void;
+}) {
+  const warn =
+    receipt.state === "expired" ||
+    receipt.state === "expiring-soon" ||
+    receipt.accountMismatch;
+  return (
+    <div
+      aria-live="polite"
+      className={`space-y-2 rounded-lg border p-4 text-sm ${warn ? "border-warn/50" : ""}`}
+    >
+      <div className="flex items-center gap-2 font-medium">
+        {warn ? (
+          <TriangleAlert className="size-4 shrink-0 text-warn" aria-hidden="true" />
+        ) : (
+          <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
+        )}
+        {receipt.headline}
+      </div>
+      <dl className="grid gap-1 text-muted-foreground sm:grid-cols-3">
+        <div>
+          <dt className="text-xs uppercase tracking-wide">Connected account</dt>
+          <dd className="text-foreground">
+            {receipt.account
+              ? receipt.account === "real"
+                ? "Real account · read-only"
+                : "Demo account · optional"
+              : "None"}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs uppercase tracking-wide">Session expires</dt>
+          <dd className="text-foreground">
+            {receipt.expiresAtIso
+              ? new Date(receipt.expiresAtIso).toLocaleTimeString()
+              : "Unknown — not shown"}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs uppercase tracking-wide">Trading</dt>
+          <dd className="text-foreground">Paper only · no real orders</dd>
+        </div>
+      </dl>
+      <p className="text-muted-foreground">{receipt.detail}</p>
+      <div className="flex flex-wrap gap-2">
+        {receipt.accountMismatch && receipt.account && onAlignAccount && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="min-h-11"
+            onClick={() => onAlignAccount(receipt.account as Account)}
+          >
+            Align view to connected {receipt.account === "real" ? "Real" : "Demo"}
+          </Button>
+        )}
+        {(receipt.recovery.action === "reconnect" || receipt.recovery.action === "connect") &&
+          (onReconnect ? (
+            <Button size="sm" className="min-h-11" onClick={onReconnect}>
+              {receipt.recovery.label}
+            </Button>
+          ) : receipt.recovery.href ? (
+            <Button size="sm" className="min-h-11" asChild>
+              <Link href={receipt.recovery.href}>{receipt.recovery.label}</Link>
+            </Button>
+          ) : null)}
+      </div>
+    </div>
+  );
+}
+
+/** After-auth first run: confirm mode, snapshot, one next step, session.
+ *  The server session account is authoritative (UX-12): the `account`
+ *  prop is only the UI toggle, so a mismatch is receipted, not hidden,
+ *  and an expired session gets recovery instead of a stale checklist. */
 export function AfterAuthChecklist({ account }: { account: Account }) {
+  const { data: status } = useQuery({
+    queryKey: ["status"],
+    queryFn: () => api<StatusResponse>("/api/status"),
+    refetchInterval: 30_000,
+  });
+  const receipt = status
+    ? authReceipt({
+        connected: status.connected,
+        connectionAccount: status.connection_account ?? status.account ?? null,
+        selectedAccount: account,
+        sessionExpiresAt: status.session_expires_at ?? null,
+        returnTo: "/portfolio",
+      })
+    : null;
+  const authoritative: Account = receipt?.account ?? account;
+  const expiresLabel = receipt?.expiresAtIso
+    ? `at ${new Date(receipt.expiresAtIso).toLocaleTimeString()}`
+    : null;
+
+  if (receipt && (receipt.state === "expired" || !receipt.account)) {
+    return (
+      <Card>
+        <CardContent className="space-y-3 p-5">
+          <h2 className="flex items-center gap-2 text-base font-semibold">
+            <ListChecks className="size-5" aria-hidden="true" /> Session ended — reconnect
+          </h2>
+          <AuthReceiptPanel receipt={receipt} />
+        </CardContent>
+      </Card>
+    );
+  }
+
   return (
     <Card>
       <CardContent className="space-y-3 p-5">
         <h2 className="flex items-center gap-2 text-base font-semibold">
           <ListChecks className="size-5" aria-hidden="true" /> You&apos;re connected — start here
         </h2>
-        <ol className="grid gap-2 md:grid-cols-3">
-          {firstRunChecklist(account).map((item, i) => (
+        {receipt && (receipt.accountMismatch || receipt.state === "expiring-soon") && (
+          <AuthReceiptPanel receipt={receipt} />
+        )}
+        <ol className="grid gap-2 md:grid-cols-2 xl:grid-cols-4">
+          {firstRunChecklist(authoritative, { expiresLabel }).map((item, i) => (
             <li key={item.id} className="rounded-lg border p-3 text-sm">
               <div className="font-medium">
                 <span className="tabular-nums text-muted-foreground">{i + 1}. </span>

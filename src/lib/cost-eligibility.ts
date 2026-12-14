@@ -12,6 +12,15 @@
 // unverified schedule" — not tradable, not profitable, not advice.
 // Verifying the schedule against eToro FR remains open (PERF-07);
 // this module does not close that remainder.
+//
+// Sprint 7 (PERF-07 currency join): summarizeCostEligibilityWithJoinedCurrency
+// joins a caller-supplied currency source onto catalogue rows by exact
+// symbol only. The verified source in this codebase is Yahoo chart
+// meta.currency (yahoo.ts parseYahooChart -> fetchCloses -> scan row),
+// joined in /api/universe from the page rows already scanned for
+// prices — no extra fan-out over the whole catalogue. Rows the source
+// does not cover stay currency_unknown: a suffix (.PA/.DE/.L/-USD…)
+// is never treated as a currency.
 
 import {
   COST_GATE_MAX_BPS,
@@ -296,5 +305,215 @@ export function summarizeCostEligibility(
     label:
       "Share of the supplied universe passing the estimated-cost gate " +
       "under an unverified fee schedule — not a tradability or profit claim.",
+  };
+}
+
+// ---------------------------------------------------------------------
+// Currency-source join (Sprint 7, PERF-07 remainder).
+//
+// The catalogue (universe.json) carries no currency, so a summary over
+// it alone is honestly eligible=0. This join fills currency ONLY from
+// explicit source rows matched by exact normalised symbol — the
+// verified chain is Yahoo chart meta.currency on a successfully
+// scanned row (see header). It never derives a currency from a symbol
+// suffix, category, name or tags, and it fails closed on every
+// ambiguity: conflicting source rows for one symbol, a source currency
+// that disagrees with a currency already on the row, or an invalid
+// existing currency all leave the row currency_unknown/invalid and
+// ineligible rather than picking a winner.
+
+/** One explicit currency observation from a price source. */
+export type CurrencySourceRow = {
+  symbol: string;
+  /** Source-stated instrument currency; null/missing = not observed. */
+  currency?: string | null;
+};
+
+/** Provenance labels the join will publish. Anything else supplied at
+ *  runtime collapses to "unspecified" — caller strings are never
+ *  echoed into the summary. Only "yahoo_chart_meta" is a verified
+ *  chain in this codebase; the join itself is source-agnostic. */
+export type CurrencyJoinSource = "yahoo_chart_meta" | "none";
+
+export type CurrencyJoinInfo = {
+  source: CurrencyJoinSource | "unspecified";
+  /** Source rows supplied by the caller. */
+  source_rows: number;
+  /** Source rows with an invalid symbol or no valid 3-letter currency. */
+  invalid_source_rows: number;
+  /** Valid matched source rows beyond the first for their symbol. */
+  duplicate_source_rows: number;
+  /** Valid source rows whose symbol is not in the supplied universe. */
+  unmatched_source_rows: number;
+  /** Universe rows whose currency came from the source. */
+  joined_rows: number;
+  /** Universe rows that already carried a valid currency (kept). */
+  already_present_rows: number;
+  /** Universe rows failed closed by a currency conflict. */
+  conflict_rows: number;
+  /** joined + already_present: rows priced with a known currency. */
+  rows_with_currency: number;
+  /** rows_with_currency / total; null for an empty universe. */
+  coverage_share: number | null;
+  /** True when coverage < 100%: eligible/eligible_share are then a
+   *  confirmed subset / lower bound, not the universe-wide figure. */
+  partial_coverage: boolean;
+  label: string;
+};
+
+export type CostEligibilityJoinedSummary = CostEligibilitySummary & {
+  currency_join: CurrencyJoinInfo;
+};
+
+const JOIN_SOURCES = new Set(["yahoo_chart_meta", "none"]);
+
+/** Valid catalogue identity or "" — same shape/prototype rules as the
+ *  summary itself, so a garbage symbol can neither join nor be joined. */
+function validSymbol(raw: unknown): string {
+  const symbol = typeof raw === "string" ? raw.trim().toUpperCase() : "";
+  return SYMBOL_SHAPE.test(symbol) && !PROTOTYPE_SYMBOLS.has(symbol) ? symbol : "";
+}
+
+/** A trusted currency is exactly 3 letters. Uniform case canonicalises
+ *  to upper ("eur" -> "EUR"); mixed case is preserved because it can
+ *  carry meaning (Yahoo "GBp" = pence, not "GBP") — costs.ts still
+ *  charges FX for it as non-EUR, but GBp vs GBP counts as a conflict
+ *  here instead of being silently merged. */
+function canonicalCurrency(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const c = raw.trim();
+  if (!/^[A-Za-z]{3}$/.test(c)) return null;
+  return c === c.toUpperCase() || c === c.toLowerCase() ? c.toUpperCase() : c;
+}
+
+export function summarizeCostEligibilityWithJoinedCurrency(
+  instruments: readonly CostEligibilityInstrument[],
+  currencySource: readonly CurrencySourceRow[],
+  options: { amountEur?: number; source?: CurrencyJoinSource } = {},
+): CostEligibilityJoinedSummary {
+  const rows: readonly unknown[] = Array.isArray(instruments) ? instruments : [];
+  const sourceRows: readonly unknown[] = Array.isArray(currencySource) ? currencySource : [];
+  const source: CurrencyJoinInfo["source"] =
+    typeof options.source === "string" && JOIN_SOURCES.has(options.source)
+      ? options.source
+      : "unspecified";
+
+  const catalogueSymbols = new Set<string>();
+  for (const raw of rows) {
+    const symbol = validSymbol((raw as Partial<CostEligibilityInstrument> | null)?.symbol);
+    if (symbol) catalogueSymbols.add(symbol);
+  }
+
+  // symbol -> agreed currency, or conflict. Map (not a plain object),
+  // so prototype keys can never resolve as a joined currency.
+  const agreed = new Map<string, { currency: string | null; conflict: boolean }>();
+  let invalidSourceRows = 0, duplicateSourceRows = 0, unmatchedSourceRows = 0;
+  for (const raw of sourceRows) {
+    const row = (raw ?? {}) as Partial<CurrencySourceRow>;
+    const symbol = validSymbol(row.symbol);
+    const currency = canonicalCurrency(row.currency);
+    if (!symbol || !currency) { invalidSourceRows += 1; continue; }
+    if (!catalogueSymbols.has(symbol)) { unmatchedSourceRows += 1; continue; }
+    const entry = agreed.get(symbol);
+    if (!entry) {
+      agreed.set(symbol, { currency, conflict: false });
+    } else {
+      duplicateSourceRows += 1;
+      if (!entry.conflict && entry.currency !== currency) {
+        entry.currency = null;
+        entry.conflict = true;
+      }
+    }
+  }
+
+  let joinedRows = 0, alreadyPresentRows = 0, conflictRows = 0;
+  const joined: CostEligibilityInstrument[] = rows.map((raw) => {
+    const row = (raw ?? {}) as Partial<CostEligibilityInstrument>;
+    const base: CostEligibilityInstrument = {
+      symbol: typeof row.symbol === "string" ? row.symbol : "",
+      category: typeof row.category === "string" ? row.category : "",
+      kind: row.kind ?? null,
+      currency: row.currency ?? null,
+    };
+    const symbol = validSymbol(row.symbol);
+    if (!symbol) return base; // symbol_unknown in the summary; never joined
+    const entry = agreed.get(symbol);
+    const existingPresent = row.currency != null;
+    const existing = canonicalCurrency(row.currency);
+    if (entry?.conflict) {
+      conflictRows += 1;
+      return { ...base, currency: null };
+    }
+    if (entry && existingPresent) {
+      // Source and row must agree exactly; an invalid existing
+      // currency (existing === null) disagrees by definition.
+      if (existing !== null && existing === entry.currency) {
+        alreadyPresentRows += 1;
+        return { ...base, currency: existing };
+      }
+      conflictRows += 1;
+      return { ...base, currency: null };
+    }
+    if (entry) {
+      joinedRows += 1;
+      return { ...base, currency: entry.currency };
+    }
+    if (existingPresent && existing !== null) {
+      alreadyPresentRows += 1;
+      return { ...base, currency: existing };
+    }
+    return base; // unjoined: currency stays unknown/invalid, fail closed
+  });
+
+  const summary = summarizeCostEligibility(joined, { amountEur: options.amountEur });
+  const rowsWithCurrency = joinedRows + alreadyPresentRows;
+  const coverageShare = summary.total === 0 ? null : rowsWithCurrency / summary.total;
+  const partialCoverage = summary.total > 0 && rowsWithCurrency < summary.total;
+
+  const sourceLabel =
+    source === "yahoo_chart_meta"
+      ? "Currency joined by exact symbol from Yahoo chart meta.currency on successfully scanned rows only"
+      : source === "none"
+        ? "No currency source joined"
+        : "Currency joined by exact symbol from caller-supplied source rows only";
+  const joinLabel =
+    `${sourceLabel}; unjoined rows stay currency_unknown — currency is ` +
+    "never inferred from a symbol suffix. Eligible counts only rows " +
+    "with a joined/known currency passing the estimated-cost gate " +
+    "under an unverified fee schedule — not a tradability or profit claim.";
+
+  return {
+    ...summary,
+    assumptions: [
+      ...summary.assumptions,
+      "currency_joined_by_exact_symbol_only",
+      "unjoined_currency_unknown_no_suffix_inference",
+      source === "yahoo_chart_meta"
+        ? "currency_source_yahoo_chart_meta"
+        : source === "none"
+          ? "no_currency_source_joined"
+          : "currency_source_unspecified",
+      ...(partialCoverage ? ["eligible_is_confirmed_subset_partial_currency_coverage"] : []),
+    ],
+    label: partialCoverage
+      ? "Confirmed subset passing the estimated-cost gate among rows " +
+        "with a joined/known currency, under an unverified fee schedule " +
+        "and partial currency coverage — not the universe-wide share, " +
+        "not a tradability or profit claim."
+      : summary.label,
+    currency_join: {
+      source,
+      source_rows: sourceRows.length,
+      invalid_source_rows: invalidSourceRows,
+      duplicate_source_rows: duplicateSourceRows,
+      unmatched_source_rows: unmatchedSourceRows,
+      joined_rows: joinedRows,
+      already_present_rows: alreadyPresentRows,
+      conflict_rows: conflictRows,
+      rows_with_currency: rowsWithCurrency,
+      coverage_share: coverageShare,
+      partial_coverage: partialCoverage,
+      label: joinLabel,
+    },
   };
 }

@@ -133,21 +133,21 @@ adoption remain). Tests 94 → 157.
 | QUANT-16 | — | deferred | Universe/data provenance: survivorship, duplicates, stale/dead symbols | quant.md |
 | QUANT-17 | — | deferred | Research claims lack in-repo provenance; missing spec docs | quant.md |
 | QUANT-18 | — | deferred | Paper trades are disconnected from decisions and from P&L | quant.md |
-| REG-01 | Critical | partial | Public third-party BUY/NO_TRADE service: advice/recommendation classification unresolved | regulatory-docs.md |
+| REG-01 | Critical | partial | Public third-party BUY/NO_TRADE service: advice/recommendation classification unresolved. Sprint 7 DOCS: `/terms` now states the label does not settle classification + no measured edge; remainder: counsel classification, blocks wider use | regulatory-docs.md |
 | REG-02 | High | partial | eToro: almost-all scopes granted; only `openid` requested; missing `nonce`; refresh/revoke lifecycle incomplete. Shipped slice: OIDC `nonce` generated, sent at `action=start`, and validated when eToro echoes it in the ID token (absent claim accepted until a live sign-in verifies the echo); discovery failure at start now returns a typed 502 instead of an uncaught throw; remainder: narrow portal scopes to Real read + Demo read and rotate the secret (owner), refresh/revoke lifecycle, verify nonce echo live | regulatory-docs.md |
 | REG-03 | Critical | partial | Yahoo Finance chart data: automated collection + public redistribution without a licence | regulatory-docs.md |
 | REG-04 | High | partial | Google News + Yahoo RSS headlines: personal, non-commercial feed terms vs public product use | regulatory-docs.md |
 | REG-05 | Low | deferred | TradingView: library licence largely honoured; data is not TradingView's — keep it that way | regulatory-docs.md |
-| REG-06 | High | partial | Privacy/GDPR: no privacy notice, no processor/transfer map, public shared state | regulatory-docs.md |
-| REG-07 | Medium | deferred | Cookies/localStorage: likely exempt trackers, but undisclosed | regulatory-docs.md |
-| REG-08 | Medium | partial | French site identity / terms / consumer layer missing | regulatory-docs.md |
-| REG-09 | Medium | deferred | MiCA/AMF crypto context: catalogue + signals today; services would change everything | regulatory-docs.md |
+| REG-06 | High | partial | Privacy/GDPR: no privacy notice, no processor/transfer map, public shared state. Sprint 7 DOCS: `/privacy` factual draft expanded (ledger, AI processing, third parties); remainder: controller identity, processor/transfer map, retention, rights contact (owner/counsel) | regulatory-docs.md |
+| REG-07 | Medium | deferred | Cookies/localStorage: likely exempt trackers, but undisclosed. Sprint 7 DOCS slice: full tracker inventory disclosed on `/privacy` (`ztt_etoro` 1h, `ztt_oauth` 10min, `ztt-theme`, `ztt-account-v2`, session reload guard; no analytics/ad tracker found in code); proposed deferred→partial at integration after G5; remainder: consent-exemption analysis (counsel) | regulatory-docs.md |
+| REG-08 | Medium | partial | French site identity / terms / consumer layer missing. Sprint 7 DOCS: `/mentions-legales` field checklist (éditeur, forme/capital, adresse, contact, immatriculation, directeur de publication, hébergeur complet) with nothing invented; remainder: owner supplies identity/hosting details, counsel confirms LCEN paragraph | regulatory-docs.md |
+| REG-09 | Medium | deferred | MiCA/AMF crypto context: catalogue + signals today; services would change everything. Sprint 7 DOCS slice: MiCA/AMF non-authorisation label (EN+FR, `legal-labelling.md` §3) on `/terms` + `/mentions-legales` — no PSCA/CASP authorisation, not AMF approved/supervised, no custody/exchange/transfer/order/advice service; proposed deferred→partial at integration after G5; remainder: crypto-tab UI placement (UI slice), REG-01 advice-limb classification | regulatory-docs.md |
 | REG-10 | Critical | deferred | Automated trading: correctly absent; enabling it is a new regulated product, not a feature flag | regulatory-docs.md |
-| REG-11 | Medium | deferred | AI transparency & model-provider terms (DeepSeek/Jev) | regulatory-docs.md |
+| REG-11 | Medium | deferred | AI transparency & model-provider terms (DeepSeek/Jev). Sprint 7 DOCS slice: AI Act Article 50 labelling register (`legal-labelling.md` §2, applies 2 Aug 2026, Art 50(2) transition ended 2 Dec 2026), point-of-display AI labels verified in `AiPanel`/`Dashboard`, no human-review or compliance claim; proposed deferred→partial at integration after G5; remainder: provider/deployer + machine-readable-mark classification, provider terms check (counsel) | regulatory-docs.md |
 | REG-12 | Medium | deferred | Tax: flags only (no advice) | regulatory-docs.md |
 | REG-13 | Low | deferred | SEC EDGAR: right source, wrong identity, no rate budget | regulatory-docs.md |
 | REG-14 | Medium | partial | Open-source / IP inventory: no licence for own code, no SBOM/notices file | regulatory-docs.md |
-| REG-15 | Medium | deferred | Financial promotion / performance presentation | regulatory-docs.md |
+| REG-15 | Medium | deferred | Financial promotion / performance presentation. Sprint 7 DOCS: prohibited-claims list in `legal-labelling.md` §6 (no AMF/MiCA/AI-Act compliance, guarantee or win claims; edge = 0, research mode); remainder: promotion review with REG-01 (counsel) | regulatory-docs.md |
 | RISK-01 | — | partial | Kill-switch and limits are per-instance, global across users, and reset on cold start | finance-execution-risk.md |
 | RISK-02 | — | partial | Headline limits are unenforced: daily loss, max-position-%, stop/target, aggregate exposure | finance-execution-risk.md |
 | RISK-03 | — | fixed | Scan gate can pass on 30 bars labelled "12m momentum / above 200-day average"; unadjusted closes; no liquidity/volatility gate | finance-execution-risk.md |
@@ -254,4 +254,33 @@ deferred→partial; log-only, guest permission buttons and other panels remain).
 Tests 223 -> 282 at integration. Strategy validity still 0, research mode;
 G2 not passed, G3 harness not passed, G4 BLOCKED_PENDING_OBSERVATION.
 Owner blockers unchanged: CRON_SECRET, Upstash/KV, OWNER_ETORO_SUB, eToro
+scopes/rotation, legal REG-01/03/04, paid data.
+
+Sprint 7 plan (2026-12-14, XQC-SWARM, effective model Muse Spark;
+DOCS slice only — coordinator integrates counts/scores, G5 review and
+G6 owner approval still required before any production merge):
+legal labelling slice shipped as docs/copy only — new canonical
+register `docs/ztt-2.0/legal-labelling.md` (AI Act Article 50
+transparency labelling, applies 2 Aug 2026, Art 50(2) marking
+transition ended 2 Dec 2026; MiCA/AMF non-authorisation labelling,
+PSAN transition ended 1 Jul 2026, no PSCA/CASP authorisation and not
+AMF approved/supervised; approved EN/FR label text; prohibited
+claims), `/privacy` expanded (tracker inventory REG-07, AI processing,
+third parties), `/terms` expanded (AI-generated votes, no human
+review, MiCA/AMF label, no measured edge), `/mentions-legales`
+identity-field checklist with nothing invented (REG-08), README
+pointers. No logic, API, UI-component or test files touched by this
+slice. Proposed status moves at integration after G5 only: REG-07,
+REG-09, REG-11 deferred→partial; REG-01/03/04/06/08/15 stay partial,
+REG-10/12/13 stay deferred; this slice claims no count or score
+change. Remainder in order: owner publisher identity + hosting
+details; counsel classification (REG-01 advice/recommendation incl.
+MiCA advice limb, AI Act provider/deployer + Art 50(2)
+machine-readable marking, GDPR controller/processor/transfer/
+retention, LCEN paragraph, cookie consent exemption); UI slice for
+the MiCA/AMF sentence on the crypto tab + AI-output surface audit
+(unslop); static label tests once counsel freezes copy; only then
+consider removing draft banners. Strategy validity still 0, research
+mode; G2/G3 not passed, G4 BLOCKED_PENDING_OBSERVATION. Owner
+blockers unchanged: CRON_SECRET, Upstash/KV, OWNER_ETORO_SUB, eToro
 scopes/rotation, legal REG-01/03/04, paid data.

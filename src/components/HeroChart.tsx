@@ -13,6 +13,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/
 import { Button } from "./ui/button";
 import { fmtPct } from "@/lib/utils";
 import { formatPrice, friendlyError } from "./format";
+import { EmptyState, ErrorBanner, LoadingState } from "./ui/states";
+import { Skeleton } from "./ui/skeleton";
 
 const FRAMES: Timeframe[] = ["1D", "1W", "1M", "1Y", "5Y", "MAX"];
 export const CHART_SYMBOLS = ["USO", "SPY", "QQQ", "GLD", "SLV", "XLE", "XLK", "BTC-USD", "ETH-USD", "SOL-USD", "EURUSD=X", "^FCHI"]; // quick picks only — full catalogue is in the Universe browser below
@@ -56,7 +58,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
   const [chartReady, setChartReady] = useState(0);
   const [ohlc, setOhlc] = useState<string>("");
 
-  const { data, isLoading, error } = useQuery({
+  const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["history", ticker, timeframe],
     queryFn: () => api<HistoryResponse>(`/api/history?ticker=${encodeURIComponent(ticker)}&timeframe=${timeframe}`),
     // MAX/5Y are decades of daily/weekly bars that change once a day —
@@ -65,7 +67,9 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
   });
   const candles = useMemo(() => data?.candles ?? [], [data]);
   const last = candles.length ? candles[candles.length - 1] : undefined;
-  const change = candles.length >= 2 && last ? ((last.close - candles[0].close) / candles[0].close) * 100 : 0;
+  // Unknown change stays null (rendered "—"/omitted), never a false 0.0% "up".
+  const change = candles.length >= 2 && last && candles[0].close !== 0
+    ? ((last.close - candles[0].close) / candles[0].close) * 100 : null;
   const digits = last && last.close < 1 ? 4 : 2;
   const volumeChange = (() => {
     const vols = candles.map((c) => c.volume).filter((v): v is number => v !== null);
@@ -182,7 +186,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
             <CardTitle>
               {ticker}
               {last && <span className="tnum ml-2">{formatPrice(ticker, last.close, digits)}</span>}
-              {candles.length >= 2 && (
+              {change != null && (
                 <span className={`tnum ml-2 text-base ${change >= 0 ? "text-up" : "text-down"}`}>
                   {change >= 0 ? "↑" : "↓"} {fmtPct(change)} ({timeframe})
                 </span>
@@ -223,28 +227,38 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
         </div>
       </CardHeader>
       <CardContent>
-        {isLoading && <p className="text-sm text-muted-foreground">Loading chart…</p>}
-        {error && <p className="text-sm text-destructive" role="alert">Chart unavailable: {friendlyError(error, "price history could not be loaded for this symbol. Please try again.")}</p>}
+        {isLoading && (
+          <LoadingState label={`Loading ${ticker} chart…`} className="mb-2">
+            <Skeleton className="h-[380px] w-full" />
+          </LoadingState>
+        )}
+        {error && (
+          <div className="mb-2">
+            <ErrorBanner
+              message={`Chart unavailable: ${friendlyError(error, "price history could not be loaded for this symbol. Please try again.")}${candles.length >= 2 ? " The chart below is the last loaded data and may be stale." : ""}`}
+              onRetry={() => refetch()} />
+          </div>
+        )}
         {!isLoading && !error && candles.length < 2 && (
-          <p className="text-sm text-muted-foreground">
-            No OHLC data returned for {ticker} on {timeframe}. Nothing is drawn instead of guessing.
-          </p>
+          <EmptyState title={`No price history for ${ticker} on ${timeframe}`} className="mb-2">
+            No OHLC data was returned, so nothing is drawn instead of guessing. Try another timeframe or symbol.
+          </EmptyState>
         )}
         <div ref={hostRef} className="h-[380px] w-full" role="img"
-          aria-label={`${ticker} candlestick chart, ${timeframe}${last ? `, last ${formatPrice(ticker, last.close, digits)}` : ""}, ${change >= 0 ? "up" : "down"} ${fmtPct(change)}`} />
+          aria-label={`${ticker} candlestick chart, ${timeframe}${last ? `, last ${formatPrice(ticker, last.close, digits)}` : ", no data"}${change != null ? `, ${change >= 0 ? "up" : "down"} ${fmtPct(change)}` : ""}`} />
         <p className="mt-2 text-xs text-muted-foreground">
           TradingView Lightweight Charts library; price history is Yahoo Finance, not
           TradingView data. MAX is daily history from the earliest date Yahoo returns for this symbol
           {data?.coverage ? ` (first bar ${data.coverage.first_bar?.slice(0, 10) ?? "unknown"}, ${data.coverage.gaps_dropped} gap bars dropped, adjusted close ${data.coverage.adjusted_close_available ? "available" : "not returned"})` : ""}
           . Polling refresh, delayed/cached — not a live stream.
           {volumeChange !== null ? ` Volume vs prior 5 bars: ${volumeChange >= 0 ? "↑" : "↓"} ${fmtPct(volumeChange)}.` : ""}
-          {data?.price_as_of ? ` Last bar ${new Date(data.price_as_of).toLocaleString()}.` : ""}
+          {data?.price_as_of ? ` Last bar ${new Date(data.price_as_of).toLocaleString()}.` : ""}{isFetching && !isLoading ? " Refreshing…" : ""}
           {" "}Past performance is not a prediction.
         </p>
         {candles.length > 0 && (
           <details className="mt-2 text-sm">
-            <summary className="cursor-pointer font-medium">Chart data as a table (last 10 bars)</summary>
-            <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Chart data table">
+            <summary className="flex min-h-11 cursor-pointer items-center rounded font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Chart data as a table (last 10 bars)</summary>
+            <div className="overflow-x-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} role="region" aria-label="Chart data table">
               <table className="mt-2 w-full text-left text-sm">
                 <caption className="sr-only">{ticker} OHLCV, last 10 bars{data?.currency ? `, ${data.currency}` : ""}</caption>
                 <thead><tr className="border-b text-xs font-medium text-muted-foreground">

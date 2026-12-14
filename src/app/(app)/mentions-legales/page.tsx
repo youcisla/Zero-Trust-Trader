@@ -1,21 +1,54 @@
 import type { Metadata } from "next";
 export const metadata: Metadata = { title: "Mentions légales — Zero-Trust Trader" };
-// Placeholder pending legal review (REG-08): publisher identity fields
-// must be completed by the owner; nothing is invented here.
+// Draft pending legal review (REG-08/09): publisher identity fields
+// must be completed by the owner; nothing is invented here. Canonical
+// labelling register: docs/ztt-2.0/legal-labelling.md (Sprint 7).
 export default function MentionsLegalesPage() {
   return (
     <article className="mx-auto max-w-3xl space-y-4 text-sm leading-6">
       <h1 className="text-2xl font-semibold tracking-tight">Mentions légales</h1>
       <p className="rounded-lg border border-warn/40 p-3">
-        Draft for legal review — publisher identity, contact and hosting details must be
-        completed by the owner before wider use. No identity is invented on this page.
+        Brouillon en attente de revue juridique — l&apos;identité de l&apos;éditeur, ses
+        coordonnées et les coordonnées complètes de l&apos;hébergeur doivent être complétées par
+        le propriétaire avant tout usage élargi. Aucune identité n&apos;est inventée sur cette
+        page. Draft for legal review — no publisher identity is invented here.
       </p>
+      <h2 className="text-base font-semibold">Éditeur du site</h2>
+      <ul className="list-disc space-y-1 pl-5">
+        <li>Nom / dénomination de l&apos;éditeur : à compléter par le propriétaire.</li>
+        <li>Forme juridique et capital social (si applicable) : à compléter.</li>
+        <li>Adresse du siège / de domiciliation : à compléter.</li>
+        <li>Adresse e-mail et numéro de téléphone de contact : à compléter.</li>
+        <li>Numéro d&apos;immatriculation (RCS / RNE / SIREN, si applicable) : à compléter.</li>
+        <li>Directeur de la publication : à compléter.</li>
+      </ul>
+      <h2 className="text-base font-semibold">Hébergement</h2>
+      <p>
+        Hébergeur : Vercel. Dénomination complète, adresse et numéro de téléphone de
+        l&apos;hébergeur : à compléter par le propriétaire et à vérifier en revue juridique.
+      </p>
+      <h2 className="text-base font-semibold">Nature du service</h2>
       <p>
         Zero-Trust Trader — outil de recherche et de paper trading. Pas un conseil financier.
-        Aucun ordre réel n&apos;est placé ; le trading réel est désactivé. Vous pouvez perdre de
-        l&apos;argent.
+        Aucun ordre réel n&apos;est placé ; le trading réel est désactivé. Le compte eToro réel
+        est en lecture seule par défaut, le compte Demo est optionnel. Vous pouvez perdre de
+        l&apos;argent ; aucun profit n&apos;est promis.
       </p>
-      <p>Hébergement : Vercel. Éditeur : à compléter par le propriétaire (revue juridique requise).</p>
+      <p>
+        Les votes DeepSeek et Jev sont des contenus générés par intelligence artificielle,
+        signalés comme tels là où ils sont affichés. Ce sont des votes uniquement : des contrôles
+        déterministes et un veto Risk décident, et aucun contenu d&apos;IA ne fait l&apos;objet
+        d&apos;une revue humaine individuelle. Aucune conformité ni certification au titre du
+        règlement européen sur l&apos;IA (AI Act) n&apos;est revendiquée sur cette page.
+      </p>
+      <p>
+        Les lignes crypto sont un catalogue et des signaux en paper trading uniquement.
+        Zero-Trust Trader n&apos;est pas un prestataire de services sur crypto-actifs : il
+        n&apos;est pas agréé au titre de MiCA (aucun agrément PSCA) et n&apos;est ni approuvé ni
+        supervisé par l&apos;AMF. Il ne propose ni conservation, ni échange, ni transfert, ni
+        ordre, ni conseil sur crypto-actifs. Les crypto-actifs, en particulier les meme coins,
+        sont extrêmement risqués et vous pouvez perdre tout l&apos;argent investi.
+      </p>
     </article>
   );
 }
