@@ -10,7 +10,7 @@ import {
   validateIdToken,
 } from "@/lib/etoro";
 import { state } from "@/lib/state";
-import { processCallback } from "@/lib/callback";
+import { buildOAuthStatePayload, generateOidcNonce, processCallback } from "@/lib/callback";
 import {
   appSecretConfigured,
   fernetEncrypt,
@@ -88,13 +88,28 @@ export async function GET(req: Request) {
         501,
       );
     }
-    const disc = await discovery();
+    let disc: Awaited<ReturnType<typeof discovery>>;
+    try {
+      disc = await discovery();
+    } catch {
+      // Typed 502, no raw provider detail (SEC-12): discovery can
+      // throw on network failure, a non-200, or endpoint pinning.
+      return json(
+        {
+          error: "etoro_discovery_unavailable",
+          message:
+            "Could not reach eToro sign-in right now. Please try again shortly — no sign-in was started and nothing was traded.",
+        },
+        502,
+      );
+    }
     const { verifier, challenge } = pkcePair();
     const st = randomToken();
     // Real is the default on connection; Demo only when explicitly chosen.
     const account = parseAccount(rawAccount);
     const returnTo = validateReturnTo(url.searchParams.get("returnTo"));
-    const payload = `${st}.${verifier}.${account}.${Buffer.from(returnTo, "utf8").toString("base64url")}`;
+    const nonce = generateOidcNonce();
+    const payload = buildOAuthStatePayload({ state: st, verifier, account, returnTo, nonce });
     const authUrl =
       `${disc.authorization_endpoint}?` +
       new URLSearchParams({
@@ -103,6 +118,7 @@ export async function GET(req: Request) {
         scope: "openid",
         redirect_uri: redirectUri(),
         state: st,
+        nonce,
         code_challenge: challenge,
         code_challenge_method: "S256",
       }).toString();
@@ -124,7 +140,7 @@ export async function GET(req: Request) {
       },
       {
         exchangeCode: (code, verifier) => exchangeCode(code, redirectUri(), verifier),
-        validateIdToken: (t) => validateIdToken(t, process.env.ETORO_CLIENT_ID ?? ""),
+        validateIdToken: (t, nonce) => validateIdToken(t, process.env.ETORO_CLIENT_ID ?? "", nonce),
         encryptSession: fernetEncrypt,
         verifySigned,
         hashSubject: (sub) => createHash("sha256").update(sub).digest("hex").slice(0, 16),

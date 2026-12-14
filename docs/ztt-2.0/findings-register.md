@@ -4,13 +4,13 @@ Consolidated from the eight audit reports (product-architecture, ui-ux,
 finance-execution-risk, quant, ai-automations, security, reliability-perf,
 regulatory-docs), 2026-12-13. The audits name **176 finding IDs**
 (RSI-14 is an indicator name in quant.md, not a finding, and is
-excluded from the denominator). Status after Sprint 1 (PR #28, merged 15b816ea under G6) + Sprint 2 implementation (PR pending owner G6; first
+excluded from the denominator). Status after Sprint 1 (PR #28, merged 15b816ea under G6) + Sprint 2 (PR #29, merged 3373d353 under G6) + Sprint 3 implementation (PR pending owner G6; first
 independent review BLOCKED the first head, re-review APPROVE WITH
 FIXES docs-only — it caught 12 reliability-perf IDs this register
 had omitted: PERF-07, OBS-01…05, TEST-01…06, now added below with
 evidence-based statuses; PERF-08 corrected deferred → partial
 because the AI spend cap shipped):
-**13 fixed, 82 partial, 81 deferred** of 176 findings (Sprint 2, 2026-12-14; Sprint 1 was 12/68/96).
+**14 fixed, 87 partial, 75 deferred** of 176 findings (Sprint 3, 2026-12-14; Sprint 2 was 13/82/81, Sprint 1 12/68/96).
 "Partial" means a feasible slice shipped with a regression test and the
 remainder is named below / in the task graph. Deferred items are
 not silently dropped: they stay here until closed with evidence.
@@ -53,7 +53,7 @@ adoption remain). Tests 94 → 157.
 | AI-06 | High | partial | No cost/latency accounting and no spend cap; public endpoint burns both models | ai-automations.md |
 | AI-07 | Medium | partial | Single attempt, no retry/backoff/circuit-breaker/fallback: provider blips become missing votes | ai-automations.md |
 | AI-08 | Medium | partial | Model identity is not pinned or verified | ai-automations.md |
-| AI-09 | Medium | deferred | Ablation design is honest but the sampling can be gamed by repetition and self-selection | ai-automations.md |
+| AI-09 | Medium | partial | Ablation design is honest but the sampling can be gamed by repetition and self-selection | ai-automations.md |
 | AI-10 | Medium | deferred | "Multi-agent" surface overstates the system; dead agents and a non-durable kill-switch | ai-automations.md |
 | AI-11 | Medium | deferred | News gate/sentiment: stale, syndicated, substring-matched headlines can pass the gate and steer votes | ai-automations.md |
 | AI-12 | Medium | deferred | AI layer is effectively untestable as written; contract tests absent | ai-automations.md |
@@ -87,7 +87,7 @@ adoption remain). Tests 94 → 157.
 | AUTO-09 | Low | deferred | eToro integration: solid auth, soft edges on data reads | ai-automations.md |
 | AUTO-10 | Low | deferred | News/history/universe polling multiplies upstream load; no shared cache | ai-automations.md |
 | AUTO-11 | Medium | deferred | Contract/integration tests missing for every provider; smoke avoids the risky routes | ai-automations.md |
-| AUTO-12 | Medium | deferred | Observability: no structured logs, metrics, or alerting for automations | ai-automations.md |
+| AUTO-12 | Medium | partial | Observability: no structured logs, metrics, or alerting for automations | ai-automations.md |
 | DOC-01 | Medium | fixed | Stale universe breakdown; numbers do not sum | regulatory-docs.md |
 | DOC-02 | High | fixed | Broken spec references: four cited docs do not exist | regulatory-docs.md |
 | DOC-03 | Medium | partial | README/AGENTS index incomplete vs implementation | regulatory-docs.md |
@@ -134,7 +134,7 @@ adoption remain). Tests 94 → 157.
 | QUANT-17 | — | deferred | Research claims lack in-repo provenance; missing spec docs | quant.md |
 | QUANT-18 | — | deferred | Paper trades are disconnected from decisions and from P&L | quant.md |
 | REG-01 | Critical | partial | Public third-party BUY/NO_TRADE service: advice/recommendation classification unresolved | regulatory-docs.md |
-| REG-02 | High | deferred | eToro: almost-all scopes granted; only `openid` requested; missing `nonce`; refresh/revoke lifecycle incomplete | regulatory-docs.md |
+| REG-02 | High | partial | eToro: almost-all scopes granted; only `openid` requested; missing `nonce`; refresh/revoke lifecycle incomplete. Shipped slice: OIDC `nonce` generated, sent at `action=start`, and validated when eToro echoes it in the ID token (absent claim accepted until a live sign-in verifies the echo); discovery failure at start now returns a typed 502 instead of an uncaught throw; remainder: narrow portal scopes to Real read + Demo read and rotate the secret (owner), refresh/revoke lifecycle, verify nonce echo live | regulatory-docs.md |
 | REG-03 | Critical | partial | Yahoo Finance chart data: automated collection + public redistribution without a licence | regulatory-docs.md |
 | REG-04 | High | partial | Google News + Yahoo RSS headlines: personal, non-commercial feed terms vs public product use | regulatory-docs.md |
 | REG-05 | Low | deferred | TradingView: library licence largely honoured; data is not TradingView's — keep it that way | regulatory-docs.md |
@@ -162,8 +162,8 @@ adoption remain). Tests 94 → 157.
 | SEC-06 | Medium | fixed | CSRF defence is SameSite=Lax alone; no Origin/token/content-type check | security.md |
 | SEC-07 | Medium | partial | Prompt injection via headlines; Jev instructions in user role; unbounded untrusted context | security.md |
 | SEC-08 | Medium | partial | Public information disclosure: activity, paper trades, risk, config, instance metadata; cacheable sensitive GETs. **Explicitly accepted exposure:** `GET /api/status` and `GET /api/risk` publicly expose kill-switch state/reason, limits and risk durability (read-only, no account data; the guest UI polls them) — accepted 2026-12-13, revisit if the owner wants them operator-gated (that would change the guest Risk page). Activity/stream/paper detail are operator-gated | security.md |
-| SEC-09 | Medium | deferred | Raw eToro portfolio returned to browser and rendered | security.md |
-| SEC-10 | Low | deferred | Session/OIDC hardening gaps (nonce, cookie prefix, key management, revocation) | security.md |
+| SEC-09 | Medium | fixed | Raw eToro portfolio returned to browser and rendered | security.md |
+| SEC-10 | Low | partial | Session/OIDC hardening gaps (nonce, cookie prefix, key management, revocation) | security.md |
 | SEC-11 | Low | deferred | CSP enforced policy is minimal; Report-Only has `unsafe-inline` and no reporting endpoint | security.md |
 | SEC-12 | Low | partial | Error/observability hygiene: `String(e)` to clients, no durable audit, sensitive-ish global state | security.md |
 | SEC-13 | Low | deferred | Input validation / injection residuals (mostly sound) | security.md |
@@ -197,7 +197,7 @@ adoption remain). Tests 94 → 157.
 | REL-03 | High | partial | No idempotency on decision or paper-trade writes | reliability-perf.md |
 | REL-04 | High | partial | Provider failure handling is fail-closed but has no backoff/circuit-breaker, and uncached failures amplify load | reliability-perf.md |
 | REL-05 | High | partial | No price-staleness gate | reliability-perf.md |
-| REL-06 | High | deferred | Backup/restore is manual export only; no restore path | reliability-perf.md |
+| REL-06 | High | partial | Backup/restore is manual export only; no restore path | reliability-perf.md |
 | REL-07 | High | partial | Cron surface is unauthenticated-by-default and unmonitored | reliability-perf.md |
 | REL-08 | Medium | deferred | Restart recovery is "start empty" for everything except (future) ledger | reliability-perf.md |
 | REL-09 | Medium | partial | Corrupt-row skipping in Redis reads hides evidence loss | reliability-perf.md |
@@ -210,9 +210,9 @@ adoption remain). Tests 94 → 157.
 | PERF-06 | Medium | deferred | No field performance data | reliability-perf.md |
 | PERF-07 | High | partial | Cost gate structurally excludes most of the universe (≈35 bps EUR company passes, ≈185 bps USD company / ≈380 bps crypto fail at €1,000): fee schedule unverified, BUY-eligible subset unpublished. Shipped slice: €1,000 measurement vs paper amount shown side by side, schedule versioned and labelled unverified everywhere; remainder: verify schedule against eToro FR, publish eligible-universe count | reliability-perf.md |
 | PERF-08 | Medium | partial | No spend guardrails. Shipped slice: per-instance `AI_DAILY_CALL_CAP` (unset 200, `0` = none, invalid fails closed, 2-call headroom enforced); remainder: durable cross-instance budget + 80% alert | reliability-perf.md |
-| OBS-01 | High | partial | No structured logs / correlation IDs: a user-reported failure cannot be traced across provider legs | reliability-perf.md |
+| OBS-01 | High | partial | No structured logs / correlation IDs: a user-reported failure cannot be traced across provider legs. Shipped slice: structured redacting log helper (secret/PII keys incl. `code`/`verifier`/`nonce`/`sub`/`pin`/`otp` redacted segment-aware, event name scrubbed, correlation id sanitised in every line), sanitised inbound correlation ids echoed by `/api/status`, and one structured `status.checked` log line carrying that id; remainder: adopt correlation ids + structured logs across all routes/provider legs, durable audit/log retention | reliability-perf.md |
 | OBS-02 | Medium | partial | Decision reconstruction good in the ledger, incomplete outside it. Shipped slice: provider `ai_usage` recorded per row alongside model/prompt versions and hashes; remainder: app version/commit, leg latencies/statuses, request id, replay limits for hash-only context | reliability-perf.md |
-| OBS-03 | High | partial | Health ≠ readiness; no freshness/alerting (ephemeral ledger, cron miss, provider 429, stale prices, spend page nobody). `/api/status` exposes risk durability, but nothing alerts on it | reliability-perf.md |
+| OBS-03 | High | partial | Health ≠ readiness; no freshness/alerting (ephemeral ledger, cron miss, provider 429, stale prices, spend page nobody). `/api/status` exposes risk durability, but nothing alerts on it. Shipped slice: `/api/status` separates health from readiness (configuration booleans + stable blocker/degraded codes, no price-freshness claim) and exposes an alert-evaluation summary (counts + stable codes only, from the same booleans); remainder: alert delivery/paging, provider-error/staleness and AI-cap counters wired into evaluation, freshness alerting | reliability-perf.md |
 | OBS-04 | Medium | partial | No runbooks. Shipped slice: `experiments-adrs-runbooks.md` (kill-switch/risk unavailable, ledger ephemeral, AI spend spike, secret rotation, provider outage, rollback); remainder: provider-outage matrix, eToro scope/token incident, game-day walkthrough | reliability-perf.md |
 | OBS-05 | Medium | deferred | Client errors invisible: error boundaries exist, no reporting/beacon | reliability-perf.md |
 | TEST-01 | High | partial | No coverage measurement; route handlers and components untested. Shipped slice: `scripts/ztt20.test.ts` regression tests over guards/risk-store/ledger with fake fetch/store; remainder: coverage floor, true route-handler and component tests | reliability-perf.md |
@@ -221,3 +221,21 @@ adoption remain). Tests 94 → 157.
 | TEST-04 | High | deferred | CI does not gate the Next.js app; 4 pre-existing legacy failures train ignoring red (blocked on GitHub `workflows` permission) | reliability-perf.md |
 | TEST-05 | Medium | deferred | No contract tests against provider shapes (Yahoo/SEC/RSS/eToro/AI) | reliability-perf.md |
 | TEST-06 | Low | deferred | Smoke is shallow and manual (read-only by design, but unscheduled; no ledger-mode assertion, no alerting) | reliability-perf.md |
+
+
+Sprint 3 (2026-12-14, XQC-SWARM 4 slices, effective model Muse Spark):
+pre-registered evidence bar + trial registry (QUANT-12/13, DOC-11, AI-09
+partial; n=785 unadjusted / 2,369 Bonferroni over 877, legacy n=50
+descriptive only, EXP-1/2 window predates registration so cannot claim,
+cost-schedule verification a hard blocker, registry not yet persisted/wired);
+correlation IDs + alert evaluation in status (OBS-01/03, AUTO-12 partial;
+no alert delivery, provider/AI counters unwired); ledger backup envelope
+with checksum + restore dry-run plan (REL-06, ARCH-04 partial; no apply
+endpoint, no scheduled/off-site backup, export caps still truncate);
+eToro portfolio sanitiser (SEC-09 fixed), OIDC nonce generated/sent/validated
+when echoed (SEC-10, REG-02 partial; absent-claim accepted until live echo
+verified, scopes/rotation owner action), SEC-13 residuals in callback/etoro.
+First independent review BLOCKED; P1 fixes applied (evidence-bar
+materiality ≥ 0.05R + 877 floor, ledger backup, eToro sanitiser);
+second BLOCK (registry reorder) fixed; final re-review APPROVE WITH FIXES (docs-only), G5 passed for Sprint 3.
+Tests 157 -> 223 at integration (typecheck/build pass, lint 1 pre-existing warning).
