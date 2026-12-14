@@ -82,7 +82,7 @@ export const useUi = create<UiState>()((set) => ({
     }
   },
   ticker: DEFAULT_SYMBOL,
-  setTicker: (ticker) => set({ ticker }),
+  setTicker: (ticker) => set((s)=> s.ticker===ticker ? {ticker} : {ticker, timeframe: DEFAULT_TIMEFRAME}),
   timeframe: DEFAULT_TIMEFRAME,
   setTimeframe: (timeframe) => set({ timeframe }),
   strategyId: null,
