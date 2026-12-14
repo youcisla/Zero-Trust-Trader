@@ -19,9 +19,9 @@ import { createHash } from "node:crypto";
 // Model + prompt versions recorded on every ledger row so the
 // gates-only vs gates+LLM ablation stays separable across changes.
 // Bump the prompt version whenever the prompt text below changes.
-export const DEEPSEEK_MODEL = "deepseek-chat";
+export const DEEPSEEK_MODEL = "deepseek-flash";
 /** Research 2026-12-14: DeepSeek silently replaced the checkpoint
- *  behind the deepseek-chat/flash aliases with V4.1-Flash-1214.
+ *  behind the deepseek-flash alias (deepseek-chat retired 2026-07-24, requests fail) with V4.1-Flash-1214.
  *  The direct API offers no dated slug to pin (dated slug exists
  *  only via OpenRouter: deepseek/deepseek-v4.1-flash-1214), so
  *  calibration cohorts are split by this cohort label + prompt
@@ -472,7 +472,10 @@ export async function deepseekVerdict(context: unknown, opts: AiCallOptions = {}
   const started = Date.now();
   const outcome = await callProvider("deepseek", "DeepSeek", "https://api.deepseek.com/v1/chat/completions", key, {
     model: DEEPSEEK_MODEL,
-    temperature: 0.2,
+    // deepseek-chat was non-thinking; flash defaults thinking on and
+    // rejects/ignores temperature in thinking mode — disable thinking
+    // explicitly, no temperature, no tools (votes only).
+    thinking: { type: "disabled" },
     max_tokens: 700,
     response_format: { type: "json_object" },
     messages: [

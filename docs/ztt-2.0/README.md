@@ -313,3 +313,9 @@ only, no purchase/migration without owner), DeepSeek json_schema
 (direct API json_object only per research — local strict schema
 stays), MCP hardening (no MCP server in live app), auth receipt
 state machine + LWC a11y plugin (next UI sprint, browser-verified).
+DeepSeek pin correction (2026-12-14): deepseek-chat retired
+2026-07-24 (requests fail, votes were fail-closed/broken); pinned
+deepseek-flash (V4.1-Flash-1214 cohort, new measurement arm, history
+not rewritten), thinking disabled, no temperature/tools. Direct API
+json_object only; strict local schema validation remains the
+json_schema equivalent — do not request unsupported modes.

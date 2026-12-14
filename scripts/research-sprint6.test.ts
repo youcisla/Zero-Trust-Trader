@@ -12,7 +12,7 @@ test("research: Next.js pinned on 16.5.x security line (exact, no range)", () =>
 });
 
 test("research: DeepSeek cohort split recorded, alias documented", () => {
-  assert.equal(DEEPSEEK_MODEL, "deepseek-chat");
+  assert.equal(DEEPSEEK_MODEL, "deepseek-flash"); // deepseek-chat retired 2026-07-24
   assert.match(DEEPSEEK_COHORT, /1214/);
   assert.match(DEEPSEEK_PROMPT_VERSION, /1214-cohort/);
 });
@@ -20,6 +20,8 @@ test("research: DeepSeek cohort split recorded, alias documented", () => {
 test("research: no tool/computer-use in AI vote requests", () => {
   const src = readFileSync(new URL("../src/lib/ai.ts", import.meta.url), "utf8");
   assert.doesNotMatch(src, /tools\s*:|tool_choice/);
+  assert.match(src, /thinking: \{ type: "disabled" \}/);
+  assert.doesNotMatch(src, /temperature:/);
 });
 
 test("fault injection: missing AI keys fail closed (not_run, never BUY)", async () => {
