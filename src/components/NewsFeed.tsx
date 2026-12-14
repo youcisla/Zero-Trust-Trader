@@ -10,34 +10,101 @@ import { EmptyState, ErrorBanner } from "./ui/states";
 import { friendlyError } from "./format";
 import { freshnessLabel } from "@/lib/auth-journey";
 
+/** "3h ago" beside the exact time, so age reads at a glance and the
+ *  precise stamp is still there. Invalid or future dates say so. */
+function ageLabel(pubDate: string, nowMs: number): string | null {
+  const t = Date.parse(pubDate);
+  if (!Number.isFinite(t)) return null;
+  // Floor, never round up: "2h ago" must not describe a 90-minute-old
+  // headline. The exact timestamp sits beside this label.
+  const mins = Math.floor((nowMs - t) / 60_000);
+  if (nowMs - t < 0) return "dated in the future";
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hours = Math.floor(mins / 60);
+  if (hours < 48) return `${hours}h ago`;
+  return `${Math.floor(hours / 24)}d ago`;
+}
+
+/** Publisher host from the link itself — provenance you can check,
+ *  never a guessed source name. Null when the link is unusable. */
+function hostOf(link: string): string | null {
+  try {
+    const url = new URL(link);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+    return url.hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
 /** Headlines with sources. Pass `symbol` on /decide/[symbol] so news is
  *  scoped to the symbol being decided; without it, general market news. */
 export function NewsFeed({ symbol }: { symbol?: string } = {}) {
   const q = symbol ?? "stock market";
-  const { data, isLoading, error, refetch } = useQuery({
+  const { data, isLoading, isFetching, error, refetch } = useQuery({
     queryKey: ["news", q],
     queryFn: () => api<NewsResponse>(`/api/news?q=${encodeURIComponent(q)}`),
     refetchInterval: 30_000,
   });
-  // Tick so the freshness age stays truthful even when a refetch fails
-  // and React Query keeps the previous headlines.
-  const [, setTick] = useState(0);
+  // Tick so ages stay truthful even when a refetch fails and React Query
+  // keeps the previous headlines.
+  const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
-    const id = setInterval(() => setTick((t) => t + 1), 15_000);
+    const id = setInterval(() => setNowMs(Date.now()), 15_000);
     return () => clearInterval(id);
   }, []);
+
+  const excluded = data
+    ? [
+        data.stale_excluded ? `${data.stale_excluded} stale` : null,
+        data.duplicates_removed ? `${data.duplicates_removed} duplicates` : null,
+        data.undated_excluded ? `${data.undated_excluded} undated` : null,
+        data.future_dated_excluded ? `${data.future_dated_excluded} future-dated` : null,
+      ].filter(Boolean)
+    : [];
+
   return (
     <Card id="news">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Newspaper className="size-5" /> News{symbol ? ` for ${symbol}` : ""} — with sources
+          <Newspaper className="size-5" aria-hidden="true" /> News{symbol ? ` for ${symbol}` : ""} — with sources
         </CardTitle>
         <CardDescription>
-          News with sources (Google News + Yahoo Finance RSS). Sentiment is a crude keyword count — noisy, not a fact.
-          {data ? ` ${data.total} fresh headlines${data.stale_excluded ? ` (${data.stale_excluded} stale excluded)` : ""}${data.duplicates_removed ? ` (${data.duplicates_removed} duplicates removed)` : ""} · sentiment ${data.sentimentScore ?? data.sentiment_score ?? "unknown"} (+${data.pos}/−${data.neg}) · ${freshnessLabel(data.as_of)}.` : ""}
+          Headlines from Google News and Yahoo Finance RSS. Every headline names where it came
+          from and when. Sentiment is a crude keyword count, so treat it as a rough mood
+          reading, not a fact about {symbol ?? "the market"}.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
+        {data && (
+          <div className="space-y-1 text-xs text-muted-foreground">
+            <p>
+              <span className="font-medium text-foreground tnum">{data.total}</span> fresh
+              headline{data.total === 1 ? "" : "s"}
+              {data.max_headline_age_hours ? ` from the last ${data.max_headline_age_hours}h` : ""} ·{" "}
+              {freshnessLabel(data.as_of, nowMs)}
+              {isFetching && !isLoading ? " · updating…" : ""}
+              {excluded.length > 0 ? ` · left out: ${excluded.join(", ")}` : ""}
+            </p>
+            <p>
+              Keyword sentiment{" "}
+              <span className="tnum">{data.sentimentScore ?? data.sentiment_score ?? "unknown"}</span>{" "}
+              ({data.pos} positive words, {data.neg} negative). Headlines are evidence for the
+              news safety check; sentiment on its own never approves a trade.
+            </p>
+            {data.sources.length > 0 && (
+              <p>
+                Sources checked:{" "}
+                {data.sources
+                  .map((s) => (s.error ? `${s.source} (failed)` : `${s.source} (${s.n})`))
+                  .join(" · ")}
+                . A failed source means thinner coverage, not “no news”.
+              </p>
+            )}
+          </div>
+        )}
+
         {isLoading && (
           <div aria-busy="true" className="space-y-2">
             <span className="sr-only">Loading news…</span>
@@ -48,34 +115,58 @@ export function NewsFeed({ symbol }: { symbol?: string } = {}) {
         )}
         {error && (
           <ErrorBanner
-            message={`News unavailable: ${friendlyError(error, "headlines could not be loaded. They retry automatically.")}`}
+            message={`News unavailable: ${friendlyError(error, "headlines could not be loaded. They retry automatically.")}${
+              data ? ` The headlines below are the last ones received (${freshnessLabel(data.as_of, nowMs).toLowerCase()}).` : ""
+            }`}
             onRetry={() => refetch()}
           />
         )}
         {data && data.items.length === 0 && (
           <EmptyState title={`No headlines returned${symbol ? ` for ${symbol}` : ""}`}>
-            Zero headlines is treated as missing evidence, not as good news: the news safety check
-            will fail closed, so the AI decision will say NO_TRADE (no trade suggested) until
-            headlines are available.
+            Zero headlines counts as missing evidence, not as good news. The news safety check
+            fails closed, so the decision stays NO_TRADE (no trade suggested) until headlines
+            are available.
           </EmptyState>
         )}
-        {data?.items.map((it) => (
-          <div key={it.title} className="space-y-0.5">
-            <a
-              href={it.link || "#"}
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-start gap-1.5 text-sm font-medium hover:underline"
-            >
-              {it.title}
-              <ExternalLink className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
-            </a>
-            <div className="text-xs text-muted-foreground">
-              via {it.via}
-              {it.pubDate ? ` · ${new Date(it.pubDate).toLocaleString()}` : ""}
-            </div>
-          </div>
-        ))}
+        {data && data.items.length > 0 && (
+          <ul className="divide-y">
+            {data.items.map((it, i) => {
+              const host = hostOf(it.link);
+              const age = it.pubDate ? ageLabel(it.pubDate, nowMs) : null;
+              return (
+                <li key={`${i}-${it.link || it.title}`} className="space-y-0.5 py-2.5 first:pt-0 last:pb-0">
+                  {host ? (
+                    <a
+                      href={it.link}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="flex min-h-11 items-start gap-1.5 rounded-sm py-1 text-sm font-medium hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span>{it.title}</span>
+                      <ExternalLink className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      <span className="sr-only">(opens {host} in a new tab)</span>
+                    </a>
+                  ) : (
+                    <p className="py-1 text-sm font-medium">{it.title}</p>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    {host ?? "Source link unavailable"}
+                    {it.via ? ` · via ${it.via}` : ""}
+                    {it.pubDate && Number.isFinite(Date.parse(it.pubDate)) ? (
+                      <>
+                        {" · "}
+                        <time dateTime={it.pubDate}>{new Date(it.pubDate).toLocaleString()}</time>
+                        {age ? ` (${age})` : ""}
+                      </>
+                    ) : (
+                      " · no date given"
+                    )}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+        )}
         {data && <p className="text-xs text-muted-foreground">{data.note}</p>}
       </CardContent>
     </Card>

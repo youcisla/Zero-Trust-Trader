@@ -22,6 +22,11 @@ import { providerErrorLine } from "@/lib/provider-error";
 
 type NavItem = { label: string; href: string; match: (path: string) => boolean; icon: typeof Home };
 
+// One focus treatment for every shell link (WCAG 2.2 focus visible):
+// a 2px ring offset from the surface, never outline removal alone.
+const focusRing =
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
+
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/";
   const router = useRouter();
@@ -36,7 +41,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const account = useUi((s) => s.account);
   const setAccount = useUi((s) => s.setAccount);
 
-  const { data: status, dataUpdatedAt: statusAt } = useQuery({
+  const { data: status, error: statusError, dataUpdatedAt: statusAt } = useQuery({
     queryKey: ["status"],
     queryFn: () => api<StatusResponse>("/api/status"),
     refetchInterval: 30_000,
@@ -150,53 +155,76 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="min-h-screen">
       <a
         href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:flex focus:min-h-11 focus:items-center focus:bg-primary focus:px-3 focus:text-primary-foreground"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:flex focus:min-h-11 focus:items-center focus:rounded-md focus:bg-primary focus:px-4 focus:font-medium focus:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         Skip to main content
       </a>
-      <header className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-3 px-4 py-3">
-          <Link href="/" className="flex items-center gap-3" aria-label="Zero-Trust Trader — Overview">
+      <header className="sticky top-0 z-40 border-b bg-background/95 backdrop-blur">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3 sm:px-6">
+          <Link
+            href="/"
+            className={`flex min-h-11 items-center gap-3 rounded-lg pr-2 ${focusRing}`}
+            aria-label="Zero-Trust Trader — Overview"
+          >
             <Logo />
             <span>
-              <span className="block text-lg font-bold leading-tight">Zero-Trust Trader</span>
-              <span className="block text-xs text-muted-foreground">
+              <span className="block text-[17px] font-bold leading-tight tracking-tight">Zero-Trust Trader</span>
+              <span className="mt-0.5 block text-xs font-medium tracking-wide text-muted-foreground">
                 {account === "real" ? "Real account read-only" : "Demo account optional"} · Paper trading, no real orders
               </span>
             </span>
           </Link>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">{account === "real" ? "Real account · read-only" : "Demo account · optional"}</Badge>
-            <Badge variant="secondary">Paper trading · no real orders</Badge>
-            <Badge variant={!status ? "secondary" : status.connected ? "up" : "secondary"}>
-              {!status
-                ? "Checking…"
-                : status.connected
-                  ? `Connected · ${status.connection_account === "demo" ? "Demo optional" : "Real read-only"}${status.session_expires_at ? ` · until ${new Date(status.session_expires_at).toLocaleTimeString()}` : ""}`
-                  : "Not connected"}
-            </Badge>
-            <Badge variant={!status ? "secondary" : status.risk.killSwitch ? "down" : "secondary"}>
-              Emergency stop (kill-switch): {!status ? "Checking…" : status.risk.killSwitch ? "ON" : "OFF"}
-            </Badge>
-            <Badge variant="outline" className="gap-1" title="Status refreshes by polling every 30 seconds">
-              <Radio className={`size-3 ${fresh ? "text-up" : "text-warn"}`} aria-hidden="true" />
-              {statusAt === 0
-                ? "Checking…"
-                : `${fresh ? "Updated" : "Stale"} · ${new Date(statusAt).toLocaleTimeString()}`}
-            </Badge>
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+            {/* Safety state cluster: every badge pairs its dot with words,
+                so state never rests on colour alone. Times are tabular. */}
+            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border bg-card/70 px-2 py-1.5">
+              <Badge variant="secondary" className="tnum gap-1.5">
+                <span aria-hidden="true" className={`size-1.5 rounded-full ${account === "real" ? "bg-accent" : "bg-muted-foreground"}`} />
+                {account === "real" ? "Real account · read-only" : "Demo account · optional"}
+              </Badge>
+              <Badge variant="secondary" className="tnum gap-1.5">
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-muted-foreground" />
+                Paper trading · no real orders
+              </Badge>
+              <Badge variant={!status ? "secondary" : status.connected ? "up" : "secondary"} className="tnum gap-1.5">
+                <span aria-hidden="true" className={`size-1.5 rounded-full ${status?.connected ? "bg-up" : "bg-muted-foreground"}`} />
+                {!status
+                  ? statusError
+                    ? "Connection unknown"
+                    : "Checking…"
+                  : status.connected
+                    ? `Connected · ${(status.connection_account ?? status.account) === "demo" ? "Demo optional" : "Real read-only"}${status.session_expires_at ? ` · until ${new Date(status.session_expires_at).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}` : ""}`
+                    : "Not connected"}
+              </Badge>
+              <Badge variant={!status ? "secondary" : status.risk.killSwitch ? "down" : "secondary"} className="tnum gap-1.5">
+                <span aria-hidden="true" className={`size-1.5 rounded-full ${status?.risk.killSwitch ? "bg-down" : "bg-muted-foreground"}`} />
+                Emergency stop (kill-switch): {!status ? (statusError ? "Unknown" : "Checking…") : status.risk.killSwitch ? "ON" : "OFF"}
+              </Badge>
+              <Badge variant="outline" className="tnum gap-1.5" title="Status refreshes by polling every 30 seconds">
+                <Radio className={`size-3 ${fresh ? "text-up" : "text-warn"}`} aria-hidden="true" />
+                {statusAt === 0
+                  ? statusError
+                    ? "Status unavailable"
+                    : "Checking…"
+                  : `${fresh ? "Updated" : "Stale"} · ${new Date(statusAt).toLocaleTimeString()}`}
+              </Badge>
+            </div>
             <Link
               href="/risk"
               aria-current={pathname.startsWith("/risk") ? "page" : undefined}
-              className="flex min-h-11 items-center rounded-md px-2 text-sm font-medium underline-offset-4 hover:underline md:hidden"
+              className={`flex min-h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium underline-offset-4 hover:underline md:hidden ${focusRing} ${
+                pathname.startsWith("/risk") ? "bg-secondary font-semibold" : ""
+              }`}
             >
+              <ShieldCheck className="size-4" aria-hidden="true" />
               Risk
             </Link>
             {status?.connected ? (
-              <Button size="sm" className="min-h-11" asChild>
+              <Button size="sm" className="min-h-11 px-4 text-sm font-semibold" asChild>
                 <Link href="/portfolio">My balance &amp; trades</Link>
               </Button>
             ) : (
-              <Button size="sm" className="min-h-11" asChild>
+              <Button size="sm" className="min-h-11 px-4 text-sm font-semibold" asChild>
                 <Link href={`/login?returnTo=${encodeURIComponent(pathname)}`}>Sign in with eToro</Link>
               </Button>
             )}
@@ -211,8 +239,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Button>
           </div>
         </div>
-        <nav aria-label="Main" className="mx-auto hidden max-w-7xl px-4 md:block">
-          <ul className="flex flex-wrap gap-1">
+        <nav aria-label="Main" className="hidden border-t border-border/60 bg-muted/30 md:block">
+          <ul className="mx-auto flex max-w-7xl flex-wrap gap-1 px-4 sm:px-6">
             {nav.map((item) => {
               const active = item.match(pathname);
               return (
@@ -220,13 +248,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <Link
                     href={item.href}
                     aria-current={active ? "page" : undefined}
-                    className={`flex min-h-11 items-center gap-2 rounded-t-md border-b-2 px-3 text-sm ${
+                    className={`flex min-h-11 items-center gap-2 rounded-t-lg border-b-2 px-3.5 text-sm motion-safe:transition-colors ${focusRing} ${
                       active
-                        ? "border-accent bg-secondary font-semibold"
-                        : "border-transparent text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
+                        ? "border-accent bg-secondary font-semibold text-foreground"
+                        : "border-transparent font-medium text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
                     }`}
                   >
-                    <item.icon className="size-4" aria-hidden="true" />
+                    <item.icon className={`size-[18px] ${active ? "text-accent" : ""}`} aria-hidden="true" />
                     {item.label}
                   </Link>
                 </li>
@@ -236,32 +264,46 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
       </header>
 
-      <main id="main" className="mx-auto max-w-7xl space-y-4 px-4 py-4 pb-24 md:pb-8">
+      <main id="main" className="mx-auto max-w-7xl space-y-5 px-4 py-5 pb-28 sm:px-6 md:pb-10">
         {connectMsg && (
-          <div role="status" className="rounded-lg border bg-card px-4 py-3 text-sm">
-            {connectMsg}{" "}
-            <button type="button" className="min-h-11 underline" onClick={() => setConnectMsg(null)}>
+          <div
+            role="status"
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border border-l-4 border-l-accent bg-card px-4 py-2 text-sm"
+          >
+            <p className="min-w-0 py-1.5 leading-relaxed">{connectMsg}</p>
+            <button
+              type="button"
+              className={`min-h-11 shrink-0 rounded-md px-3 font-medium underline underline-offset-4 hover:no-underline ${focusRing}`}
+              onClick={() => setConnectMsg(null)}
+            >
               Dismiss
             </button>
           </div>
         )}
         <JourneyBar />
         {children}
-        <footer className="space-y-2 pt-2 text-center text-xs text-muted-foreground">
-          <nav aria-label="Footer" className="flex flex-wrap justify-center gap-x-4 gap-y-1">
+        <footer className="space-y-3 border-t pt-4 text-center text-xs text-muted-foreground">
+          <nav aria-label="Footer" className="flex flex-wrap justify-center gap-x-2 gap-y-1">
             {nav.map((item) => (
-              <Link key={item.label} href={item.href} className="flex min-h-11 items-center px-1 underline-offset-4 hover:underline">
+              <Link
+                key={item.label}
+                href={item.href}
+                aria-current={item.match(pathname) ? "page" : undefined}
+                className={`flex min-h-11 items-center rounded-md px-2.5 font-medium underline-offset-4 hover:text-foreground hover:underline ${focusRing} ${
+                  item.match(pathname) ? "text-foreground" : ""
+                }`}
+              >
                 {item.label}
               </Link>
             ))}
-            <Link href="/login" className="flex min-h-11 items-center px-1 underline-offset-4 hover:underline">
+            <Link href="/login" className={`flex min-h-11 items-center rounded-md px-2.5 font-medium underline-offset-4 hover:text-foreground hover:underline ${focusRing}`}>
               Sign in
             </Link>
-            <Link href="/privacy" className="flex min-h-11 items-center px-1 underline-offset-4 hover:underline">Privacy</Link>
-            <Link href="/terms" className="flex min-h-11 items-center px-1 underline-offset-4 hover:underline">Terms</Link>
-            <Link href="/mentions-legales" className="flex min-h-11 items-center px-1 underline-offset-4 hover:underline">Mentions légales</Link>
+            <Link href="/privacy" className={`flex min-h-11 items-center rounded-md px-2.5 font-medium underline-offset-4 hover:text-foreground hover:underline ${focusRing}`}>Privacy</Link>
+            <Link href="/terms" className={`flex min-h-11 items-center rounded-md px-2.5 font-medium underline-offset-4 hover:text-foreground hover:underline ${focusRing}`}>Terms</Link>
+            <Link href="/mentions-legales" className={`flex min-h-11 items-center rounded-md px-2.5 font-medium underline-offset-4 hover:text-foreground hover:underline ${focusRing}`}>Mentions légales</Link>
           </nav>
-          <p>
+          <p className="tnum mx-auto max-w-3xl leading-relaxed">
             Not financial advice. Past momentum is not a prediction. You can lose money. No profit is
             promised anywhere in this app. Your Real account is read-only by default, Demo is
             optional, paper trading places no real orders, and live trading is OFF. Research note: Wang et al. arXiv 2611.19530 — 0 of 91 LLM trading-agent runs had
@@ -270,11 +312,15 @@ export function AppShell({ children }: { children: ReactNode }) {
         </footer>
       </main>
 
+      {/* Mobile bottom nav: every destination is a full-height target
+          (56px, above the 44px minimum) with the safe-area inset kept
+          clear of the home indicator. Active = accent bar + filled
+          surface + semibold label, never colour alone. */}
       <nav
         className="fixed bottom-0 left-0 right-0 z-40 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
         aria-label="Main"
       >
-        <ul className="flex justify-around text-xs">
+        <ul className="flex justify-around">
           {mobileNav.map((item) => {
             const active = item.match(pathname);
             return (
@@ -282,11 +328,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <Link
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`flex min-h-14 flex-col items-center justify-center gap-0.5 border-t-2 px-1 py-1 ${
-                    active ? "border-accent font-bold" : "border-transparent text-muted-foreground"
+                  className={`flex min-h-14 flex-col items-center justify-center gap-1 border-t-2 px-1 py-1.5 text-[11px] leading-tight motion-safe:transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${
+                    active
+                      ? "border-accent bg-secondary/70 font-bold text-foreground"
+                      : "border-transparent font-medium text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  <item.icon className="size-5" aria-hidden="true" />
+                  <item.icon className={`size-5 ${active ? "text-accent" : ""}`} aria-hidden="true" />
                   {item.label}
                 </Link>
               </li>

@@ -99,7 +99,13 @@ export function normalizeOrbCounts(
       ...EXTRA_COLORS[i % EXTRA_COLORS.length],
     });
   });
-  return { entries, total: entries.reduce((a, e) => a + e.count, 0) };
+  const summed = entries.reduce((a, e) => a + e.count, 0);
+  // A counts object carrying only `all` has no breakdown to draw; show
+  // the one honest total instead of seven false zeros.
+  if (summed === 0 && cleanCount(counts.all) > 0) {
+    return normalizeOrbCounts(null, counts.all);
+  }
+  return { entries, total: summed };
 }
 
 /**
@@ -218,6 +224,7 @@ function StaticOrb({
             key={entry.id} cx={cx} cy={cy} r={122} fill="none" strokeWidth={26}
             stroke={theme === "dark" ? entry.colorDark : entry.colorLight}
             opacity={highlighted && highlighted !== entry.id ? 0.18 : 0.9}
+            className="transition-opacity duration-200 motion-reduce:transition-none"
           />
         ) : (
           <path
@@ -227,6 +234,7 @@ function StaticOrb({
             strokeWidth={highlighted === entry.id ? 34 : 26}
             stroke={theme === "dark" ? entry.colorDark : entry.colorLight}
             opacity={highlighted && highlighted !== entry.id ? 0.18 : 0.9}
+            className="transition-opacity duration-200 motion-reduce:transition-none"
           />
         ),
       )}
@@ -302,13 +310,13 @@ export function GateRings({
             fill="none"
             strokeWidth={i === 0 && list.length > 0 ? 7 : 5}
             strokeLinecap="round"
-            className={
+            className={`motion-reduce:[transition:none] ${
               neutral
                 ? "stroke-muted-foreground/35"
                 : passed
                   ? "stroke-up"
                   : "stroke-down"
-            }
+            }`}
             strokeDasharray={
               neutral
                 ? "3 6"
@@ -317,6 +325,7 @@ export function GateRings({
                   : undefined
             }
             transform={`rotate(-90 100 100)`}
+            // Reduced-motion users get the state change with no sweep.
             style={{ transition: "stroke-dasharray 240ms ease, stroke 240ms ease" }}
           />
         );
@@ -354,9 +363,11 @@ export type UniverseOrbProps = {
   scanned?: number;
   /** Symbols actually priced in the latest scan (outer coverage arc). */
   available?: number;
+  /** Scan failed with no data: say unavailable, not "checking" forever. */
+  unavailable?: boolean;
 };
 
-export default function UniverseOrb({ counts, total, universeTotal, scanned, available }: UniverseOrbProps) {
+export default function UniverseOrb({ counts, total, universeTotal, scanned, available, unavailable }: UniverseOrbProps) {
   const countsKnown = Boolean(counts && Object.keys(counts).length > 0);
   const theme = useUi((s) => s.theme);
   const { entries, total: catalogueTotal } = useMemo(
@@ -432,118 +443,167 @@ export default function UniverseOrb({ counts, total, universeTotal, scanned, ava
   const showScene = !blocked && !failed && visible && idle;
   const classCount = entries.filter((e) => e.count > 0).length;
 
+  // One decimal, never rounded up to a false 100% (or down to 0%).
+  const coveragePct =
+    coverage === null ? null : coverage >= 1 ? "100" : (coverage * 100).toFixed(1);
+
   return (
     <section
       ref={rootRef}
       aria-label="Market catalogue coverage"
-      className="grid items-center gap-4 sm:grid-cols-[minmax(0,1fr)_15rem]"
+      className="@container rounded-xl border bg-card p-5 text-card-foreground shadow-sm"
     >
-      <div className="relative mx-auto h-[260px] w-full max-w-[420px] sm:h-[320px] lg:h-[360px]">
-        <div
-          className={sceneReady && showScene ? "opacity-0" : "opacity-100"}
-          aria-hidden="true"
-        >
-          <StaticOrb
-            entries={entries}
-            total={catalogueTotal}
-            coverage={coverage}
-            highlighted={highlighted}
-            theme={theme}
-          />
+      <div className="grid items-center gap-4 @md:grid-cols-[minmax(0,1fr)_15rem]">
+        <div className="relative mx-auto h-[240px] w-full max-w-[420px] @md:h-[300px]">
+          <div
+            className={`transition-opacity duration-200 motion-reduce:transition-none ${
+              sceneReady && showScene ? "opacity-0" : "opacity-100"
+            }`}
+            aria-hidden="true"
+          >
+            <StaticOrb
+              entries={entries}
+              total={catalogueTotal}
+              coverage={coverage}
+              highlighted={highlighted}
+              theme={theme}
+            />
+          </div>
+          {showScene && (
+            <UniverseOrbScene
+              entries={entries}
+              highlighted={highlighted}
+              paused={paused}
+              theme={theme}
+              coverage={coverage}
+              onReady={() => setSceneReady(true)}
+              onFail={() => {
+                setFailed(true);
+                setSceneReady(false);
+              }}
+            />
+          )}
         </div>
-        {showScene && (
-          <UniverseOrbScene
-            entries={entries}
-            highlighted={highlighted}
-            paused={paused}
-            theme={theme}
-            coverage={coverage}
-            onReady={() => setSceneReady(true)}
-            onFail={() => {
-              setFailed(true);
-              setSceneReady(false);
-            }}
-          />
-        )}
-      </div>
 
-      <div className="min-w-0">
-        <h2 className="text-base font-semibold">
-          Catalogue coverage
-        </h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {countsKnown ? `${catalogueTotal.toLocaleString()} symbols` : "Checking the catalogue…"} across {classCount} asset{" "}
-          {classCount === 1 ? "class" : "classes"}
-          {available != null && coverage !== null
-            ? ` — ${scanned != null ? `${cleanCount(scanned).toLocaleString()} scanned, ` : ""}${Math.min(cleanCount(available), catalogueTotal).toLocaleString()} priced in the latest scan.`
-            : "."}{" "}
-          Catalogue coverage, not live prices.
-        </p>
-        <ul className="mt-3 space-y-1" aria-label="Catalogue by asset class">
-          {entries.map((entry) => (
-            <li key={entry.id}>
+        <div className="min-w-0">
+          <h2 className="text-base font-semibold">
+            Catalogue coverage
+          </h2>
+          {entries.length === 0 ? (
+            <div className="mt-3 rounded-lg border border-dashed p-4 text-sm" role="status">
+              <p className="font-medium">
+                {unavailable ? "Catalogue counts unavailable" : "Checking the catalogue…"}
+              </p>
+              <p className="mt-1 text-muted-foreground">
+                {unavailable
+                  ? "The scan could not be loaded, so no breakdown is drawn and no counts are guessed."
+                  : "No counts have loaded yet, so no breakdown is drawn. The figures appear here once the scan returns them."}
+              </p>
+            </div>
+          ) : (
+            <>
+              <p className="mt-1 text-sm text-muted-foreground">
+                {countsKnown
+                  ? `${catalogueTotal.toLocaleString()} symbols across ${classCount} asset ${classCount === 1 ? "class" : "classes"}`
+                  : `${catalogueTotal.toLocaleString()} symbols catalogued`}
+                {available != null && coverage !== null
+                  ? ` — ${scanned != null ? `${cleanCount(scanned).toLocaleString()} scanned, ` : ""}${Math.min(cleanCount(available), catalogueTotal).toLocaleString()} priced in the latest scan.`
+                  : "."}{" "}
+                Catalogue coverage, not live prices.
+              </p>
+              {/* Legend for the marks themselves: colour = asset class,
+                  outer ring = priced share. Said once, here, instead of
+                  only inside a selected category. */}
+              <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                <span>Colour = asset class, never performance</span>
+                {coveragePct !== null && (
+                  <span className="tnum">Outer ring = {coveragePct}% priced in the latest scan</span>
+                )}
+              </p>
+              <ul className="mt-3 space-y-1" aria-label="Catalogue by asset class">
+                {entries.map((entry) => {
+                  const share =
+                    catalogueTotal > 0 ? (entry.count / catalogueTotal) * 100 : 0;
+                  const colour = theme === "dark" ? entry.colorDark : entry.colorLight;
+                  return (
+                    <li key={entry.id}>
+                      <button
+                        type="button"
+                        aria-pressed={pinned === entry.id}
+                        onClick={() => setPinned(pinned === entry.id ? null : entry.id)}
+                        onMouseEnter={() => setHovered(entry.id)}
+                        onMouseLeave={() => setHovered(null)}
+                        onFocus={() => setHovered(entry.id)}
+                        onBlur={() => setHovered(null)}
+                        className={`block min-h-11 w-full rounded-md px-2 py-1.5 text-left text-sm transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          highlighted === entry.id ? "bg-accent/15" : "hover:bg-accent/10"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2">
+                          <span
+                            aria-hidden="true"
+                            className="size-2.5 shrink-0 rounded-full"
+                            style={{ backgroundColor: colour }}
+                          />
+                          <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+                          <span className="tnum text-muted-foreground">
+                            {entry.count.toLocaleString()}
+                          </span>
+                          <span className="tnum w-12 text-right text-xs text-muted-foreground">
+                            {share.toFixed(1)}%
+                          </span>
+                        </span>
+                        {/* Share bar: length is the same number as the %
+                            beside it, so size can be compared at a glance
+                            without reading every row. */}
+                        <span aria-hidden="true" className="mt-1.5 block h-1 overflow-hidden rounded-full bg-muted">
+                          <span
+                            className="block h-full rounded-full"
+                            style={{ width: `${share}%`, backgroundColor: colour }}
+                          />
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+              {highlighted && (() => {
+                const entry = entries.find((e) => e.id === highlighted);
+                if (!entry) return null;
+                const share = catalogueTotal > 0 ? (entry.count / catalogueTotal) * 100 : 0;
+                return (
+                  <div className="mt-3 rounded-lg border p-3 text-sm" role="status">
+                    <div className="font-medium">{entry.label}</div>
+                    <p className="mt-1 text-muted-foreground">
+                      {entry.count.toLocaleString()} symbols · {share.toFixed(1)}% of the catalogue.
+                      Colour encodes asset class only, never performance.
+                    </p>
+                    <Link
+                      href={`/markets?category=${encodeURIComponent(entry.id)}`}
+                      className="mt-1 inline-flex min-h-11 items-center rounded font-medium underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      Browse {entry.label} in Markets →
+                    </Link>
+                  </div>
+                );
+              })()}
+              <p className="mt-2 text-xs text-muted-foreground">
+                {showScene ? "Drag the orb to rotate it. " : ""}Select a category for details; the list is the
+                keyboard and screen-reader equivalent of the canvas.
+              </p>
+            </>
+          )}
+          {showScene && (
+            <div className="mt-2">
               <button
                 type="button"
-                aria-pressed={pinned === entry.id}
-                onClick={() => setPinned(pinned === entry.id ? null : entry.id)}
-                onMouseEnter={() => setHovered(entry.id)}
-                onMouseLeave={() => setHovered(null)}
-                onFocus={() => setHovered(entry.id)}
-                onBlur={() => setHovered(null)}
-                className={`flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                  highlighted === entry.id ? "bg-accent/15" : "hover:bg-accent/10"
-                }`}
+                aria-pressed={paused}
+                onClick={() => setPaused(!paused)}
+                className="min-h-11 rounded-md border border-input px-3 text-sm transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <span
-                  aria-hidden="true"
-                  className="size-2.5 shrink-0 rounded-full"
-                  style={{
-                    backgroundColor:
-                      theme === "dark" ? entry.colorDark : entry.colorLight,
-                  }}
-                />
-                <span className="min-w-0 flex-1 truncate">{entry.label}</span>
-                <span className="tabular-nums text-muted-foreground">
-                  {entry.count.toLocaleString()}
-                </span>
+                {paused ? "Resume motion" : "Pause motion"}
               </button>
-            </li>
-          ))}
-        </ul>
-        {highlighted && (() => {
-          const entry = entries.find((e) => e.id === highlighted);
-          if (!entry) return null;
-          const share = catalogueTotal > 0 ? (entry.count / catalogueTotal) * 100 : 0;
-          return (
-            <div className="mt-3 rounded-lg border p-3 text-sm" role="status">
-              <div className="font-medium">{entry.label}</div>
-              <p className="mt-1 text-muted-foreground">
-                {entry.count.toLocaleString()} symbols · {share.toFixed(1)}% of the catalogue.
-                Colour encodes asset class only, never performance.
-              </p>
-              <Link
-                href={`/markets?category=${encodeURIComponent(entry.id)}`}
-                className="mt-2 inline-flex min-h-11 items-center font-medium underline underline-offset-4"
-              >
-                Browse {entry.label} in Markets →
-              </Link>
             </div>
-          );
-        })()}
-        <p className="mt-2 text-xs text-muted-foreground">
-          {showScene ? "Drag the orb to rotate it. " : ""}Select a category for details; the list is the
-          keyboard and screen-reader equivalent of the canvas.
-        </p>
-        <div className="mt-2 flex min-h-11 items-center">
-          {showScene && (
-            <button
-              type="button"
-              aria-pressed={paused}
-              onClick={() => setPaused(!paused)}
-              className="min-h-11 rounded-md border border-input px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {paused ? "Resume motion" : "Pause motion"}
-            </button>
           )}
         </div>
       </div>

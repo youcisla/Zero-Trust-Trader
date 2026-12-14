@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, OctagonX, ShieldCheck } from "lucide-react";
 import { api } from "@/lib/client";
@@ -9,14 +10,25 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { friendlyError } from "./format";
 import { EmptyState, ErrorBanner, LoadingState } from "./ui/states";
+import { Skeleton } from "./ui/skeleton";
+
+type RiskState = {
+  killSwitch: boolean;
+  killSwitchReason: string;
+  dailyLossLimitPct: number;
+  maxPositionEur: number;
+};
 
 export function RiskPanel() {
   const qc = useQueryClient();
-  const { data, error: riskError } = useQuery({
+  const { data, error: riskError, refetch, isFetching } = useQuery({
     queryKey: ["risk"],
-    queryFn: () => api<{ risk: { killSwitch: boolean; killSwitchReason: string; dailyLossLimitPct: number; maxPositionEur: number } }>("/api/risk"),
+    queryFn: () => api<{ risk: RiskState }>("/api/risk"),
     refetchInterval: 30_000,
   });
+  // Turning the kill-switch ON is the safe direction, so it happens at
+  // once. Turning it OFF lets paper trading run again, so that asks first.
+  const [confirmingOff, setConfirmingOff] = useState(false);
   const toggle = useMutation({
     mutationFn: (on: boolean) =>
       api("/api/risk", {
@@ -25,43 +37,136 @@ export function RiskPanel() {
         body: JSON.stringify({ kill_switch: on, reason: on ? "Manual stop from the dashboard" : "" }),
       }),
     onSuccess: () => {
+      setConfirmingOff(false);
       qc.invalidateQueries({ queryKey: ["risk"] });
       qc.invalidateQueries({ queryKey: ["status"] });
       qc.invalidateQueries({ queryKey: ["activity"] });
     },
   });
   const risk = data?.risk;
+  // If the switch is turned off elsewhere, a stale confirmation panel
+  // must not reappear the next time it is turned on.
+  if (risk && !risk.killSwitch && confirmingOff) setConfirmingOff(false);
   return (
     <Card id="risk">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <ShieldCheck className="size-5" /> Risk — kill-switch
+          <ShieldCheck className="size-5" aria-hidden="true" /> Risk — kill-switch
         </CardTitle>
         <CardDescription>
-          {risk
-            ? `Daily loss limit −${risk.dailyLossLimitPct}% · max paper position €${risk.maxPositionEur}. `
-            : riskError
-              ? "Risk limits could not be loaded. Their state is unknown, so the app does not guess it. "
-              : "Checking risk limits… "}
-          The kill-switch disables paper trading too. Risk has the final veto — no agent can override it.
+          Paper trading · no real orders. The kill-switch disables paper trading too. Risk has
+          the final veto — no agent can override it. With the kill-switch on, or a position over
+          the max below, the answer is NO_TRADE.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-wrap items-center gap-3">
-        <Badge variant={!risk ? "secondary" : risk.killSwitch ? "down" : "up"}>
-          Kill-switch: {!risk ? "Checking…" : risk.killSwitch ? "ON — trading disabled" : "OFF"}
-        </Badge>
-        {risk?.killSwitch && <span className="text-sm text-muted-foreground">{risk.killSwitchReason}</span>}
-        <Button
-          variant={risk?.killSwitch ? "default" : "destructive"}
-          size="sm"
-          className="min-h-11"
-          disabled={toggle.isPending || !risk}
-          onClick={() => toggle.mutate(!risk?.killSwitch)}
-        >
-          <OctagonX /> {!risk ? "Checking…" : risk.killSwitch ? "Turn kill-switch OFF" : "Turn kill-switch ON"}
-        </Button>
+      <CardContent className="space-y-4">
+        {/* The badge sits in the same place in every state. Unknown is
+            labelled unknown, never dressed up as OFF or as checking. */}
+        <div className="flex flex-wrap items-center gap-3">
+          <Badge variant={!risk ? "secondary" : risk.killSwitch ? "down" : "up"}>
+            Kill-switch:{" "}
+            {!risk
+              ? riskError
+                ? "Unknown"
+                : "Checking…"
+              : risk.killSwitch
+                ? "ON — trading disabled"
+                : "OFF"}
+          </Badge>
+          {risk && (
+            <p className="min-w-0 flex-1 text-sm text-muted-foreground" aria-live="polite">
+              {risk.killSwitch
+                ? `Paper trading is stopped${risk.killSwitchReason ? ` (${risk.killSwitchReason})` : ""}. Decisions still run, but every BUY is vetoed.`
+                : "Paper trading can run, inside the limits below. Real money is never touched from here."}
+            </p>
+          )}
+        </div>
+        {!risk && !riskError && (
+          <LoadingState label="Checking risk limits…">
+            <Skeleton className="h-4 w-2/3" /><Skeleton className="h-4 w-1/2" />
+          </LoadingState>
+        )}
+        {riskError && (
+          <ErrorBanner
+            message={`Risk limits could not be loaded: ${friendlyError(riskError, "the risk check failed.")} ${risk ? "The limits below are the last ones loaded and may be stale." : "Their state is unknown, so nothing here guesses it, and the kill-switch cannot be changed until the check succeeds."}`}
+            onRetry={() => refetch()}
+            retryLabel={isFetching ? "Trying again…" : "Try again"}
+          />
+        )}
+        {risk && (
+          <>
+            <dl className="grid gap-x-6 gap-y-3 border-t pt-3 sm:grid-cols-2">
+              <div>
+                <dt className="text-xs font-medium text-muted-foreground">Daily loss limit</dt>
+                <dd className="tnum mt-0.5 text-xl font-semibold">−{risk.dailyLossLimitPct}%</dd>
+                <p className="text-xs text-muted-foreground">
+                  Stated, not yet enforced: there is no server-side paper P&amp;L to measure it
+                  against, so this limit alone does not stop buys today.
+                </p>
+              </div>
+              <div>
+                <dt className="text-xs font-medium text-muted-foreground">Max paper position</dt>
+                <dd className="tnum mt-0.5 text-xl font-semibold">
+                  {risk.maxPositionEur.toLocaleString(undefined, { style: "currency", currency: "EUR", maximumFractionDigits: 0 })}
+                </dd>
+                <p className="text-xs text-muted-foreground">
+                  Enforced: a paper position larger than this is vetoed, whatever the AI votes
+                  say.
+                </p>
+              </div>
+            </dl>
+            {confirmingOff && risk.killSwitch ? (
+              <div className="rounded-lg border border-warn/50 p-3 text-sm" role="group" aria-label="Confirm turning the kill-switch off">
+                <p>
+                  Turn the kill-switch off? Paper trading can run again, inside the limits above.
+                  Still no real orders.
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button
+                    size="sm"
+                    className="min-h-11"
+                    disabled={toggle.isPending}
+                    onClick={() => toggle.mutate(false)}
+                  >
+                    {toggle.isPending ? "Turning off…" : "Yes, turn it off"}
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="min-h-11"
+                    disabled={toggle.isPending}
+                    onClick={() => setConfirmingOff(false)}
+                  >
+                    Keep it on
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button
+                variant={risk.killSwitch ? "outline" : "destructive"}
+                size="sm"
+                className="min-h-11"
+                disabled={toggle.isPending || !risk}
+                aria-describedby="kill-switch-note"
+                onClick={() => (risk.killSwitch ? setConfirmingOff(true) : toggle.mutate(true))}
+              >
+                <OctagonX aria-hidden="true" />{" "}
+                {toggle.isPending
+                  ? "Turning on…"
+                  : risk.killSwitch
+                    ? "Turn kill-switch OFF"
+                    : "Turn kill-switch ON"}
+              </Button>
+            )}
+            <p id="kill-switch-note" className="text-xs text-muted-foreground">
+              {risk.killSwitch
+                ? "Turning it off asks for confirmation first."
+                : "Turning it on stops paper trading straight away. You can turn it back off here."}
+            </p>
+          </>
+        )}
         {toggle.isError && (
-          <p className="w-full text-sm text-destructive" role="alert">
+          <p className="text-sm text-destructive" role="alert">
             {friendlyError(toggle.error, "The kill-switch could not be changed. You may need to sign in with eToro first.")}
           </p>
         )}
@@ -76,14 +181,17 @@ export function ActivityFeed() {
     queryFn: () => api<{ activity: ActivityEntry[]; count: number }>("/api/activity"),
     refetchInterval: 30_000,
   });
+  const shown = data?.activity.slice(0, 12) ?? [];
+  const total = data?.count ?? data?.activity.length ?? 0;
   return (
     <Card id="activity">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Activity className="size-5" /> Activity — audit log
+          <Activity className="size-5" aria-hidden="true" /> Activity — audit log
         </CardTitle>
         <CardDescription>
-          Every scan, decision, trade and risk change, newest first. A decision can be replayed from this log alone.{isFetching && !isLoading ? " Refreshing…" : ""}
+          Every scan, decision, trade and risk change, newest first. A decision can be replayed
+          from this log alone.{isFetching && !isLoading ? " Refreshing…" : ""}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-2 text-sm">
@@ -94,14 +202,32 @@ export function ActivityFeed() {
             onRetry={() => refetch()} />
         )}
         {data?.activity.length === 0 && (
-          <EmptyState title="No activity yet">Ask the AI about a ticker or record a paper trade and it will appear here.</EmptyState>
+          <EmptyState title="No activity yet">
+            Ask the AI about a ticker or record a paper trade and it will appear here, with the
+            reason behind it.
+          </EmptyState>
         )}
-        {data?.activity.slice(0, 12).map((a, i) => (
-          <div key={`${a.ts}-${i}`} className="flex gap-2">
-            <time dateTime={a.ts} className="shrink-0 text-muted-foreground tnum">{new Date(a.ts).toLocaleString()}</time>
-            <span><strong className="capitalize">{a.kind}:</strong> {a.message}</span>
-          </div>
-        ))}
+        {shown.length > 0 && (
+          <>
+            <ol className="divide-y">
+              {shown.map((a, i) => (
+                <li key={`${a.ts}-${i}`} className="flex flex-col gap-0.5 py-2 sm:flex-row sm:gap-3">
+                  <time dateTime={a.ts} className="tnum shrink-0 text-xs leading-5 text-muted-foreground sm:w-40">
+                    {new Date(a.ts).toLocaleString()}
+                  </time>
+                  <span className="min-w-0 break-words">
+                    <strong className="capitalize">{a.kind}:</strong> {a.message}
+                  </span>
+                </li>
+              ))}
+            </ol>
+            {total > shown.length && (
+              <p className="tnum text-xs text-muted-foreground">
+                Showing the newest {shown.length} of {total} entries.
+              </p>
+            )}
+          </>
+        )}
       </CardContent>
     </Card>
   );

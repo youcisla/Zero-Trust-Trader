@@ -35,13 +35,14 @@ test("false-zero: no owned component coerces missing momentum/counts to 0", () =
     assert.ok(!/n_decisions \?\? 0/.test(body), `${p}: n_decisions ?? 0 invents a count`);
   }
   const strat = read("src/components/StrategyChooser.tsx");
-  assert.ok(strat.includes('pct == null ? "—"'), "missing momentum renders —");
+  assert.ok(strat.includes("pct == null ? ("), "missing momentum branch");
+  assert.ok(strat.includes("momentum unknown, "), "missing momentum named for AT, rendered —");
   assert.ok(strat.includes("const known ="), "missing momentum excluded from bar scale");
   const dash = read("src/components/Dashboard.tsx");
   assert.ok(dash.includes("top.momentumPct != null"), "no up/down arrow for unknown momentum");
   assert.ok(!dash.includes("bottom?.ticker}"), "weakest line never prints undefined");
   const ev = read("src/components/EvidencePanel.tsx");
-  assert.ok(ev.includes("an unknown number of"), "ephemeral count unknown, not 0");
+  assert.ok(ev.includes("An unknown number of"), "ephemeral count unknown, not 0");
 });
 
 test("false-zero: chart change is null (not 0% up) with <2 bars or zero base", () => {
@@ -49,8 +50,8 @@ test("false-zero: chart change is null (not 0% up) with <2 bars or zero base", (
   assert.ok(chart.includes("candles[0].close !== 0"), "zero base cannot yield Infinity%");
   assert.ok(/: null;/.test(chart), "unknown change stays null");
   assert.ok(chart.includes("change != null &&"), "change chip omitted when unknown");
-  assert.ok(chart.includes('change != null ? `, ${change >= 0 ? "up" : "down"}'),
-    "aria-label makes no direction claim when change is unknown");
+  assert.ok(chart.includes('change != null ? `, ${change > 0 ? "up" : change < 0 ? "down" : "unchanged"}'),
+    "aria-label makes no direction claim when change is unknown or zero");
   assert.ok(!chart.includes(": 0;\n  const digits"), "old false-zero change removed");
 });
 
@@ -80,7 +81,7 @@ test("states: shared LoadingState; panels use skeleton/error/empty, not bare tex
 test("freshness: dated as-of/fetched stamps + refreshing + stale-on-error labels", () => {
   const uni = read("src/components/UniverseBrowser.tsx");
   assert.ok(uni.includes("new Date(data.as_of).toLocaleString()"), "universe stamp has date, not time only");
-  assert.ok(uni.includes("refreshing now…") && uni.includes("it may be stale"));
+  assert.ok(uni.includes("Refreshing…") && uni.includes("it may be stale"));
   const port = read("src/components/PortfolioPanel.tsx");
   assert.ok(port.includes("Fetched from eToro at {new Date(data.fetched_at).toLocaleString()}"));
   assert.ok(port.includes("Refreshing…") && port.includes('aria-live="polite"'));
@@ -112,18 +113,18 @@ test("focus + targets: rings on links/summaries/regions, 44px controls", () => {
     assert.ok(body.includes(`overflow-x-auto rounded-md ${RING}`), `${p}: scroll region ring`);
   }
   const uni = read("src/components/UniverseBrowser.tsx");
-  assert.ok(uni.includes('id="universe-q"') && uni.includes("h-11 min-w-0 flex-1"), "search 44px");
+  assert.ok(uni.includes('id="universe-q"') && uni.includes("h-11 w-full min-w-0"), "search 44px");
   assert.ok(uni.includes("h-11 rounded-md border border-input bg-background"), "sort 44px");
-  assert.ok(uni.includes("tnum inline-flex min-h-11 items-center"), "symbol button 44px");
+  assert.ok(uni.includes("inline-flex min-h-11 items-center"), "symbol button 44px");
   assert.ok(read("src/components/AiPanel.tsx").includes("h-11 w-40"), "AI ticker input 44px");
 });
 
 test("tabular: counts, pagination, pending and cash lines use .tnum", () => {
   const uni = read("src/components/UniverseBrowser.tsx");
-  assert.ok(uni.includes('<span className="tnum">{data.counts[id].toLocaleString()}</span>'),
+  assert.ok(uni.includes('<span className="tnum opacity-70">{data.counts[id].toLocaleString()}</span>'),
     "category counts tabular (and a real 0 count is shown, not hidden)");
   assert.ok(uni.includes("data?.counts[id] != null"), "zero count is data, not absence");
-  assert.ok(uni.includes('<span className="tnum">Page {data.page}'), "pagination tabular");
+  assert.ok(uni.includes('<span className="tnum" aria-live="polite">Page {data.page}'), "pagination tabular");
   const port = read("src/components/PortfolioPanel.tsx");
   assert.ok(port.includes('className="tnum text-xs text-muted-foreground">{s.pendingOrders}'));
   assert.ok(port.includes('<caption className="sr-only">'), "positions table caption (UX-18 slice)");

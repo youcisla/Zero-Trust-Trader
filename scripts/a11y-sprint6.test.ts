@@ -30,13 +30,16 @@ const RING = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring
 function classAfter(marker: string): string {
   const at = body.indexOf(marker);
   assert.ok(at >= 0, `marker not found: ${marker}`);
-  const m = body.slice(at, at + 400).match(/className="([^"]*)"/);
+  const m = body.slice(at, at + 900).match(/className="([^"]*)"/);
   assert.ok(m, `no className after: ${marker}`);
   return m[1];
 }
 
 test("UX-15 slice: sort select has the same focus ring as the search input", () => {
-  assert.ok(body.includes('<label className="sr-only" htmlFor="universe-sort">Sort</label>'));
+  // The sort label is visible now ("Sort this page"), not sr-only: a
+  // sighted user gets the same name a screen reader does.
+  assert.ok(body.includes('<label htmlFor="universe-sort" className="mb-1 block text-xs font-medium">'));
+  assert.ok(flat.includes("Sort this page"));
   assert.ok(classAfter('id="universe-sort"').includes(RING), "sort select missing focus ring");
   assert.ok(classAfter('id="universe-q"').includes(RING), "search input missing focus ring");
   // Same height as the search input beside it — one control row, one size
@@ -57,15 +60,15 @@ test("UX-15 slice: no focusable element in UniverseBrowser drops its outline wit
       assert.ok(c.includes("focus-visible:ring-2"), `outline removed without ring: ${c}`);
     }
   }
-  const region = body.match(/className="([^"]*)" tabIndex=\{0\} role="region" aria-label="Market universe table"/);
+  const region = body.match(/className="([^"]*)"\s+tabIndex=\{0\}\s+role="region"\s+aria-label="Market universe table"/);
   assert.ok(region?.[1].includes(RING), "keyboard-focusable table scroll region missing focus ring");
-  assert.ok(body.includes('tabIndex={0} role="region" aria-label="Market universe table"'));
+  assert.ok(flat.includes('tabIndex={0} role="region" aria-label="Market universe table"'));
   assert.ok(!/tabIndex=\{[1-9]/.test(body), "positive tabIndex breaks natural tab order");
 });
 
 test("UX-18 slice: universe table has an sr-only caption with page, count, provenance, action", () => {
   const captionAt = body.indexOf("<caption");
-  const theadAt = body.indexOf("<thead>");
+  const theadAt = body.indexOf("<thead");
   assert.ok(captionAt >= 0, "table caption missing");
   assert.ok(captionAt < theadAt, "caption must be the table's first child, before <thead>");
   assert.ok(classAfter("<caption").includes("sr-only"), "caption stays screen-reader-only (no visual duplicate)");

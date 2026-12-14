@@ -57,6 +57,29 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
   const fitKeyRef = useRef<string>("");
   const [chartReady, setChartReady] = useState(0);
   const [ohlc, setOhlc] = useState<string>("");
+  // The symbol field edits locally and commits on Enter/blur. Writing the
+  // store per keystroke fought the /decide/[symbol] URL prop (the field
+  // reverted to the URL symbol mid-word) and fired a history query for
+  // every partial ticker.
+  const [symbolInput, setSymbolInput] = useState(ticker);
+  const [prevTicker, setPrevTicker] = useState(ticker);
+  if (prevTicker !== ticker) {
+    setPrevTicker(ticker);
+    setSymbolInput(ticker);
+    // A crosshair readout belongs to the old symbol/timeframe; never
+    // show it under the new one.
+    setOhlc("");
+  }
+  const [prevTimeframe, setPrevTimeframe] = useState(timeframe);
+  if (prevTimeframe !== timeframe) {
+    setPrevTimeframe(timeframe);
+    setOhlc("");
+  }
+  const commitSymbol = () => {
+    const next = symbolInput.trim().toUpperCase();
+    if (next && next !== ticker) setTicker(next);
+    else setSymbolInput(ticker);
+  };
 
   const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["history", ticker, timeframe],
@@ -84,6 +107,8 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
     const host = hostRef.current;
     if (!host) return;
     let disposed = false;
+    let motion: MediaQueryList | null = null;
+    let onMotionChange: (() => void) | null = null;
     (async () => {
       const { createChart, CandlestickSeries, HistogramSeries, LineSeries, ColorType, CrosshairMode } =
         await import("lightweight-charts");
@@ -102,6 +127,13 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
           horzLines: { color: PALETTE.dark.grid },
         },
         crosshair: { mode: CrosshairMode.Normal },
+        // Inertial scrolling is motion the user did not ask for twice:
+        // off under prefers-reduced-motion (mouse kinetic stays off,
+        // as upstream defaults it).
+        kineticScroll: {
+          touch: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+          mouse: false,
+        },
         rightPriceScale: { borderVisible: false },
         timeScale: { borderVisible: false },
       });
@@ -118,6 +150,12 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
           : "");
       });
       refsRef.current = { chart, candles: candleSeries, volume, ema50, ema200 };
+      motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      onMotionChange = () =>
+        chart.applyOptions({ kineticScroll: { touch: !motion?.matches, mouse: false } });
+      if (typeof motion.addEventListener === "function") {
+        motion.addEventListener("change", onMotionChange);
+      }
       setChartReady((n) => n + 1);
     })().catch(() => {
       // Chart chunk failed to load (e.g. stale shell after a deploy):
@@ -127,6 +165,9 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
     });
     return () => {
       disposed = true;
+      if (motion && onMotionChange && typeof motion.removeEventListener === "function") {
+        motion.removeEventListener("change", onMotionChange);
+      }
       refsRef.current?.chart.remove();
       refsRef.current = null;
     };
@@ -178,60 +219,110 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
     }
   }, [candles, ticker, timeframe, theme, chartReady]);
 
+  const stale = Boolean(error) && candles.length >= 2;
+  const refreshing = isFetching && !isLoading;
+
   return (
     <Card id="chart">
       <CardHeader>
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <CardTitle>
-              {ticker}
-              {last && <span className="tnum ml-2">{formatPrice(ticker, last.close, digits)}</span>}
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+          <div className="min-w-0">
+            <CardTitle className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xl">
+              <span>{ticker}</span>
+              {last && <span className="tnum">{formatPrice(ticker, last.close, digits)}</span>}
               {change != null && (
-                <span className={`tnum ml-2 text-base ${change >= 0 ? "text-up" : "text-down"}`}>
-                  {change >= 0 ? "↑" : "↓"} {fmtPct(change)} ({timeframe})
+                <span
+                  className={`tnum inline-flex items-center gap-1 self-center rounded-full border px-2 py-0.5 text-sm font-medium ${
+                    change > 0 ? "border-up/40 text-up" : change < 0 ? "border-down/40 text-down" : "border-border text-muted-foreground"
+                  }`}
+                >
+                  <span aria-hidden="true">{change > 0 ? "↑" : change < 0 ? "↓" : "→"}</span>
+                  {fmtPct(change)} ({timeframe})
+                </span>
+              )}
+              {stale && (
+                <span className="self-center rounded-full border border-warn/50 px-2 py-0.5 text-xs font-medium text-warn">
+                  Stale — last loaded data
+                </span>
+              )}
+              {refreshing && (
+                <span className="self-center text-xs font-normal text-muted-foreground" aria-live="polite">
+                  Refreshing…
                 </span>
               )}
             </CardTitle>
-            <CardDescription>
+            {/* Legend first (what the marks mean), provenance second
+                (where the numbers came from). Neither is buried in the
+                other any more. */}
+            <ul className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground" aria-label="Chart legend">
+              <li className="flex items-center gap-1.5">
+                <span aria-hidden="true" className="inline-block h-2.5 w-1.5 rounded-[1px] bg-up" />
+                <span aria-hidden="true" className="-ml-1 inline-block h-2.5 w-1.5 rounded-[1px] bg-down" />
+                Candles ↑ green / ↓ red
+              </li>
+              <li className="flex items-center gap-1.5">
+                <span aria-hidden="true" className="inline-block h-0.5 w-4 rounded bg-info" />
+                EMA 50 bars
+              </li>
+              <li className="flex items-center gap-1.5">
+                <span aria-hidden="true" className="inline-block h-0.5 w-4 rounded bg-warn" />
+                EMA 200 bars
+              </li>
+              <li>Volume below</li>
+            </ul>
+            <CardDescription className="mt-1.5 text-xs">
               Change is first-to-last close in this window{data?.currency ? `, prices in ${data.currency}` : ", currency not returned by the source"}.
-              Candles ↑ green / ↓ red · volume below · <span className="text-info">EMA 50 bars</span> ·{" "}
-              <span className="text-warn">EMA 200 bars</span> (bar = this timeframe&apos;s interval, seeded in-window)
+              Bar = this timeframe&apos;s interval; EMAs are seeded in-window.
               {data?.coverage
-                ? ` · ${data.coverage.bars.toLocaleString()} bars · ${data.coverage.first_bar?.slice(0, 10) ?? "?"} → ${data.coverage.last_bar?.slice(0, 10) ?? "?"} · ${data.coverage.interval} · Yahoo Finance`
+                ? ` ${data.coverage.bars.toLocaleString()} bars · ${data.coverage.first_bar?.slice(0, 10) ?? "?"} → ${data.coverage.last_bar?.slice(0, 10) ?? "?"} · ${data.coverage.interval} · Yahoo Finance.`
                 : data
-                  ? ` · ${candles.length} bars · Yahoo Finance, no key`
+                  ? ` ${candles.length} bars · Yahoo Finance, no key.`
                   : ""}
             </CardDescription>
-            <p className="tnum mt-1 min-h-5 text-sm text-muted-foreground">
-              {ohlc || (last ? `O ${last.open.toFixed(digits)}  H ${last.high.toFixed(digits)}  L ${last.low.toFixed(digits)}  C ${last.close.toFixed(digits)}` : "")}
+            <p className="tnum mt-2 inline-flex min-h-8 flex-wrap items-center gap-x-2 rounded-md bg-muted/60 px-2 py-1 text-sm">
+              <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                {ohlc ? "Crosshair" : "Last bar"}
+              </span>
+              <span>
+                {ohlc || (last ? `O ${last.open.toFixed(digits)}  H ${last.high.toFixed(digits)}  L ${last.low.toFixed(digits)}  C ${last.close.toFixed(digits)}` : "—")}
+              </span>
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <label className="sr-only" htmlFor="chart-symbol">Symbol (any of the full catalogue)</label>
-            <input id="chart-symbol" list="chart-symbol-list" value={ticker}
-              onChange={(e) => setTicker(e.target.value.toUpperCase())}
-              placeholder="Any symbol…"
-              className="tnum h-11 w-36 rounded-md border border-input bg-background px-2 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm" />
-            <datalist id="chart-symbol-list">
-              {CHART_SYMBOLS.map((s) => <option key={s} value={s} />)}
-            </datalist>
-            <div className="flex rounded-md border" role="group" aria-label="Timeframe">
-              {FRAMES.map((f) => (
-                <Button key={f} size="sm" aria-pressed={timeframe === f}
-                  variant={timeframe === f ? "default" : "ghost"}
-                  onClick={() => setTimeframe(f)}
-                  className="min-h-11 min-w-11 rounded-none first:rounded-l-md last:rounded-r-md">{f}</Button>
-              ))}
+          <div className="flex flex-wrap items-end gap-2">
+            <div>
+              <label className="mb-1 block text-xs font-medium text-muted-foreground" htmlFor="chart-symbol">
+                Symbol (any of the full catalogue)
+              </label>
+              <input id="chart-symbol" list="chart-symbol-list" value={symbolInput}
+                onChange={(e) => setSymbolInput(e.target.value.toUpperCase())}
+                onBlur={commitSymbol}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") { e.preventDefault(); commitSymbol(); }
+                  if (e.key === "Escape") setSymbolInput(ticker);
+                }}
+                placeholder="Any symbol, then Enter…"
+                className="tnum h-11 w-36 rounded-md border border-input bg-background px-2 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm" />
+              <datalist id="chart-symbol-list">
+                {CHART_SYMBOLS.map((s) => <option key={s} value={s} />)}
+              </datalist>
+            </div>
+            <div>
+              <span className="mb-1 block text-xs font-medium text-muted-foreground" aria-hidden="true">
+                Timeframe
+              </span>
+              <div className="flex rounded-md border" role="group" aria-label="Timeframe">
+                {FRAMES.map((f) => (
+                  <Button key={f} size="sm" aria-pressed={timeframe === f}
+                    variant={timeframe === f ? "default" : "ghost"}
+                    onClick={() => setTimeframe(f)}
+                    className="min-h-11 min-w-11 rounded-none transition-colors motion-reduce:transition-none first:rounded-l-md last:rounded-r-md">{f}</Button>
+                ))}
+              </div>
             </div>
           </div>
         </div>
       </CardHeader>
       <CardContent>
-        {isLoading && (
-          <LoadingState label={`Loading ${ticker} chart…`} className="mb-2">
-            <Skeleton className="h-[380px] w-full" />
-          </LoadingState>
-        )}
         {error && (
           <div className="mb-2">
             <ErrorBanner
@@ -244,15 +335,33 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
             No OHLC data was returned, so nothing is drawn instead of guessing. Try another timeframe or symbol.
           </EmptyState>
         )}
-        <div ref={hostRef} className="h-[380px] w-full" role="img"
-          aria-label={`${ticker} candlestick chart, ${timeframe}${last ? `, last ${formatPrice(ticker, last.close, digits)}` : ", no data"}${change != null ? `, ${change >= 0 ? "up" : "down"} ${fmtPct(change)}` : ""}`} />
+        {/* The frame keeps one height in every state: the loading
+            skeleton overlays it, and with no data to draw it collapses
+            instead of leaving a blank 380px box under the empty or
+            error message. The host stays mounted (hidden) so the
+            chart instance survives; autoSize refits on return. */}
+        <div
+          className={
+            !isLoading && candles.length < 2
+              ? "hidden"
+              : "relative h-[380px] w-full overflow-hidden rounded-lg border bg-background/40"
+          }
+        >
+          <div ref={hostRef} className="h-full w-full" role="img"
+            aria-label={`${ticker} candlestick chart, ${timeframe}${last ? `, last ${formatPrice(ticker, last.close, digits)}` : ", no data"}${change != null ? `, ${change > 0 ? "up" : change < 0 ? "down" : "unchanged"} ${fmtPct(change)}` : ""}`} />
+          {isLoading && (
+            <LoadingState label={`Loading ${ticker} chart…`} className="absolute inset-0">
+              <Skeleton className="h-full w-full rounded-none" />
+            </LoadingState>
+          )}
+        </div>
         <p className="mt-2 text-xs text-muted-foreground">
           TradingView Lightweight Charts library; price history is Yahoo Finance, not
           TradingView data. MAX is daily history from the earliest date Yahoo returns for this symbol
           {data?.coverage ? ` (first bar ${data.coverage.first_bar?.slice(0, 10) ?? "unknown"}, ${data.coverage.gaps_dropped} gap bars dropped, adjusted close ${data.coverage.adjusted_close_available ? "available" : "not returned"})` : ""}
           . Polling refresh, delayed/cached — not a live stream.
           {volumeChange !== null ? ` Volume vs prior 5 bars: ${volumeChange >= 0 ? "↑" : "↓"} ${fmtPct(volumeChange)}.` : ""}
-          {data?.price_as_of ? ` Last bar ${new Date(data.price_as_of).toLocaleString()}.` : ""}{isFetching && !isLoading ? " Refreshing…" : ""}
+          {data?.price_as_of ? ` Last bar ${new Date(data.price_as_of).toLocaleString()}.` : ""}
           {" "}Past performance is not a prediction.
         </p>
         {candles.length > 0 && (
