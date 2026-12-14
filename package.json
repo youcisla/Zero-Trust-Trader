@@ -23,7 +23,7 @@
     "jose": "^6.3.1",
     "lightweight-charts": "^5.4.0",
     "lucide-react": "^1.89.0",
-    "next": "15.5.29",
+    "next": "16.5.1",
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "tailwind-merge": "^3.7.3",
@@ -38,7 +38,7 @@
     "@types/react-dom": "^19",
     "@types/three": "0.187.0",
     "eslint": "^9",
-    "eslint-config-next": "15.5.29",
+    "eslint-config-next": "16.5.1",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

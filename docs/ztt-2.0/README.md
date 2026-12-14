@@ -64,7 +64,7 @@ Scale **0–100 per domain; target ≥95 per applicable domain** (mission
 25–31). No points for unavailable evidence: **Current is not credited
 for an unverified Preview** — until Preview verification and
 independent re-review pass, Current reflects local tests/code only and
-is capped accordingly. Baseline = PR #26. Current = Sprint 5 local verification (PR pending G6; Sprint 1 PR #28 merged 15b816ea, Sprint 2 PR #29 merged 3373d353, Sprint 3 PR #33 merged 1c275f32, Sprint 4 PR #34 merged d3839868). Target = the ≥95 gate bar;
+is capped accordingly. Baseline = PR #26. Current = Sprint 6 local verification (PR pending G6; Sprint 1 PR #28 merged 15b816ea, Sprint 2 PR #29 merged 3373d353, Sprint 3 PR #33 merged 1c275f32, Sprint 4 PR #34 merged d3839868, Sprint 5 PR #35 merged 67b03cf2). Target = the ≥95 gate bar;
 reaching it is a claim that needs production evidence over time, not a
 sprint. **Engineering quality and strategy validity are scored
 separately** — a well-built bot with no measured edge is still a bot
@@ -90,7 +90,7 @@ with no measured edge.
 Why Current is not higher: durable storage is not yet provisioned in
 production (BUY fail-closed until then), Preview/re-review are pending,
 there is no Next.js CI job, legal/licensing questions (REG-01/03/04)
-are unresolved, and 66 of 176 findings remain deferred (176 = every
+are unresolved, and 64 of 176 findings remain deferred (176 = every
 finding ID in the eight audits, RSI-14 excluded as an indicator name). Scores move
 only with evidence: Preview verification, re-review pass, production
 observation.
@@ -113,7 +113,7 @@ read as strategy validity.
 
 - **G0 Evidence** — baseline, inventory, findings register, frozen
   rubrics. IN PROGRESS: register complete against the audits
-  (14 fixed / 96 partial / 66 deferred of 176 after Sprint 5 at last
+  (14 fixed / 98 partial / 64 deferred of 176 after Sprint 6 at last
   count verified at integration; G5 re-review caught
   12 omitted reliability-perf IDs, now added); before/after
   screenshots and full evidence pack still outstanding.
@@ -143,7 +143,7 @@ read as strategy validity.
   eToro sanitiser — see Sprint 3 metrics); **second review BLOCKED on registry reordering; fixes applied (non-decreasing-within-family order, canonical no-whitespace IDs, JWT-shaped correlation rejection, concatenated auth-code redaction); final re-review APPROVE WITH FIXES (docs-only), so G5 passed for Sprint 3**.
 - **G6 Owner authorization** — explicit owner yes to merge/deploy.
   Granted for Sprint 1 PR #28 (merged 15b816ea) and Sprint 2 PR #29 (merged 3373d353), both live verified.
-  Granted for Sprint 3 PR #33 (merged 1c275f32, live verified) and Sprint 4 PR #34 (merged d3839868, live verified). **NOT GRANTED for Sprint 5**: do not merge the Sprint 5 PR. Production-affecting merge
+  Granted for Sprint 3 PR #33 (merged 1c275f32), Sprint 4 PR #34 (merged d3839868) and Sprint 5 PR #35 (merged 67b03cf2), all live verified. **NOT GRANTED for Sprint 6**: do not merge the Sprint 6 PR. Production-affecting merge
   needs implementation → independent review → tests → PR → isolated
   Preview → Preview verification → owner approval → merge → live
   verification, in that order.
@@ -275,3 +275,47 @@ validity still 0, research mode; G2/G3 not passed, G4
 BLOCKED_PENDING_OBSERVATION. Next: adversarial review, PR + Preview,
 owner G6; then wire risk assessor + trace into decision/ledger, join a
 currency source, browser e2e/axe, alert delivery, per-user state.
+
+Sprint 6 metrics (2026-12-14): XQC-SWARM 4 parallel slices — Sprint 5
+review P1 fixes (risk date-axis bounds + no caller-string echo,
+trace prototype-key allowlist, cost garbage kind/symbol fail-closed),
+sanitised decision trace recorded per ledger row + backup validation
+(OBS-02), UniverseBrowser focus rings + table caption (UX-15/18
+deferred->partial). Tests 334 -> 376 at integration. Findings
+14/96/66 -> 14 fixed / 98 partial / 64 deferred. Strategy validity
+still 0, research mode; G2/G3 not passed, G4
+BLOCKED_PENDING_OBSERVATION. Next: adversarial review, PR + Preview,
+owner G6; then wire risk assessor into decision gate, leg latencies,
+currency source, browser e2e/axe, alert delivery, per-user state.
+
+Research applied in Sprint 6 (first twice-daily run, 2026-12-14,
+verified against web sources before implementing): Next.js upgraded
+15.5.29 -> 16.5.1 exact pin (2026-12-15 security patches land on
+16.5.x; 15.x backport unconfirmed — apply the 16.5.x patch release
+when it ships, expedited Preview + G6). DeepSeek alias silently
+moved to V4.1-Flash-1214: direct API has no dated slug (OpenRouter
+slug deepseek/deepseek-v4.1-flash-1214 documented), so ledger rows
+now carry model cohort + prompt v5 split; never pool pre/post-1214
+calibration; tool/computer-use not enabled for votes. AMF
+2026-12-03 crypto-perp CFD classification noted for legal review
+(REG-01/03/04; no perp/CFD product here, paper only). No credible
+alpha; jury value remains questioned — DeepSeek/Jev evaluation vs
+deterministic-only stays in the experiment registry, votes only.
+Research rerun applied/deferred (2026-12-14): already present and
+verified in code — freshness/stale badge, tabular-nums, chart table
+alternative, AI/paper labelling. Applied: exact eToro scope guidance
+real:read + demo:read with money.balance:read verification caution,
+WITHHOLD reason codes for AI abstention. Deferred with reasons:
+aggregate-portfolio/instrument-breakdown + EDGAR/GDELT/FRED layer
+(unverified endpoints/licensing, needs primary docs + owner data
+decision), Promote anytime-valid ledger + Neon-vs-Redis (evaluation
+only, no purchase/migration without owner), DeepSeek json_schema
+(direct API json_object only per research — local strict schema
+stays), MCP hardening (no MCP server in live app), auth receipt
+state machine + LWC a11y plugin (next UI sprint, browser-verified).
+DeepSeek pin correction (2026-12-14): deepseek-chat retired
+2026-07-24 (requests fail, votes were fail-closed/broken); pinned
+deepseek-flash (V4.1-Flash-1214 cohort, new measurement arm, history
+not rewritten), thinking disabled, no temperature/tools. Direct API
+json_object only; strict local schema validation remains the
+json_schema equivalent — do not request unsupported modes.

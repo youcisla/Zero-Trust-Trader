@@ -7,7 +7,14 @@
 // proposed long paper/demo candidate against the existing book:
 // post-trade single-symbol, category and group (sector/theme/bloc)
 // concentration as % of portfolio equity, gross exposure (no
-// leverage), equity-weighted HHI, candidate-vs-held Pearson
+// leverage), equity-weighted HHI. Duplicate rows for one symbol
+// aggregate GROSS (sum of |exposure|): a long/short pair in the
+// same symbol never nets away exposure, HHI or bucket weight, and
+// a zero-net book with gross > 0 is a non-empty book (correlation
+// data required). Category/group checks test the largest bucket
+// anywhere in the post-trade book, not only the candidate's bucket
+// — a pre-existing breach cannot be waved through by adding a
+// candidate elsewhere. Also candidate-vs-held Pearson
 // correlation on aligned daily simple returns (max, gross-weighted
 // average, and the % of equity in the candidate's correlated
 // cluster), and a benchmark regime state (close vs 200-day SMA,
@@ -30,6 +37,14 @@
 // order; any live-trading mode string is invalid input. Missing,
 // stale, misaligned, constant, or otherwise invalid data vetoes —
 // absence of evidence is never treated as diversification.
+// "Daily" date axes must also look daily (Sprint 6): bounded gaps
+// and bounded span per observation, so a sparse or cherry-picked
+// weekly/monthly series cannot pass as daily returns or closes.
+// Detail/error text never echoes caller-supplied strings — only
+// stable internal codes, enum states and derived numbers — so a
+// hostile label, symbol, id or key cannot ride into logs or UI
+// through this assessment. (Shape-validated symbols and the
+// allowlisted benchmark id still appear in structured fields.)
 // Research mode; paper only; `live_trading_enabled: false`.
 
 // ---------------------------------------------------------------------------
@@ -43,9 +58,9 @@
 export type ConcentrationRiskLimits = {
   /** Post-trade gross exposure to one symbol, % of equity. */
   maxSingleSymbolPctOfEquity: number;
-  /** Post-trade gross exposure to the candidate's category, % of equity. */
+  /** Post-trade gross exposure to the largest category bucket, % of equity. */
   maxCategoryPctOfEquity: number;
-  /** Post-trade gross exposure to the candidate's group, % of equity. */
+  /** Post-trade gross exposure to the largest group bucket, % of equity. */
   maxGroupPctOfEquity: number;
   /** Post-trade gross (sum of |exposure|) exposure, % of equity. 100 = no leverage. */
   maxGrossExposurePctOfEquity: number;
@@ -104,6 +119,19 @@ const MAX_AMOUNT_EUR = 1e12;
  *  before `asOf` (covers a long weekend/holiday stretch; anything
  *  older is stale data, not a regime). */
 const MAX_DATA_AGE_DAYS = 7;
+/** Daily-axis shape bounds (Sprint 6, frozen policy like the regime
+ *  thresholds — not caller-overridable). A trading-day axis averages
+ *  ~1.45 calendar days per observation (weekends/holidays) and a
+ *  7-day (crypto) axis 1.0; 1.75 leaves headroom for holiday-heavy
+ *  calendars while rejecting every-other-day (2.0+), weekly (7) or
+ *  monthly sampling dressed as daily. The 10-day single-gap bound
+ *  tolerates genuine long closures (Lunar New Year, Golden Week,
+ *  emergency halts) while rejecting a hole that would smuggle a
+ *  multi-week move in as one "daily" return/close step. */
+export const DATE_AXIS_BOUNDS = Object.freeze({
+  maxGapCalendarDays: 10,
+  maxAverageGapCalendarDays: 1.75,
+});
 const EPS = 1e-9;
 
 // ---------------------------------------------------------------------------
@@ -191,6 +219,10 @@ export type ConcentrationMetrics = {
   largestSymbol: { symbol: string; pctOfEquity: number };
   candidateCategoryPostTradePctOfEquity: number;
   candidateGroupPostTradePctOfEquity: number;
+  /** Largest category/group bucket anywhere post-trade (gross) —
+   *  the values the category/group checks actually test. */
+  largestCategoryPostTradePctOfEquity: number;
+  largestGroupPostTradePctOfEquity: number;
   hhiEquity: number;
   /** 1 / HHI on equity weights; includes the cash remainder's
    *  diluting effect, so it is not a literal position count. */
@@ -258,23 +290,32 @@ function parseIsoDateMs(v: unknown): number | null {
   return ms;
 }
 
-/** Validate a strictly-increasing ISO date axis; returns last date. */
+/** Validate a strictly-increasing ISO date axis; returns last date.
+ *  `checkedWindows` are trailing observation counts whose gap/span
+ *  shape must look daily (DATE_AXIS_BOUNDS): the whole axis for
+ *  returns (every observation feeds the correlation), and the
+ *  trailing volatility/drawdown windows for the benchmark (older
+ *  closes are unused, so a decades-old closure hole there must not
+ *  veto — and dense old data must not dilute a sparse recent tail).
+ *  Error text carries no caller-supplied values. */
 function validateDateAxis(
   dates: unknown,
   name: string,
   minLength: number,
   maxLength: number,
   errors: string[],
+  checkedWindows: readonly number[] = [],
 ): string | null {
   if (!Array.isArray(dates) || dates.length < minLength || dates.length > maxLength) {
     errors.push(`${name} must be an array of ${minLength}..${maxLength} ISO dates`);
     return null;
   }
+  const msAxis: number[] = [];
   let prevMs = -Infinity;
   for (const d of dates) {
     const ms = parseIsoDateMs(d);
     if (ms === null) {
-      errors.push(`${name} contains a non-ISO or unreal date: ${String(d)}`);
+      errors.push(`${name} contains a non-ISO or unreal date`);
       return null;
     }
     if (ms <= prevMs) {
@@ -282,6 +323,29 @@ function validateDateAxis(
       return null;
     }
     prevMs = ms;
+    msAxis.push(ms);
+  }
+  const windows = checkedWindows.length > 0 ? checkedWindows : [msAxis.length];
+  for (const w of new Set(windows.map((x) => Math.min(x, msAxis.length)))) {
+    if (w < 2) continue;
+    const start = msAxis.length - w;
+    for (let i = start + 1; i < msAxis.length; i++) {
+      const gapDays = (msAxis[i] - msAxis[i - 1]) / 86_400_000;
+      if (gapDays > DATE_AXIS_BOUNDS.maxGapCalendarDays) {
+        errors.push(
+          `${name} has a ${gapDays}-calendar-day gap in its trailing ${w} observations (max ${DATE_AXIS_BOUNDS.maxGapCalendarDays}; sparse daily axis fails closed)`,
+        );
+        return null;
+      }
+    }
+    const spanDays = (msAxis[msAxis.length - 1] - msAxis[start]) / 86_400_000;
+    const maxSpanDays = Math.floor(DATE_AXIS_BOUNDS.maxAverageGapCalendarDays * (w - 1));
+    if (spanDays > maxSpanDays) {
+      errors.push(
+        `${name} trailing ${w} observations span ${spanDays} calendar days (max ${maxSpanDays} at ${DATE_AXIS_BOUNDS.maxAverageGapCalendarDays} days/observation; sparse or cherry-picked daily axis fails closed)`,
+      );
+      return null;
+    }
   }
   return dates[dates.length - 1] as string;
 }
@@ -296,9 +360,9 @@ function checkFreshness(
   const lastMs = parseIsoDateMs(lastDate);
   if (lastMs === null) return;
   const ageDays = (asOfMs - lastMs) / 86_400_000;
-  if (ageDays < 0) errors.push(`${name} ends ${lastDate}, after asOf (future data)`);
+  if (ageDays < 0) errors.push(`${name} ends ${-ageDays} days after asOf (future data)`);
   else if (ageDays > MAX_DATA_AGE_DAYS)
-    errors.push(`${name} ends ${lastDate}, ${ageDays} days before asOf (stale, max ${MAX_DATA_AGE_DAYS})`);
+    errors.push(`${name} ends ${ageDays} days before asOf (stale, max ${MAX_DATA_AGE_DAYS})`);
 }
 
 /** Pearson correlation. Throws on invalid/degenerate input rather
@@ -363,9 +427,13 @@ function validateBenchmark(
     errors.push("benchmark is required (regime is assessed even for the first position)");
     return null;
   }
+  // Allowlisted id charset only (covers e.g. ACWI, ACWI-EUR, ^GSPC,
+  // EURUSD=X): the id is returned in the structured regime field,
+  // so quotes/markup/whitespace can never ride through it.
   const id = typeof raw.id === "string" ? raw.id.trim() : "";
-  if (id === "" || id.length > 64 || /\s/.test(id)) {
-    errors.push("benchmark.id must be a canonical non-empty id with no whitespace");
+  const idValid = /^[A-Za-z0-9^][A-Za-z0-9._:/=^-]{0,63}$/.test(id);
+  if (!idValid) {
+    errors.push("benchmark.id must be a canonical allowlisted id (letters, digits, . _ : / = ^ -)");
   }
   const lastDate = validateDateAxis(
     raw.dates,
@@ -373,6 +441,10 @@ function validateBenchmark(
     REGIME_THRESHOLDS.drawdownWindowCloses,
     MAX_BENCHMARK_CLOSES,
     errors,
+    // Shape-check the windows the regime actually reads: the
+    // volatility window (63 returns = 64 closes) and the
+    // drawdown/SMA window (252 closes).
+    [REGIME_THRESHOLDS.volatilityWindowReturns + 1, REGIME_THRESHOLDS.drawdownWindowCloses],
   );
   checkFreshness(lastDate, asOfMs, "benchmark", errors);
   const closes = raw.closes;
@@ -390,7 +462,7 @@ function validateBenchmark(
       return null;
     }
   }
-  if (id === "" || lastDate === null) return null;
+  if (!idValid || lastDate === null) return null;
   return { id, dates: raw.dates as string[], closes: closes as number[] };
 }
 
@@ -464,7 +536,7 @@ export function classifyMarketRegime(
 ): MarketRegime {
   const errors: string[] = [];
   const asOfMs = parseIsoDateMs(asOf);
-  if (asOfMs === null) errors.push(`asOf must be an ISO date YYYY-MM-DD, got ${String(asOf)}`);
+  if (asOfMs === null) errors.push("asOf must be an ISO date YYYY-MM-DD");
   const valid = validateBenchmark(benchmark, asOfMs, errors);
   if (errors.length > 0 || valid === null) {
     throw new RangeError(`risk-concentration: ${errors.join("; ") || "invalid benchmark"}`);
@@ -487,8 +559,11 @@ function resolveLimits(
     return limits;
   }
   for (const [key, value] of Object.entries(raw)) {
-    if (!(key in DEFAULT_CONCENTRATION_RISK_LIMITS)) {
-      errors.push(`limits.${key} is not a known limit (typos fail closed)`);
+    // Object.hasOwn, not `in`: the prototype chain would otherwise
+    // accept "constructor"/"__proto__"/"toString" as known limits.
+    // The unknown key itself is never echoed (caller string).
+    if (!Object.hasOwn(DEFAULT_CONCENTRATION_RISK_LIMITS, key)) {
+      errors.push("limits contains an unknown key (not a known limit; typos fail closed)");
       continue;
     }
     const k = key as keyof ConcentrationRiskLimits;
@@ -551,12 +626,12 @@ export function assessConcentrationRisk(
       : null;
   if (accountMode === null) {
     errors.push(
-      `accountMode must be "paper", "demo" or "real_read_only", got ${String(raw.accountMode)} (there is no live mode)`,
+      "accountMode must be \"paper\", \"demo\" or \"real_read_only\" (there is no live mode)",
     );
   }
 
   const asOfMs = parseIsoDateMs(raw.asOf);
-  if (asOfMs === null) errors.push(`asOf must be an ISO date YYYY-MM-DD, got ${String(raw.asOf)}`);
+  if (asOfMs === null) errors.push("asOf must be an ISO date YYYY-MM-DD");
 
   const equity = raw.portfolioEquityEur;
   if (!isFiniteNumber(equity) || equity <= 0 || equity > MAX_AMOUNT_EUR) {
@@ -564,9 +639,19 @@ export function assessConcentrationRisk(
   }
 
   // Positions: aggregate duplicate symbols (same holding reported in
-  // two buckets must not double-count or split concentration), but
-  // conflicting category/group labels for one symbol are invalid.
-  type Holding = { symbol: string; exposureEur: number; category: string; group: string };
+  // two buckets must not split concentration), but conflicting
+  // category/group labels for one symbol are invalid. Aggregation is
+  // GROSS: grossEur sums |exposure| across duplicate rows, so a
+  // long/short pair in one symbol cannot net its exposure, HHI
+  // weight or bucket weight away. netEur (signed sum) is kept only
+  // for the reported net figure; no check tests net.
+  type Holding = {
+    symbol: string;
+    grossEur: number;
+    netEur: number;
+    category: string;
+    group: string;
+  };
   const holdings = new Map<string, Holding>();
   if (!Array.isArray(raw.positions) || raw.positions.length > MAX_POSITIONS) {
     errors.push(`positions must be an array of at most ${MAX_POSITIONS} rows`);
@@ -589,19 +674,26 @@ export function assessConcentrationRisk(
       const existing = holdings.get(symbol);
       if (existing) {
         if (existing.category !== category || existing.group !== group) {
-          errors.push(`positions for ${symbol} carry conflicting category/group labels`);
+          errors.push("duplicate position rows for one symbol carry conflicting category/group labels");
           continue;
         }
-        existing.exposureEur += p.exposureEur;
+        existing.grossEur += Math.abs(p.exposureEur);
+        existing.netEur += p.exposureEur;
       } else {
-        holdings.set(symbol, { symbol, exposureEur: p.exposureEur, category, group });
+        holdings.set(symbol, {
+          symbol,
+          grossEur: Math.abs(p.exposureEur),
+          netEur: p.exposureEur,
+          category,
+          group,
+        });
       }
     }
-    // A long and short in the same symbol netting to exactly zero is
-    // a closed position, not a holding; anything else stays gross.
-    for (const [symbol, h] of holdings) {
-      if (h.exposureEur === 0) holdings.delete(symbol);
-    }
+    // No zero-net deletion: rows are non-zero by validation, so every
+    // aggregated holding has grossEur > 0 even when netEur is exactly
+    // zero. Such a book is non-empty — it counts toward gross/HHI/
+    // buckets and alignedDailyReturns stays required for it below
+    // (holdings.size > 0), so correlation cannot be assumed away.
   }
 
   // Candidate: long paper buy only.
@@ -613,7 +705,7 @@ export function assessConcentrationRisk(
   if (candSymbol === null) errors.push("candidate.symbol is missing/invalid");
   if (candCategory === null) errors.push("candidate.category is missing/invalid (unknown concentration fails closed)");
   if (candGroup === null) errors.push("candidate.group is missing/invalid (unknown concentration fails closed)");
-  if (cand.side !== "buy") errors.push(`candidate.side must be "buy" (long only), got ${String(cand.side)}`);
+  if (cand.side !== "buy") errors.push('candidate.side must be "buy" (long only)');
   if (!isFiniteNumber(cand.amountEur) || cand.amountEur <= 0 || cand.amountEur > MAX_AMOUNT_EUR) {
     errors.push(`candidate.amountEur must be finite in (0, ${MAX_AMOUNT_EUR}]`);
   }
@@ -624,7 +716,7 @@ export function assessConcentrationRisk(
     candGroup !== null &&
     (heldCandidate.category !== candCategory || heldCandidate.group !== candGroup)
   ) {
-    errors.push(`candidate labels conflict with the existing ${candSymbol} holding`);
+    errors.push("candidate labels conflict with the existing holding of the same symbol");
   }
 
   // Benchmark / regime data (always required).
@@ -663,19 +755,19 @@ export function assessConcentrationRisk(
       for (const [key, value] of Object.entries(adr.seriesBySymbol)) {
         const symbol = normalizeSymbol(key);
         if (symbol === null) {
-          errors.push(`alignedDailyReturns series key ${JSON.stringify(key)} is not a valid symbol`);
+          errors.push("alignedDailyReturns contains a series key that is not a valid symbol");
           continue;
         }
         if (series.has(symbol)) {
-          errors.push(`alignedDailyReturns has duplicate series for ${symbol} under variant spellings`);
+          errors.push("alignedDailyReturns has duplicate series for one symbol under variant spellings");
           continue;
         }
         if (!postSymbols.has(symbol)) {
-          errors.push(`alignedDailyReturns series for ${symbol} is not a held/candidate symbol (stale or misaligned data)`);
+          errors.push("alignedDailyReturns contains a series that is not a held/candidate symbol (stale or misaligned data)");
           continue;
         }
         if (!Array.isArray(value) || returnDates === null || value.length !== returnDates.length) {
-          errors.push(`alignedDailyReturns series for ${symbol} must align 1:1 with the shared dates`);
+          errors.push("alignedDailyReturns series must align 1:1 with the shared dates");
           continue;
         }
         let bad = false;
@@ -683,7 +775,7 @@ export function assessConcentrationRisk(
           // Simple daily returns: -100% is a wipeout floor, and a
           // >1000% day is a data error, not a return.
           if (!isFiniteNumber(r) || r <= -1 || r > 10) {
-            errors.push(`alignedDailyReturns series for ${symbol} must contain finite simple returns in (-1, 10]`);
+            errors.push("alignedDailyReturns series must contain finite simple returns in (-1, 10]");
             bad = true;
             break;
           }
@@ -692,7 +784,7 @@ export function assessConcentrationRisk(
       }
       for (const symbol of postSymbols) {
         if (!series.has(symbol)) {
-          errors.push(`alignedDailyReturns is missing a usable series for ${symbol}`);
+          errors.push("alignedDailyReturns is missing a usable series for a held/candidate symbol");
         }
       }
     }
@@ -739,17 +831,29 @@ export function assessConcentrationRisk(
     return finish(checks, null, null, []);
   }
 
-  // Post-trade book: candidate added to any existing holding.
+  // Post-trade book: candidate added to any existing holding, gross
+  // on gross — a buy against a held short (or a long/short pair) in
+  // the same symbol adds to gross exposure, it does not net it down.
   const post = new Map<string, Holding>();
   for (const h of holdings.values()) post.set(h.symbol, { ...h });
   const existingCand = post.get(candSymbol);
-  if (existingCand) existingCand.exposureEur += cand.amountEur;
-  else post.set(candSymbol, { symbol: candSymbol, exposureEur: cand.amountEur, category: candCategory, group: candGroup });
+  if (existingCand) {
+    existingCand.grossEur += cand.amountEur;
+    existingCand.netEur += cand.amountEur;
+  } else {
+    post.set(candSymbol, {
+      symbol: candSymbol,
+      grossEur: cand.amountEur,
+      netEur: cand.amountEur,
+      category: candCategory,
+      group: candGroup,
+    });
+  }
 
   const pct = (eur: number) => (eur / equity) * 100;
-  const existingGross = [...holdings.values()].reduce((s, h) => s + Math.abs(h.exposureEur), 0);
-  const postGross = [...post.values()].reduce((s, h) => s + Math.abs(h.exposureEur), 0);
-  const postNet = [...post.values()].reduce((s, h) => s + h.exposureEur, 0);
+  const existingGross = [...holdings.values()].reduce((s, h) => s + h.grossEur, 0);
+  const postGross = [...post.values()].reduce((s, h) => s + h.grossEur, 0);
+  const postNet = [...post.values()].reduce((s, h) => s + h.netEur, 0);
   if (!Number.isFinite(postGross) || !Number.isFinite(postNet)) {
     const checks: ConcentrationCheck[] = CHECK_IDS.map((id) =>
       id === "input_valid"
@@ -760,20 +864,32 @@ export function assessConcentrationRisk(
   }
 
   const symbolPcts = [...post.values()]
-    .map((h) => ({ symbol: h.symbol, pctOfEquity: pct(Math.abs(h.exposureEur)) }))
+    .map((h) => ({ symbol: h.symbol, pctOfEquity: pct(h.grossEur) }))
     .sort((a, b) => b.pctOfEquity - a.pctOfEquity || a.symbol.localeCompare(b.symbol));
   const largestSymbol = symbolPcts[0];
   const bucketPct = (key: "category" | "group", label: string) =>
     pct(
       [...post.values()]
         .filter((h) => h[key] === label)
-        .reduce((s, h) => s + Math.abs(h.exposureEur), 0),
+        .reduce((s, h) => s + h.grossEur, 0),
     );
+  // Largest bucket across the WHOLE post-trade book (Map keyed by
+  // label, so "__proto__"/"constructor" buckets count like any
+  // other; labels themselves never enter detail text).
+  const largestBucketPct = (key: "category" | "group") => {
+    const buckets = new Map<string, number>();
+    for (const h of post.values()) {
+      buckets.set(h[key], (buckets.get(h[key]) ?? 0) + h.grossEur);
+    }
+    return pct(Math.max(0, ...buckets.values()));
+  };
   const candidateCategoryPct = bucketPct("category", candCategory);
   const candidateGroupPct = bucketPct("group", candGroup);
+  const largestCategoryPct = largestBucketPct("category");
+  const largestGroupPct = largestBucketPct("group");
   const hhiEquity = symbolPcts.reduce((s, x) => s + (x.pctOfEquity / 100) ** 2, 0);
   const top3Pct = symbolPcts.slice(0, 3).reduce((s, x) => s + x.pctOfEquity, 0);
-  const candidateSymbolPct = pct(Math.abs(post.get(candSymbol)!.exposureEur));
+  const candidateSymbolPct = pct(post.get(candSymbol)!.grossEur);
 
   // Correlation: candidate vs every other held symbol. A constant
   // series makes correlation undefined — that is a veto, not a 0.
@@ -797,19 +913,19 @@ export function assessConcentrationRisk(
   }
   const corrBySymbol = new Map(correlations.map((c) => [c.symbol, c.correlation]));
   const maxCorrelation = correlations.length > 0 ? correlations[0].correlation : null;
-  const otherGross = otherHeld.reduce((s, h) => s + Math.abs(h.exposureEur), 0);
+  const otherGross = otherHeld.reduce((s, h) => s + h.grossEur, 0);
   const weightedAvgCorrelation =
     correlations.length > 0 && otherGross > 0
       ? otherHeld.reduce(
-          (s, h) => s + Math.abs(h.exposureEur) * (corrBySymbol.get(h.symbol) ?? 0),
+          (s, h) => s + h.grossEur * (corrBySymbol.get(h.symbol) ?? 0),
           0,
         ) / otherGross
       : null;
   const clusterEur =
-    Math.abs(post.get(candSymbol)!.exposureEur) +
+    post.get(candSymbol)!.grossEur +
     otherHeld
       .filter((h) => (corrBySymbol.get(h.symbol) ?? -Infinity) >= limits.correlatedClusterThreshold - EPS)
-      .reduce((s, h) => s + Math.abs(h.exposureEur), 0);
+      .reduce((s, h) => s + h.grossEur, 0);
   const correlatedClusterPct = otherHeld.length > 0 ? pct(clusterEur) : null;
 
   const regime = regimeFromBenchmark(benchmark);
@@ -824,6 +940,8 @@ export function assessConcentrationRisk(
     largestSymbol,
     candidateCategoryPostTradePctOfEquity: candidateCategoryPct,
     candidateGroupPostTradePctOfEquity: candidateGroupPct,
+    largestCategoryPostTradePctOfEquity: largestCategoryPct,
+    largestGroupPostTradePctOfEquity: largestGroupPct,
     hhiEquity,
     effectivePositionsEquity: hhiEquity > 0 ? 1 / hhiEquity : Infinity,
     top3PctOfEquity: top3Pct,
@@ -853,22 +971,22 @@ export function assessConcentrationRisk(
     {
       id: "single_symbol_concentration",
       status: le(largestSymbol.pctOfEquity, limits.maxSingleSymbolPctOfEquity) ? "pass" : "fail",
-      detail: `largest post-trade symbol ${largestSymbol.symbol} is ${largestSymbol.pctOfEquity.toFixed(2)}% of equity (candidate symbol ${candSymbol} ${candidateSymbolPct.toFixed(2)}%), limit ${limits.maxSingleSymbolPctOfEquity}%`,
+      detail: `largest post-trade symbol is ${largestSymbol.pctOfEquity.toFixed(2)}% of equity (candidate symbol ${candidateSymbolPct.toFixed(2)}%), limit ${limits.maxSingleSymbolPctOfEquity}%`,
       value: largestSymbol.pctOfEquity,
       threshold: limits.maxSingleSymbolPctOfEquity,
     },
     {
       id: "category_concentration",
-      status: le(candidateCategoryPct, limits.maxCategoryPctOfEquity) ? "pass" : "fail",
-      detail: `post-trade category "${candCategory}" is ${candidateCategoryPct.toFixed(2)}% of equity (gross), limit ${limits.maxCategoryPctOfEquity}%`,
-      value: candidateCategoryPct,
+      status: le(largestCategoryPct, limits.maxCategoryPctOfEquity) ? "pass" : "fail",
+      detail: `largest post-trade category bucket anywhere in the book is ${largestCategoryPct.toFixed(2)}% of equity (gross; candidate category ${candidateCategoryPct.toFixed(2)}%), limit ${limits.maxCategoryPctOfEquity}%`,
+      value: largestCategoryPct,
       threshold: limits.maxCategoryPctOfEquity,
     },
     {
       id: "group_concentration",
-      status: le(candidateGroupPct, limits.maxGroupPctOfEquity) ? "pass" : "fail",
-      detail: `post-trade group "${candGroup}" is ${candidateGroupPct.toFixed(2)}% of equity (gross), limit ${limits.maxGroupPctOfEquity}%`,
-      value: candidateGroupPct,
+      status: le(largestGroupPct, limits.maxGroupPctOfEquity) ? "pass" : "fail",
+      detail: `largest post-trade group bucket anywhere in the book is ${largestGroupPct.toFixed(2)}% of equity (gross; candidate group ${candidateGroupPct.toFixed(2)}%), limit ${limits.maxGroupPctOfEquity}%`,
+      value: largestGroupPct,
       threshold: limits.maxGroupPctOfEquity,
     },
     {
@@ -896,7 +1014,7 @@ export function assessConcentrationRisk(
       detail: corrDetail(
         maxCorrelation === null
           ? "candidate correlation"
-          : `highest candidate-vs-held correlation ${maxCorrelation.toFixed(3)} (${correlations[0].symbol}, n=${returnDates?.length}), limit ${limits.maxCandidateCorrelation}`,
+          : `highest candidate-vs-held correlation ${maxCorrelation.toFixed(3)} (n=${returnDates?.length}), limit ${limits.maxCandidateCorrelation}`,
       ),
       value: maxCorrelation,
       threshold: limits.maxCandidateCorrelation,
@@ -937,7 +1055,7 @@ export function assessConcentrationRisk(
     {
       id: "regime_not_stressed",
       status: regime.state === "stressed" ? "fail" : "pass",
-      detail: `benchmark ${regime.benchmarkId} regime ${regime.state} as of ${regime.dataDate}: ${regime.reasons.join("; ")}`,
+      detail: `benchmark regime ${regime.state}: ${regime.reasons.join("; ")}`,
       value: regime.annualizedVolatilityPct,
       threshold: REGIME_THRESHOLDS.stressedVolatilityPct,
     },

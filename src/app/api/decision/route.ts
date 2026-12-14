@@ -9,11 +9,13 @@ import {
   sanitizeHeadline,
   validProbability,
   DEEPSEEK_MODEL,
+  DEEPSEEK_COHORT,
   DEEPSEEK_PROMPT_VERSION,
   JEV_EVENT_DEFINITION,
   JEV_MODEL,
   JEV_PROMPT_VERSION,
   type AiVerdict,
+  withholdCode,
 } from "@/lib/ai";
 import { evaluateRisk, orchestrate } from "@/lib/agents";
 import { logActivity, selectedStrategyId } from "@/lib/state";
@@ -431,7 +433,7 @@ export async function GET(req: Request) {
     deterministic_pass: deterministicPass,
     deepseek: {
       verdict: String(deepseek.verdict ?? "not_run"),
-      model: DEEPSEEK_MODEL,
+      model: `${DEEPSEEK_MODEL}@${DEEPSEEK_COHORT}`,
       prompt_version: DEEPSEEK_PROMPT_VERSION,
       text_sha256: typeof deepseek.text_sha256 === "string" ? deepseek.text_sha256 : null,
     },
@@ -457,6 +459,9 @@ export async function GET(req: Request) {
     durability: health.mode,
     ai_usage: { deepseek: deepseek.usage ?? null, jev: jev.usage ?? null },
     risk_durability: riskLoad.durability,
+    // Sprint 6 (OBS-02): sanitised trace per row; gate legs carry
+    // status only (latency not measured here, never invented).
+    trace: { legs: records.map((g) => ({ leg: g.id, status: g.status })) },
   });
   const appended = await store.appendDecision(row);
   let ledgerNote: string;
@@ -560,8 +565,8 @@ export async function GET(req: Request) {
       jev_p_min: Math.round(pMin * 1000) / 1000,
       label: costMeasurement.label,
     },
-    deepseek: { ...deepseek, prompt_version: DEEPSEEK_PROMPT_VERSION },
-    jev: { ...jev, prompt_version: JEV_PROMPT_VERSION, p_min: Math.round(pMin * 1000) / 1000 },
+    deepseek: { ...deepseek, prompt_version: DEEPSEEK_PROMPT_VERSION, withhold_code: withholdCode(deepseek.verdict) },
+    jev: { ...jev, prompt_version: JEV_PROMPT_VERSION, p_min: Math.round(pMin * 1000) / 1000, withhold_code: jev.verdict === "run" ? (jvBuy ? "none" : "withhold_below_floor") : withholdCode(jev.verdict) },
     trace,
     ledger: {
       id: ledgerId,

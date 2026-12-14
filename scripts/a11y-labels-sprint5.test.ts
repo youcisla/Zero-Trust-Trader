@@ -216,8 +216,7 @@ test("TEST-02: visible focus ring on the shared button and text inputs", () => {
     "disabled:pointer-events-none disabled:opacity-50",
   ]);
   // No raw control may remove the focus outline without replacing it
-  // with the ring. (Known inconsistency, reported not fixed here: the
-  // UniverseBrowser sort <select> keeps the browser-default outline
+  // with the ring. (Sprint 6 fixed the UniverseBrowser select ring.)
   // instead of the ring every text input uses — visible, but uneven.)
   for (const rel of tsxFiles) {
     for (const { tag } of formControls(read(rel))) {

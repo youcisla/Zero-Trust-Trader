@@ -74,7 +74,7 @@ shared contract. Claude-only rules live below the import in `CLAUDE.md`.
 
 ## Project (Next.js app, live)
 
-Next.js 15.5.29 App Router, React 19, TypeScript (strict), Tailwind CSS v4,
+Next.js 16.5.1 App Router, React 19, TypeScript (strict), Tailwind CSS v4,
 shadcn/ui (Radix), **TradingView Lightweight Charts** (not Recharts),
 TanStack Query, Zustand. Live: https://youcisla-trade-bot.vercel.app/
 Vercel project `youcisla-trade-bot`, Root Directory `./`, Framework Preset

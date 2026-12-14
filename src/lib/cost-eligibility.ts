@@ -35,6 +35,7 @@ export type CostEligibilityReason =
   | "eligible"
   | "over_cost_gate"
   | "invalid_amount"
+  | "symbol_unknown"
   | "category_unknown"
   | "kind_excluded"
   | "kind_unknown"
@@ -87,11 +88,46 @@ export type CostEligibilitySummary = {
   label: string;
 };
 
+// The only kinds that exist (universe.ts InstrumentKind, mirrored in
+// costs.ts EXCLUDED_KINDS — all four are investability-excluded).
+// Absent/null kind = plain instrument. Anything else present — a
+// non-string, an empty string, an unrecognised label — is garbage
+// identity data and must fail closed as kind_unknown: costs.ts alone
+// would collapse a non-string/empty kind to null (plain) and let the
+// row count eligible. Set lookup, so prototype keys ("constructor",
+// "__proto__") cannot resolve through Object.prototype either.
+// Symbol identity shape: like risk-concentration's SYMBOL_SHAPE
+// (trimmed, uppercased, <=32 chars, ticker charset), extended with
+// the Yahoo forms the real universe carries — leading "^" for
+// indices (^GSPC) and "=" for forex/futures (EURUSD=X, GC=F) — so
+// every catalogue symbol passes while "__proto__" (leading
+// underscore), emails ("@"), markup, spaces and over-length garbage
+// fail closed as symbol_unknown: never eligible, never complete,
+// never echoed into eligible_symbols.
+const SYMBOL_SHAPE = /^[A-Z0-9^][A-Z0-9._:/=-]{0,31}$/;
+// Prototype keys that happen to be ticker-shaped are still not
+// identities (no catalogue symbol is one); reject them explicitly.
+const PROTOTYPE_SYMBOLS = new Set(["__PROTO__", "CONSTRUCTOR", "PROTOTYPE"]);
+
+// Category keys are echoed as by_category keys, so the echo is
+// bounded to a short label charset; anything else (email, markup,
+// prose, over-length) collapses to "unknown" instead of riding
+// into the published summary. "__proto__"/"constructor" stay valid
+// bounded labels and remain own keys (fromEntries below), not
+// prototype pollution.
+const CATEGORY_KEY_SHAPE = /^[a-z_][a-z0-9_-]{0,31}$/;
+
+const KNOWN_KINDS = new Set([
+  "meme-coin", "leveraged-inverse-vol-etf", "yield", "volatility-index",
+]);
+
 // Primary-reason precedence for incomplete rows: the most fundamental
 // blocker first (a garbage amount or unknown category makes every
 // downstream unknown moot; an excluded kind is a deliberate gate, not
 // missing data; missing currency precedes CFD commission/overnight,
-// which costs.ts reports together for CFD-style categories).
+// which costs.ts reports together for CFD-style categories). A missing
+// symbol precedes all row-level reasons (no identity to price) but not
+// invalid_amount, which is a caller/config error affecting every row.
 const INCOMPLETE_PRECEDENCE: [assumption: string, reason: CostEligibilityReason][] = [
   ["amount_invalid", "invalid_amount"],
   ["category_unknown", "category_unknown"],
@@ -125,13 +161,15 @@ function bump(
   counts[reason] = (counts[reason] ?? 0) + 1;
 }
 
-/** Re-key a count map in sorted key order for deterministic output. */
+/** Re-key a count map in sorted key order for deterministic output.
+ *  fromEntries (not assignment) so a "__proto__" key becomes an own
+ *  property instead of silently setting the object's prototype. */
 function sortedCounts<T extends string>(
   counts: Partial<Record<T, number>>,
 ): Partial<Record<T, number>> {
-  const out: Partial<Record<T, number>> = {};
-  for (const key of (Object.keys(counts) as T[]).sort()) out[key] = counts[key];
-  return out;
+  return Object.fromEntries(
+    (Object.keys(counts) as T[]).sort().map((key) => [key, counts[key]]),
+  ) as Partial<Record<T, number>>;
 }
 
 export function summarizeCostEligibility(
@@ -153,25 +191,39 @@ export function summarizeCostEligibility(
 
   for (const raw of rows) {
     const row = (raw ?? {}) as Partial<CostEligibilityInstrument>;
-    const category =
-      typeof row.category === "string" && row.category.trim()
-        ? row.category.trim().toLowerCase()
-        : "unknown";
+    const rawCategory =
+      typeof row.category === "string" ? row.category.trim().toLowerCase() : "";
+    const category = CATEGORY_KEY_SHAPE.test(rawCategory) ? rawCategory : "unknown";
+    // Identity validation costs.ts does not do (Sprint 6 P1): a row
+    // with no symbol, a symbol off the ticker shape, or a
+    // present-but-unrecognised kind is garbage and fails closed —
+    // never eligible, never complete, no bps stats, never echoed.
+    const rawSymbol = typeof row.symbol === "string" ? row.symbol.trim().toUpperCase() : "";
+    const symbol =
+      SYMBOL_SHAPE.test(rawSymbol) && !PROTOTYPE_SYMBOLS.has(rawSymbol) ? rawSymbol : "";
+    const kindKnown =
+      row.kind == null ||
+      (typeof row.kind === "string" && KNOWN_KINDS.has(row.kind.trim().toLowerCase()));
     const cost = estimateCosts({
       category: typeof row.category === "string" ? row.category : "",
-      kind: row.kind ?? null,
-      symbol: typeof row.symbol === "string" ? row.symbol : "",
+      // Garbage kind is fed through as an unknown kind so costs.ts
+      // marks the breakdown incomplete with kind_unknown, instead of
+      // collapsing it to a plain instrument.
+      kind: kindKnown ? (row.kind ?? null) : "__unknown_kind__",
+      symbol,
       currency: row.currency ?? null,
       amountEur,
     });
-    const reason = primaryReason(cost);
+    let reason = primaryReason(cost);
+    if (!symbol && reason !== "invalid_amount") reason = "symbol_unknown";
+    const rowComplete = cost.complete && symbol.length > 0;
 
     let cat = byCategory.get(category);
     if (!cat) byCategory.set(category, (cat = emptyCategory()));
     cat.total += 1;
     bump(cat.by_reason, reason);
     bump(byReason, reason);
-    if (cost.complete) {
+    if (rowComplete) {
       complete += 1;
       cat.complete += 1;
       const bps = cost.round_trip_bps_exact ?? cost.round_trip_bps;
@@ -180,10 +232,10 @@ export function summarizeCostEligibility(
       cat.incomplete += 1;
     }
     if (reason === "eligible") {
+      // Eligible implies a non-empty symbol (symbol_unknown above).
       eligible += 1;
       cat.eligible += 1;
-      const symbol = typeof row.symbol === "string" ? row.symbol.trim().toUpperCase() : "";
-      if (symbol) eligibleSymbols.add(symbol);
+      eligibleSymbols.add(symbol); // already normalised + shape-valid
     } else {
       cat.ineligible += 1;
       if (reason === "over_cost_gate") {
@@ -203,12 +255,15 @@ export function summarizeCostEligibility(
         ? completeBps[mid]
         : (completeBps[mid - 1] + completeBps[mid]) / 2;
 
-  const by_category: Record<string, CostEligibilityCategoryCounts> = {};
-  for (const key of [...byCategory.keys()].sort()) {
-    const cat = byCategory.get(key) as CostEligibilityCategoryCounts;
-    cat.by_reason = sortedCounts(cat.by_reason);
-    by_category[key] = cat;
-  }
+  // fromEntries: a "__proto__" category must be an own key in the
+  // published summary, not a prototype mutation that vanishes from JSON.
+  const by_category = Object.fromEntries(
+    [...byCategory.keys()].sort().map((key) => {
+      const cat = byCategory.get(key) as CostEligibilityCategoryCounts;
+      cat.by_reason = sortedCounts(cat.by_reason);
+      return [key, cat];
+    }),
+  ) as Record<string, CostEligibilityCategoryCounts>;
 
   return {
     schedule_version: COST_SCHEDULE_VERSION,

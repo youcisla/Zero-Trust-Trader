@@ -23,8 +23,22 @@
 
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import type { CostBreakdown } from "./costs";
+import {
+  buildDecisionTrace,
+  sanitizeAppVersion,
+  sanitizeCommitSha,
+  sanitizeDecisionLeg,
+  sanitizeRequestId,
+  DECISION_TRACE_SCHEMA_VERSION,
+  REPLAY_LIMITS,
+  type DecisionLegStatus,
+  type DecisionTrace,
+  type DecisionTraceInput,
+} from "./decision-trace";
 import { requireOperator } from "./guards";
 import type { GateStatus } from "./types";
+
+export type { DecisionTrace, DecisionTraceInput };
 
 export const GATE_SET_VERSION = "gates-v2-2026-12";
 export const LEDGER_SCHEMA_VERSION = 1;
@@ -91,6 +105,16 @@ export type DecisionRow = {
   /** Provider usage/cost/latency when returned (AI-06). Optional. */
   ai_usage?: { deepseek: unknown; jev: unknown };
   risk_durability?: string;
+  /** Sanitised decision-reconstruction metadata (OBS-02, Sprint 6):
+   *  build identity, request id, per-leg status/latency — allowlist-
+   *  only, no secrets/PII/raw payloads (see sanitizeLedgerDecisionTrace).
+   *  Optional: rows written before Sprint 6 have no trace and stay
+   *  valid; absence means "not recorded", never invented values.
+   *  NOTE: ledger-backup.ts validates an exact key set — its
+   *  DECISION_KEYS allowlist must gain "decision_trace" (with nested
+   *  validation) before a route starts recording traces, or backup
+   *  validation will reject traced rows as unknown-key. */
+  decision_trace?: DecisionTrace;
 };
 
 export type OutcomeRow = {
@@ -326,12 +350,137 @@ export function counterfactuals(
   };
 }
 
+// ------------------------------------------------------- decision trace
+
+const TRACE_LEG_STATUSES = new Set<DecisionLegStatus>([
+  "ok", "pass", "fail", "error", "timeout", "rate_limited",
+  "not_run", "not_applicable", "skipped", "unknown",
+]);
+/** Only these env keys may contribute build identity to a trace. */
+const TRACE_ENV_KEYS = [
+  "APP_VERSION", "npm_package_version",
+  "VERCEL_GIT_COMMIT_SHA", "GIT_COMMIT_SHA", "COMMIT_SHA",
+] as const;
+
+const emptyDecisionTrace = (): DecisionTrace => ({
+  schema_version: DECISION_TRACE_SCHEMA_VERSION,
+  app_version: null,
+  commit_sha: null,
+  request_id: null,
+  legs: [],
+  leg_count: 0,
+  legs_truncated: 0,
+  legs_total_latency_ms: null,
+  slowest_leg: null,
+  status_counts: {},
+  replay: { mode: "hash_only", exact_replay_possible: false, limits: [...REPLAY_LIMITS] },
+});
+
+/** Sanitise anything trace-shaped into the exact block that may be
+ *  stored on a ledger row (OBS-02). Allowlist-only at every level:
+ *  only named fields are read, env contributes only TRACE_ENV_KEYS,
+ *  and the result is rebuilt field-by-field with aggregates
+ *  recomputed from the cleaned legs — so extra/hostile fields,
+ *  secret/PII-shaped values, and non-allowlisted leg statuses
+ *  (including prototype-shaped ones like "constructor"/"__proto__",
+ *  whatever decision-trace.ts does with them) cannot reach storage.
+ *  Accepts a DecisionTraceInput or an already-stored DecisionTrace
+ *  (idempotent; a stored legs_truncated count is preserved, bounded).
+ *  Never throws: trace metadata must not break decision recording —
+ *  unusable input degrades to the honest empty trace. */
+export function sanitizeLedgerDecisionTrace(input: unknown): DecisionTrace {
+  try {
+    const rec =
+      input && typeof input === "object" && !Array.isArray(input)
+        ? (input as Record<string, unknown>)
+        : {};
+    const envRec =
+      rec.env && typeof rec.env === "object" && !Array.isArray(rec.env)
+        ? (rec.env as Record<string, unknown>)
+        : null;
+    const env: Record<string, string | undefined> = {};
+    if (envRec)
+      for (const k of TRACE_ENV_KEYS)
+        if (typeof envRec[k] === "string") env[k] = envRec[k] as string;
+    const built = buildDecisionTrace({
+      appVersion: rec.appVersion ?? rec.app_version,
+      commitSha: rec.commitSha ?? rec.commit_sha,
+      requestId: rec.requestId ?? rec.request_id,
+      env: envRec ? env : undefined,
+      legs: Array.isArray(rec.legs) ? rec.legs : undefined,
+    });
+    const legs = built.legs.map((leg) => {
+      const clean = sanitizeDecisionLeg(leg);
+      return {
+        ...clean,
+        status: TRACE_LEG_STATUSES.has(clean.status) ? clean.status : ("unknown" as const),
+      };
+    });
+    const statusCounts: DecisionTrace["status_counts"] = {};
+    let totalLatency: number | null = null;
+    let slowest: DecisionTrace["slowest_leg"] = null;
+    for (const leg of legs) {
+      statusCounts[leg.status] = (statusCounts[leg.status] ?? 0) + 1;
+      if (leg.latency_ms !== null) {
+        totalLatency = (totalLatency ?? 0) + leg.latency_ms;
+        if (!slowest || leg.latency_ms > slowest.latency_ms)
+          slowest = { leg: leg.leg, latency_ms: leg.latency_ms };
+      }
+    }
+    const preservedTruncated =
+      typeof rec.legs_truncated === "number" && Number.isFinite(rec.legs_truncated)
+        ? Math.min(Math.max(Math.floor(rec.legs_truncated), 0), 1_000_000)
+        : 0;
+    return {
+      schema_version: DECISION_TRACE_SCHEMA_VERSION,
+      app_version: sanitizeAppVersion(built.app_version),
+      commit_sha: sanitizeCommitSha(built.commit_sha),
+      request_id: sanitizeRequestId(built.request_id),
+      legs,
+      leg_count: legs.length,
+      legs_truncated: Math.max(built.legs_truncated, preservedTruncated),
+      legs_total_latency_ms: totalLatency,
+      slowest_leg: slowest,
+      status_counts: statusCounts,
+      replay: {
+        mode: "hash_only",
+        exact_replay_possible: false,
+        limits: [...REPLAY_LIMITS],
+      },
+    };
+  } catch {
+    return emptyDecisionTrace();
+  }
+}
+
+/** Copy of a row whose decision_trace (if present) is re-sanitised
+ *  before storage, so even a hand-built row cannot smuggle an
+ *  unsanitised trace past appendDecision. Rows without a trace are
+ *  returned as-is (unchanged identity/behaviour for existing rows). */
+function withSanitisedTrace(row: DecisionRow): DecisionRow {
+  if (!row || typeof row !== "object" || row.decision_trace === undefined) return row;
+  return { ...row, decision_trace: sanitizeLedgerDecisionTrace(row.decision_trace) };
+}
+
 export type BuildDecisionInput = Omit<
   DecisionRow,
-  "id" | "schema_version" | "created_at" | "source" | "gate_set_version" | "strategy_note" | "verdict_gates_only" | "verdict_gates_deepseek" | "verdict_gates_jev" | "reasons" | "plain_reasons"
-> & { id?: string; created_at?: string };
+  "id" | "schema_version" | "created_at" | "source" | "gate_set_version" | "strategy_note" | "verdict_gates_only" | "verdict_gates_deepseek" | "verdict_gates_jev" | "reasons" | "plain_reasons" | "decision_trace"
+> & {
+  id?: string;
+  created_at?: string;
+  /** Raw trace input (legs/request id/build); stored only after
+   *  sanitizeLedgerDecisionTrace. Omit/null = no trace recorded
+   *  (existing behaviour). When trace.env is undefined, build
+   *  identity falls back to process.env's named build keys only;
+   *  pass env: null to record no build identity. A raw
+   *  `decision_trace` field is not accepted here and is stripped. */
+  trace?: DecisionTraceInput | null;
+};
 
 export function buildDecisionRow(input: BuildDecisionInput): DecisionRow {
+  const { trace, ...rest } = input;
+  // Strip any runtime-smuggled raw trace; only `trace` input counts.
+  delete (rest as Record<string, unknown>).decision_trace;
   const cf = counterfactuals(
     input.deterministic_pass,
     input.deepseek.verdict === "BUY",
@@ -341,7 +490,14 @@ export function buildDecisionRow(input: BuildDecisionInput): DecisionRow {
   // may still downgrade afterwards (ledger write failure) and record why.
   const verdict = input.verdict;
   return {
-    ...input,
+    ...rest,
+    ...(trace != null
+      ? {
+          decision_trace: sanitizeLedgerDecisionTrace(
+            trace.env === undefined ? { ...trace, env: process.env } : trace,
+          ),
+        }
+      : {}),
     id: input.id ?? newDecisionId(),
     schema_version: LEDGER_SCHEMA_VERSION,
     created_at: input.created_at ?? new Date().toISOString(),
@@ -389,9 +545,10 @@ export function createEphemeralStore(
       duplicate_outcomes: 0,
       note: "Ephemeral in-memory ledger on this server instance only — it resets on cold start/redeploy. Export before it resets; provision Upstash Redis for durable evidence.",
     }),
-    async appendDecision(row) {
-      if (!isValidDecisionIdentity(row))
+    async appendDecision(rowIn) {
+      if (!isValidDecisionIdentity(rowIn))
         return { ok: false, error: "invalid decision row: missing stable id — not stored" };
+      const row = withSanitisedTrace(rowIn);
       if (decisionIds.has(row.id)) {
         const existing = decisions.find((d) => d.id === row.id);
         return { ok: true, duplicate: true, stored_verdict: existing?.verdict };
@@ -603,7 +760,7 @@ export function createRedisStore(
     }),
     appendDecision: (row) =>
       isValidDecisionIdentity(row)
-        ? append(DECISIONS, row.id, row)
+        ? append(DECISIONS, row.id, withSanitisedTrace(row))
         : Promise.resolve({ ok: false, error: "invalid decision row: missing stable id — not stored" }),
     appendOutcome: (row) =>
       isValidOutcomeIdentity(row)
