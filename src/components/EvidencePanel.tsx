@@ -115,11 +115,13 @@ function signedPct(v: number | null | undefined): string {
   return `${v > 0 ? "+" : ""}${(v * 100).toFixed(2)}%`;
 }
 
-/** CSS bar width, clamped. Bars are decoration next to the printed
- *  number, so they are aria-hidden and the text carries the value. */
-function barWidth(n: number, total: number): string {
-  if (total <= 0) return "0%";
-  return `${Math.min(100, Math.max(0, (n / total) * 100))}%`;
+/** Bar fill as a scaleX fraction, clamped to [0, 1]. Transform only, so
+ *  the bar animates on the compositor instead of laying out each frame.
+ *  Bars are decoration next to the printed number, so they are
+ *  aria-hidden and the text carries the value. */
+function barScale(n: number, total: number): number {
+  if (total <= 0 || !Number.isFinite(n)) return 0;
+  return Math.min(1, Math.max(0, n / total));
 }
 
 function formatAsOf(iso: string | undefined): string | null {
@@ -162,8 +164,8 @@ function CountBar({ label, n, total }: { label: string; n: number; total: number
       <span className="tnum whitespace-nowrap text-data text-muted-foreground">{ofTotal(n, total)}</span>
       <span aria-hidden="true" className="col-span-2 h-2 overflow-hidden rounded-full bg-muted">
         <span
-          className="block h-full rounded-full bg-foreground/70 motion-safe:transition-[width] motion-safe:duration-300"
-          style={{ width: barWidth(n, total) }}
+          className="block h-full w-full origin-left rounded-full bg-foreground/70 motion-safe:transition-transform motion-safe:duration-200"
+          style={{ transform: `scaleX(${barScale(n, total)})` }}
         />
       </span>
     </li>
@@ -507,14 +509,14 @@ export function EvidencePanel() {
                             <div aria-hidden="true" className="mt-1.5 space-y-1 pl-16 sm:pl-[4.75rem]">
                               <div className="h-2 overflow-hidden rounded-full bg-muted">
                                 <div
-                                  className="h-full rounded-full bg-foreground/70 motion-safe:transition-[width] motion-safe:duration-300"
-                                  style={{ width: barWidth(b.mean_p ?? 0, 1) }}
+                                  className="h-full w-full origin-left rounded-full bg-foreground/70 motion-safe:transition-transform motion-safe:duration-200"
+                                  style={{ transform: `scaleX(${barScale(b.mean_p ?? 0, 1)})` }}
                                 />
                               </div>
                               <div className="h-2 overflow-hidden rounded-full bg-muted">
                                 <div
-                                  className="h-full rounded-full bg-info motion-safe:transition-[width] motion-safe:duration-300"
-                                  style={{ width: barWidth(b.event_rate ?? 0, 1) }}
+                                  className="h-full w-full origin-left rounded-full bg-info motion-safe:transition-transform motion-safe:duration-200"
+                                  style={{ transform: `scaleX(${barScale(b.event_rate ?? 0, 1)})` }}
                                 />
                               </div>
                             </div>

@@ -1,13 +1,15 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/page-metadata";
 import Link from "next/link";
 import { LoginPortal } from "@/components/LoginPortal";
 import { ConnectErrorBanner } from "./ConnectErrorBanner";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = pageMetadata({
   title: "Sign in — Zero-Trust Trader",
   description:
     "Sign in with eToro to see your Real balance, positions and trades, read-only. Demo is optional. Paper trading — no real orders are placed. Not financial advice — you can lose money.",
-};
+  path: "/login",
+});
 
 /** Sign-in portal page. The portal comes first in the document so phones
  *  and keyboards reach the task before the explanation; on large screens
@@ -15,7 +17,7 @@ export const metadata: Metadata = {
  *  the explanation carry their own h2s. */
 export default function LoginPage() {
   return (
-    <main className="mx-auto grid min-h-screen w-full max-w-6xl items-center gap-8 px-4 py-6 sm:py-10 lg:grid-cols-[1fr_minmax(0,34rem)] lg:gap-12">
+    <main className="mx-auto grid min-h-dvh w-full max-w-6xl items-center gap-8 px-4 py-6 sm:py-10 lg:grid-cols-[1fr_minmax(0,34rem)] lg:gap-12">
       <h1 className="sr-only">Sign in</h1>
       <div className="lg:order-2">
         <ConnectErrorBanner />

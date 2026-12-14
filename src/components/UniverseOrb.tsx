@@ -326,7 +326,7 @@ export function GateRings({
             }
             transform={`rotate(-90 100 100)`}
             // Reduced-motion users get the state change with no sweep.
-            style={{ transition: "stroke-dasharray 240ms ease, stroke 240ms ease" }}
+            style={{ transition: "stroke-dasharray 200ms ease, stroke 200ms ease" }}
           />
         );
       })}
@@ -496,7 +496,7 @@ export default function UniverseOrb({ counts, total, universeTotal, scanned, ava
               </p>
               <p className="mt-1 text-muted-foreground">
                 {unavailable
-                  ? "The scan could not be loaded, so no breakdown is drawn and no counts are guessed."
+                  ? "The scan could not be loaded, so no breakdown is drawn and no counts are guessed. It retries automatically; the catalogue on the Markets page still works."
                   : "No counts have loaded yet, so no breakdown is drawn. The figures appear here once the scan returns them."}
               </p>
             </div>
@@ -558,8 +558,8 @@ export default function UniverseOrb({ counts, total, universeTotal, scanned, ava
                             without reading every row. */}
                         <span aria-hidden="true" className="mt-2 block h-1 overflow-hidden rounded-full bg-muted">
                           <span
-                            className="block h-full rounded-full transition-[width] duration-500 ease-out motion-reduce:transition-none"
-                            style={{ width: `${share}%`, backgroundColor: colour }}
+                            className="block h-full w-full origin-left rounded-full transition-transform duration-200 ease-out motion-reduce:transition-none"
+                            style={{ transform: `scaleX(${Math.min(1, Math.max(0, share / 100))})`, backgroundColor: colour }}
                           />
                         </span>
                       </button>

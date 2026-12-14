@@ -1,5 +1,11 @@
 import type { Metadata } from "next";
-export const metadata: Metadata = { title: "Privacy — Zero-Trust Trader" };
+import { pageMetadata } from "@/lib/page-metadata";
+export const metadata: Metadata = pageMetadata({
+  title: "Privacy — Zero-Trust Trader",
+  description:
+    "Draft privacy notice for legal review: what the app does today with eToro sign-in, cookies, browser storage and AI processing. Paper trading — no real orders are placed.",
+  path: "/privacy",
+});
 // Draft pending legal review (REG-06/07): factual description of what
 // the code does today, not a legal conclusion. Canonical labelling
 // register: docs/ztt-2.0/legal-labelling.md (Sprint 7).

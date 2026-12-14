@@ -219,7 +219,7 @@
   html {
     scroll-padding-top: 7rem;
     /* Keep focused content clear of the mobile bottom nav. */
-    scroll-padding-bottom: 5rem;
+    scroll-padding-bottom: calc(5rem + env(safe-area-inset-bottom));
     -webkit-text-size-adjust: 100%;
   }
 

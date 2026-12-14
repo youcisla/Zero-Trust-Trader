@@ -183,14 +183,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   const mobileNav = nav.slice(0, 5);
 
   return (
-    <div className="min-h-screen">
+    <div className="min-h-dvh">
       <a
         href="#main"
         className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:flex focus:min-h-11 focus:items-center focus:rounded-md focus:bg-primary focus:px-4 focus:font-medium focus:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
       >
         Skip to main content
       </a>
-      <header className="sticky top-0 z-40 border-b bg-background">
+      <header className="sticky top-0 z-40 border-b bg-background pt-[env(safe-area-inset-top)]">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3 sm:px-6">
           <Link
             href="/"
@@ -338,7 +338,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
       </header>
 
-      <main id="main" className="mx-auto max-w-7xl space-y-5 px-4 py-5 pb-28 sm:px-6 md:pb-10">
+      <main id="main" className="mx-auto max-w-7xl space-y-5 px-4 py-5 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-6 md:pb-10">
         {connectMsg && (
           <div
             role="status"
@@ -398,7 +398,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           clear of the home indicator. Active = accent bar + filled
           surface + semibold label, never colour alone. */}
       <nav
-        className="fixed bottom-0 left-0 right-0 z-40 border-t bg-background pb-[env(safe-area-inset-bottom)] md:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 border-t bg-background pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] md:hidden"
         aria-label="Main"
       >
         <ul className="flex justify-around">

@@ -276,7 +276,7 @@ export function UniverseBrowser() {
         )}
         {data && data.items.length > 0 && (
           <div
-            className="max-h-[70vh] overflow-auto rounded-lg border shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="max-h-[70dvh] overflow-auto rounded-lg border shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             tabIndex={0}
             role="region"
             aria-label="Market universe table"

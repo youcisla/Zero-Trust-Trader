@@ -85,8 +85,8 @@ export function SetupChecklist({
             aria-valuetext={`${readyCount} of ${items.length} ready`}
           >
             <div
-              className="h-full rounded-full bg-up transition-[width] duration-300 motion-reduce:transition-none"
-              style={{ width: `${(readyCount / items.length) * 100}%` }}
+              className="h-full w-full origin-left rounded-full bg-up transition-transform duration-200 ease-out motion-reduce:transition-none"
+              style={{ transform: `scaleX(${items.length > 0 ? readyCount / items.length : 0})` }}
             />
           </div>
         )}

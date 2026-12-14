@@ -67,7 +67,16 @@ export function StrategyChooser() {
   );
   if (data.strategies.length === 0) return (
     <Card><CardContent className="p-5">
-      <EmptyState title="No strategies returned">The strategy list came back empty, so there is nothing to choose. No default is invented.</EmptyState>
+      <EmptyState
+        title="No strategies returned"
+        action={
+          <Button type="button" variant="outline" className="min-h-11" onClick={() => refetch()} disabled={isFetching}>
+            {isFetching ? "Loading strategies…" : "Try loading strategies again"}
+          </Button>
+        }
+      >
+        The strategy list came back empty, so there is nothing to choose. No default is invented.
+      </EmptyState>
     </CardContent></Card>
   );
 
@@ -189,8 +198,8 @@ export function StrategyChooser() {
                           <dd className="flex items-center gap-2">
                             <span aria-hidden="true" className="h-1.5 w-14 overflow-hidden rounded-full bg-secondary">
                               <span
-                                className="block h-full rounded-full bg-accent transition-[width] duration-500 ease-out motion-reduce:transition-none"
-                                style={{ width: `${Math.max(0, Math.min(10, b.score)) * 10}%` }}
+                                className="block h-full w-full origin-left rounded-full bg-accent transition-transform duration-200 ease-out motion-reduce:transition-none"
+                                style={{ transform: `scaleX(${Math.max(0, Math.min(10, b.score)) / 10})` }}
                               />
                             </span>
                             <span className="tnum w-9 text-right font-medium">{b.score}/10</span>
@@ -236,8 +245,8 @@ export function MomentumBars({ rows }: { rows: import("@/lib/types").ScanRow[] }
         <span aria-hidden="true" className="h-2 overflow-hidden rounded-full bg-secondary ring-1 ring-inset ring-border/50">
           {pct != null && (
             <span
-              className={`block h-full rounded-full motion-safe:transition-[width] motion-safe:duration-300 ${pct === 0 ? "bg-muted-foreground" : up ? "bg-up" : "bg-down"}`}
-              style={{ width: `${(Math.abs(pct) / maxAbs) * 100}%` }}
+              className={`block h-full w-full origin-left rounded-full motion-safe:transition-transform motion-safe:duration-200 ${pct === 0 ? "bg-muted-foreground" : up ? "bg-up" : "bg-down"}`}
+              style={{ transform: `scaleX(${Math.min(1, Math.abs(pct) / maxAbs)})` }}
             />
           )}
         </span>
@@ -266,7 +275,13 @@ export function MomentumBars({ rows }: { rows: import("@/lib/types").ScanRow[] }
       </CardHeader>
       <CardContent className="space-y-4">
         {rows.length === 0 ? (
-          <EmptyState title="No momentum rows yet">The latest scan returned no priced symbols, so there is nothing to rank. Missing momentum is shown as “—”. It is never shown as 0%.</EmptyState>
+          <EmptyState title="No momentum rows yet">
+            The latest scan returned no priced symbols, so there is nothing to rank. Missing momentum is shown as “—”. It is never shown as 0%.{" "}
+            <a href="#universe" className="rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              Browse the catalogue above
+            </a>{" "}
+            and open a symbol to see its own chart and checks instead.
+          </EmptyState>
         ) : (<>
           <section aria-label="Strongest momentum">
             <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Strongest</h3>

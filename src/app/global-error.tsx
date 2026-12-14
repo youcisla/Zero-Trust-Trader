@@ -53,7 +53,7 @@ export default function GlobalError({
           lineHeight: 1.5,
         }}
       >
-        <main style={{ maxWidth: "28rem", margin: "10vh auto" }}>
+        <main style={{ maxWidth: "28rem", margin: "10dvh auto" }}>
           <h1 style={{ fontSize: "1.5rem" }}>
             {chunkError ? "A new version was deployed" : "Something went wrong"}
           </h1>

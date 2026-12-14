@@ -1,5 +1,11 @@
 import type { Metadata } from "next";
-export const metadata: Metadata = { title: "Mentions légales — Zero-Trust Trader" };
+import { pageMetadata } from "@/lib/page-metadata";
+export const metadata: Metadata = pageMetadata({
+  title: "Mentions légales — Zero-Trust Trader",
+  description:
+    "Mentions légales en brouillon, en attente de revue juridique. Zero-Trust Trader est un outil de recherche et de paper trading, pas un conseil financier. Aucun ordre réel n'est placé.",
+  path: "/mentions-legales",
+});
 // Draft pending legal review (REG-08/09): publisher identity fields
 // must be completed by the owner; nothing is invented here. Canonical
 // labelling register: docs/ztt-2.0/legal-labelling.md (Sprint 7).

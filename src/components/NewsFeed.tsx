@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, Newspaper } from "lucide-react";
 import { api, type NewsResponse } from "@/lib/client";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
+import { Button } from "./ui/button";
 import { Skeleton } from "./ui/skeleton";
 import { EmptyState, ErrorBanner } from "./ui/states";
 import { friendlyError } from "./format";
@@ -123,10 +124,17 @@ export function NewsFeed({ symbol }: { symbol?: string } = {}) {
           />
         )}
         {data && data.items.length === 0 && (
-          <EmptyState title={`No headlines returned${symbol ? ` for ${symbol}` : ""}`}>
+          <EmptyState
+            title={`No headlines returned${symbol ? ` for ${symbol}` : ""}`}
+            action={
+              <Button type="button" variant="outline" className="min-h-11" onClick={() => refetch()} disabled={isFetching}>
+                {isFetching ? "Checking for headlines…" : "Check for headlines again"}
+              </Button>
+            }
+          >
             Zero headlines counts as missing evidence, not as good news. The news safety check
             fails closed, so the decision stays NO_TRADE (no trade suggested) until headlines
-            are available.
+            are available. Headlines are also rechecked automatically every 30 seconds.
           </EmptyState>
         )}
         {data && data.items.length > 0 && (

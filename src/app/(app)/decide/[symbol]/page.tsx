@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { pageMetadata } from "@/lib/page-metadata";
 import { DecideClient } from "./DecideClient";
 
 // Symbols like EURUSD=X and ^FCHI arrive percent-encoded; Next decodes the
@@ -21,10 +22,11 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { symbol } = await params;
   const clean = cleanSymbol(symbol);
-  return {
+  return pageMetadata({
     title: `Decide ${clean} — Zero-Trust Trader`,
     description: `Chart, safety checks, DeepSeek + Jev AI votes, news and a paper ticket for ${clean}. Paper trading, no real orders. Not financial advice. You can lose money.`,
-  };
+    path: `/decide/${encodeURIComponent(clean)}`,
+  });
 }
 
 export default async function DecidePage({

@@ -1,5 +1,11 @@
 import type { Metadata } from "next";
-export const metadata: Metadata = { title: "Terms — Zero-Trust Trader" };
+import { pageMetadata } from "@/lib/page-metadata";
+export const metadata: Metadata = pageMetadata({
+  title: "Terms — Zero-Trust Trader",
+  description:
+    "Draft terms of use for legal review. Zero-Trust Trader is a research and paper-trading tool, not financial advice. No real orders are placed. You can lose money.",
+  path: "/terms",
+});
 // Draft pending legal review (REG-01/08/09/11/15). Canonical labelling
 // register: docs/ztt-2.0/legal-labelling.md (Sprint 7). No authorisation
 // or compliance claim is made on this page.

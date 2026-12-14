@@ -297,7 +297,7 @@ export function PortfolioPanel() {
                   aria-label={s.allocation.map((a) => `${a.label} ${a.pct.toFixed(1)}%`).join(", ")}>
                   {s.allocation.map((a, i) => (
                     <div key={a.label} style={{ width: `${a.pct}%` }}
-                      className={`${ALLOC_COLORS[i % ALLOC_COLORS.length]} motion-safe:transition-[width] motion-safe:duration-300`} />
+                      className={ALLOC_COLORS[i % ALLOC_COLORS.length]} />
                   ))}
                 </div>
                 <ul className="mt-2 divide-y text-sm">
@@ -321,7 +321,11 @@ export function PortfolioPanel() {
             {s.positions.length === 0 ? (
               <EmptyState title={`No open positions in this ${viewed === "demo" ? "Demo" : "Real"} account`}>
                 The cash balance above is what eToro returned. Positions you open on eToro will
-                show up here, read-only.
+                show up here, read-only. In the meantime you can{" "}
+                <a href="/markets" className="rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  browse markets and record a paper trade
+                </a>
+                ; no real order is placed here.
               </EmptyState>
             ) : (
               <section aria-labelledby="positions-heading">

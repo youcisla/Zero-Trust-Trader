@@ -218,13 +218,13 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
                 aria-label={`${counts.pass} of ${decision.gates.length} safety checks passed, ${counts.blocked} blocked, ${counts.not_run} not run, ${counts.not_applicable} not applicable. Every applicable check must pass for a BUY.`}
               >
                 {counts.pass > 0 && (
-                  <span className="bg-up motion-safe:transition-[width] motion-safe:duration-300" style={{ width: `${(counts.pass / decision.gates.length) * 100}%` }} />
+                  <span className="bg-up" style={{ width: `${(counts.pass / decision.gates.length) * 100}%` }} />
                 )}
                 {counts.blocked > 0 && (
-                  <span className="bg-warn motion-safe:transition-[width] motion-safe:duration-300" style={{ width: `${(counts.blocked / decision.gates.length) * 100}%` }} />
+                  <span className="bg-warn" style={{ width: `${(counts.blocked / decision.gates.length) * 100}%` }} />
                 )}
                 {counts.not_run > 0 && (
-                  <span className="bg-down motion-safe:transition-[width] motion-safe:duration-300" style={{ width: `${(counts.not_run / decision.gates.length) * 100}%` }} />
+                  <span className="bg-down" style={{ width: `${(counts.not_run / decision.gates.length) * 100}%` }} />
                 )}
               </div>
               <p className="max-w-prose text-data leading-5 text-muted-foreground">

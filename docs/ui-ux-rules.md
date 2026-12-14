@@ -117,3 +117,21 @@ fixed, kill-switch badge colours corrected (ON is the safe stop),
 portfolio loading/error states no longer render blank, consent
 journey labelled by step, legal measure tightened to prose width.
 Safety labels and legal wording preserved verbatim.
+
+## ibelick/ui-skills (added 2026-12-14)
+
+Owner asked to use https://github.com/ibelick/ui-skills. That repo
+is the registry/site (MIT, pinned
+`bbe29a27eeddca76ed1a5759e74b523aa7a4aedc`); the skills themselves
+live in ibelick/skills (MIT, pinned
+`9cbc21ecaadc099e4ba6478b051b615cbe9d066a`). No CLI, MCP server or
+installer was run. Relevant skills applied as instructions:
+baseline-ui, improve-ui (evidence-gated findings), fixing-
+accessibility, fixing-metadata and fixing-motion-performance,
+subordinate to safety, unslop, humanizer and stricter rules.
+Conflicts resolved: existing Radix primitives and design tokens
+win over baseline-ui's Base UI/motion-library preferences (no new
+dependencies for polish); label letter-spacing is part of the
+shipped type system, so baseline-ui's no-tracking default does
+not strip it; bar animations use compositor transforms at
+200ms or less; fixed chrome respects safe-area insets.
