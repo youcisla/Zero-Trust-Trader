@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { assembleSessionCookie } from "@/lib/session-cookie";
 import { cookies } from "next/headers";
 import { decisionsToCsv, getLedgerStore, isLedgerAuthorized, readWindowMeta } from "@/lib/ledger";
 import { createBackup } from "@/lib/ledger-backup";
@@ -28,7 +29,7 @@ export async function GET(req: Request) {
     );
   }
   const jar = await cookies();
-  if (!isLedgerAuthorized(req, jar.get("ztt_etoro")?.value)) {
+  if (!isLedgerAuthorized(req, assembleSessionCookie(jar.getAll()))) {
     return NextResponse.json(
       {
         error: "unauthorized",

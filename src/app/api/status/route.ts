@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { assembleSessionCookie } from "@/lib/session-cookie";
 import { cookies } from "next/headers";
 import { loadRiskState } from "@/lib/risk-store";
 import { appSecretConfigured, readSession } from "@/lib/crypto";
@@ -22,7 +23,7 @@ export async function GET(req: Request) {
   // caller-reported failure can be traced in the structured logs.
   const correlationId = correlationIdFromHeaders(req.headers);
   const jar = await cookies();
-  const session = readSession(jar.get("ztt_etoro")?.value);
+  const session = readSession(assembleSessionCookie(jar.getAll()));
   const account = session?.a ?? null;
   const riskLoad = await loadRiskState();
   // OBS-03: health (this handler answering) vs readiness (durable

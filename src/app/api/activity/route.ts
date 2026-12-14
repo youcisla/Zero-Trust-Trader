@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { assembleSessionCookie } from "@/lib/session-cookie";
 import { cookies } from "next/headers";
 import { state } from "@/lib/state";
 import { readSession } from "@/lib/crypto";
@@ -10,7 +11,7 @@ export const dynamic = "force-dynamic";
 // anonymous callers get counts only, and nothing is cacheable.
 export async function GET() {
   const jar = await cookies();
-  const session = readSession(jar.get("ztt_etoro")?.value);
+  const session = readSession(assembleSessionCookie(jar.getAll()));
   if (!session) {
     return NextResponse.json(
       {

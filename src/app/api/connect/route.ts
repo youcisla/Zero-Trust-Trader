@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { allSessionCookieNames, assembleSessionCookie, sessionCookieNamesPresent, splitSessionCookie } from "@/lib/session-cookie";
 import { cookies } from "next/headers";
 import { createHash } from "node:crypto";
 import {
@@ -63,6 +64,11 @@ function json(body: unknown, status = 200) {
 }
 
 const SESSION_COOKIE = "ztt_etoro";
+function clearSessionCookies(res: NextResponse, jar?: { getAll(): {name:string;value:string}[] }) {
+  const names = jar ? sessionCookieNamesPresent(jar.getAll()) : allSessionCookieNames();
+  for (const name of names.length ? names : [SESSION_COOKIE])
+    res.cookies.set(name, "", { path: "/", maxAge: 0 });
+}
 const FLOW_COOKIE_PATH = "/api/connect";
 
 /** Structured stage logging for sign-in: one redacted JSON line per
@@ -85,7 +91,7 @@ export async function GET(req: Request) {
   const jar = await cookies();
 
   if (action === "status") {
-    const session = readSession(jar.get("ztt_etoro")?.value);
+    const session = readSession(assembleSessionCookie(jar.getAll()));
     const account = session?.a ?? null;
     return json({
       // Connected means a decryptable, unexpired session — not mere
@@ -246,13 +252,22 @@ export async function GET(req: Request) {
     checkUrl.searchParams.set("account", result.account);
     const res = NextResponse.redirect(checkUrl, 302);
     res.headers.set("Cache-Control", "private, no-store");
-    res.cookies.set(SESSION_COOKIE, result.sessionCookie, cookieOpts(3600));
+    let chunks: ReturnType<typeof splitSessionCookie>;
+    try { chunks = splitSessionCookie(result.sessionCookie); } catch { chunks = []; }
+    for (const c of chunks) res.cookies.set(c.name, c.value, cookieOpts(3600));
+    // Expire stale higher chunks from a previous larger session,
+    // or assembly would join new + stale garbage.
+    for (const name of allSessionCookieNames())
+      if (!chunks.some((c) => c.name === name))
+        res.cookies.set(name, "", { path: "/", maxAge: 0 });
     for (const name of result.clearCookieNames)
       res.cookies.set(name, "", { path: FLOW_COOKIE_PATH, maxAge: 0 });
     // Verify the Set-Cookie actually made it onto the response.
     const setCookies =
       typeof res.headers.getSetCookie === "function" ? res.headers.getSetCookie() : [];
-    if (!setCookies.some((h) => h.startsWith(`${SESSION_COOKIE}=`))) {
+    const chunkHeadersOk = chunks.length > 0 && chunks.every((c) =>
+      setCookies.some((h) => h.startsWith(`${c.name}=`) && Buffer.byteLength(h, "utf8") < 4096));
+    if (!chunkHeadersOk) {
       logAuth({
         stage: "cookie_persistence_precheck",
         outcome: "failed",
@@ -282,7 +297,7 @@ export async function GET(req: Request) {
     const logAuth = authLogger(req);
     const returnTo = validateReturnTo(url.searchParams.get("returnTo"));
     const retryAccount = parseAccount(url.searchParams.get("account"));
-    const rawSession = jar.get(SESSION_COOKIE)?.value;
+    const rawSession = assembleSessionCookie(jar.getAll());
     const session = readSession(rawSession);
     if (!session) {
       logAuth({
@@ -296,7 +311,7 @@ export async function GET(req: Request) {
       failUrl.searchParams.set("account", retryAccount);
       const res = NextResponse.redirect(failUrl, 302);
       res.headers.set("Cache-Control", "private, no-store");
-      if (rawSession) res.cookies.set(SESSION_COOKIE, "", { path: "/", maxAge: 0 });
+      if (rawSession) clearSessionCookies(res, jar);
       return res;
     }
     logAuth({
@@ -315,13 +330,13 @@ export async function GET(req: Request) {
   }
 
   if (action === "portfolio") {
-    const session = readSession(jar.get("ztt_etoro")?.value);
+    const session = readSession(assembleSessionCookie(jar.getAll()));
     if (!session) {
       const res = json(
         { error: "not_connected", message: "Sign in with eToro first: /login (session missing or expired)" },
         401,
       );
-      res.cookies.set("ztt_etoro", "", { path: "/", maxAge: 0 });
+      clearSessionCookies(res, jar);
       return res;
     }
     // No account param = the account chosen at connection (Real by
@@ -376,7 +391,7 @@ export async function GET(req: Request) {
         },
         status,
       );
-      if (err.code === "etoro_token_expired") res.cookies.set("ztt_etoro", "", { path: "/", maxAge: 0 });
+      if (err.code === "etoro_token_expired") clearSessionCookies(res, jar);
       return res;
     }
   }
@@ -400,12 +415,12 @@ export async function POST(req: Request) {
   }
   if (!originAllowed(req)) return json({ error: "bad_origin" }, 403);
   const jar = await cookies();
-  const session = readSession(jar.get("ztt_etoro")?.value);
+  const session = readSession(assembleSessionCookie(jar.getAll()));
   if (session) {
     // Best-effort revocation; the cookie is deleted regardless.
     await revokeToken(session.t);
   }
   const res = json({ connected: false });
-  res.cookies.set("ztt_etoro", "", { path: "/", maxAge: 0 });
+  clearSessionCookies(res, jar);
   return res;
 }

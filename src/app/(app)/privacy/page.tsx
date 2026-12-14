@@ -32,8 +32,9 @@ export default function PrivacyPage() {
       <h2 className="text-base font-semibold">Cookies and browser storage</h2>
       <ul className="list-disc space-y-1 pl-5">
         <li>
-          <code>ztt_etoro</code> cookie (httpOnly, Secure, SameSite=Lax, 1 hour) — encrypted
-          eToro session so you stay signed in.
+          <code>ztt_etoro</code> cookies (httpOnly, Secure, SameSite=Lax, 1 hour; split into
+          numbered parts when the encrypted session is large) — encrypted eToro session so
+          you stay signed in.
         </li>
         <li>
           <code>ztt_oauth_*</code> cookies (httpOnly, Secure, SameSite=Lax, 10 minutes, sign-in

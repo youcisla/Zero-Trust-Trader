@@ -172,6 +172,8 @@ export function categorizeIdTokenError(e: unknown): string {
  *  with no session stored — so size is verified BEFORE redirecting,
  *  and the failure is named instead of silent. */
 export const MAX_SESSION_COOKIE_BYTES = 4096;
+/** Total encrypted value cap across chunks (8 x 3000 chars). */
+export const MAX_SESSION_VALUE_BYTES = 24000;
 
 export type SessionCookieCheck = {
   ok: boolean;
@@ -194,7 +196,7 @@ export function verifySessionCookieValue(
   if (typeof value !== "string" || !value)
     return { ok: false, failure_category: "value_missing", value_bytes: 0 };
   const valueBytes = Buffer.byteLength(`${cookieName}=${value}`, "utf8");
-  if (valueBytes > MAX_SESSION_COOKIE_BYTES)
+  if (valueBytes > MAX_SESSION_VALUE_BYTES)
     return { ok: false, failure_category: "value_too_large", value_bytes: valueBytes };
   let session: { a: "real" | "demo"; exp: number } | null = null;
   try {

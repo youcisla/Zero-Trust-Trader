@@ -10,6 +10,7 @@
 // anonymous caller) — everyone else gets a timestamp only.
 
 import { NextResponse } from "next/server";
+import { assembleSessionCookie } from "@/lib/session-cookie";
 import { cookies } from "next/headers";
 import { state } from "@/lib/state";
 import { gatedStreamSnapshot, requireOperator } from "@/lib/guards";
@@ -19,7 +20,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const jar = await cookies();
-  const isOperator = requireOperator(jar.get("ztt_etoro")?.value).ok;
+  const isOperator = requireOperator(assembleSessionCookie(jar.getAll())).ok;
   return NextResponse.json(
     {
       error: "stream_removed",
