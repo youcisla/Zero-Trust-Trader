@@ -41,7 +41,7 @@ export function RiskPanel() {
           {risk
             ? `Daily loss limit −${risk.dailyLossLimitPct}% · max paper position €${risk.maxPositionEur}. `
             : riskError
-              ? "Risk limits could not be loaded — their state is unknown, not assumed. "
+              ? "Risk limits could not be loaded. Their state is unknown, so the app does not guess it. "
               : "Checking risk limits… "}
           The kill-switch disables paper trading too. Risk has the final veto — no agent can override it.
         </CardDescription>

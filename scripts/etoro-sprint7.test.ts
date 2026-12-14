@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
   EtoroError,
+  ETORO_FUTURE_READ_SCOPES,
   ETORO_OAUTH_SCOPES,
   ETORO_SCOPE_PARAM,
   etoroFreshness,
@@ -30,20 +31,29 @@ function stubFetch(handler: (url: string) => Response) {
   return { calls, restore: () => { globalThis.fetch = original; } };
 }
 
-test("S7 scopes: exact read-only set, no write/balance scope", () => {
-  assert.deepEqual([...ETORO_OAUTH_SCOPES], [
-    "openid",
+test("S7 scopes: openid only today, exact prefixed names are future guidance", () => {
+  // PR #37 requested the prefixed scopes and owner sign-in failed
+  // silently (registration holds unprefixed names, no callback).
+  // openid only is the pre-PR37 request that worked. The prefixed
+  // names stay named for a future re-enable after portal proof,
+  // and must not be claimed as requested meanwhile.
+  assert.deepEqual([...ETORO_OAUTH_SCOPES], ["openid"]);
+  assert.equal(ETORO_SCOPE_PARAM, "openid");
+  assert.deepEqual([...ETORO_FUTURE_READ_SCOPES], [
     "etoro-public:trade.real:read",
     "etoro-public:trade.demo:read",
     "etoro-public:market-data:read",
   ]);
+  assert.ok(!ETORO_SCOPE_PARAM.includes("etoro-public:"));
   assert.ok(!ETORO_SCOPE_PARAM.includes("write"));
   assert.ok(!ETORO_SCOPE_PARAM.includes("money.balance"));
-  // Wired into authorize + health, not just documented.
+  // Wired into authorize + health, not just documented. Health
+  // separates requested from future-not-requested.
   const connect = readFileSync("src/app/api/connect/route.ts", "utf8");
   assert.match(connect, /scope: ETORO_SCOPE_PARAM/);
   const health = readFileSync("src/app/api/etoro/health/route.ts", "utf8");
   assert.match(health, /scopes_requested: ETORO_OAUTH_SCOPES/);
+  assert.match(health, /scopes_future_read_not_requested: ETORO_FUTURE_READ_SCOPES/);
   assert.match(health, /aggregate-portfolio/);
 });
 

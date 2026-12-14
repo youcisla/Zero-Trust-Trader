@@ -23,7 +23,7 @@ export function MarketsClient() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Markets</h1>
         <p className="text-sm text-muted-foreground">
-          The catalogued symbols — forex, crypto, companies, ETFs, indices, commodities and
+          The catalogue covers forex, crypto, companies, ETFs, indices, commodities and
           bonds. Pick one to open its decision page. A listing here is a catalogue entry, not a
           recommendation.
         </p>

@@ -335,3 +335,21 @@ identity fields and counsel review remain blockers to wider use.
 
 ## Sprint 7 mega-swarm (2026-12-14, pending G5/G6)
 13 parallel worktree slices integrated: journey State & Next Safe Action, UI/unslop false-zero/skeleton/freshness, auth receipt, eToro exact scopes + aggregate/freshness API, risk concentration gate wired (gates-v3, provider-amplification guard), trace latencies/request-id, currency join, data provenance (unwired), e2e/axe harness (browser run unverified), alert delivery (unwired), ledger restore apply (owner-gated), quant trial-registry/anytime-valid/ablation (unwired methodology), legal labelling. Tests 524. Deploy precondition: confirm eToro Builders Portal registration contains openid + trade.real:read + trade.demo:read + market-data:read before deploy, verify live sign-in after. Unwired slices are not claimed live.
+
+Sign-in scope restore + humanizer/UI-UX rules (2026-12-14, pending
+G5/G6, effective model Muse Spark): PR #37's exact prefixed scope
+request broke owner sign-in silently (registration holds unprefixed
+names, no callback). Authorize scope restored to `openid` only,
+which worked before PR #37. Exact prefixed names
+(`etoro-public:trade.real:read`, `etoro-public:trade.demo:read`,
+`etoro-public:market-data:read`) are guidance for a future
+re-enable only after portal proof, a code change and a verified
+live sign-in, in that order; they are not requested today and must
+not be claimed as requested. `/login` now detects an unfinished
+sign-in attempt and shows an error with retry. Humanizer
+(blader/humanizer, MIT, pinned) vendored and applied to all
+user-facing copy with labels, facts and risk lines preserved
+(`docs/humanizer.md`). Standing UI/UX rule set recorded with
+provenance, pinned commits, licences and conflict resolutions
+(`docs/ui-ux-rules.md`). No live trading, Real read-only, Demo and
+paper isolated. Stop at Preview for G6.

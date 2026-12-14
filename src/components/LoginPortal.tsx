@@ -8,13 +8,16 @@ import { api, type StatusResponse } from "@/lib/client";
 import { useUi, type Account } from "@/lib/store";
 import { Logo } from "./Logo";
 import { Badge } from "./ui/badge";
+import { ErrorBanner } from "./ui/states";
 import { Button } from "./ui/button";
 import { friendlyError } from "./format";
 import { AuthReceiptPanel, CanCannot, JourneySteps } from "./AuthJourney";
 import {
   OPERATOR_SCOPE_WARNING,
+  SIGN_IN_ATTEMPT_KEY,
   authReceipt,
   showOperatorScopeWarning,
+  signInDidNotFinish,
   validateReturnTo,
 } from "@/lib/auth-journey";
 
@@ -31,7 +34,13 @@ export function useEtoroConnect(returnTo = "/portfolio") {
       // same tick, and a render-captured value would reconnect the wrong one.
       const account = useUi.getState().account;
       const r = await api<{ redirect_to?: string }>(`/api/connect?action=start&account=${account}&returnTo=${encodeURIComponent(validateReturnTo(returnTo))}`);
-      if (r.redirect_to) window.location.href = r.redirect_to;
+      if (r.redirect_to) {
+        // Remember the attempt. If eToro refuses sign-in without
+        // calling back, /login can still say so and offer a retry
+        // instead of looking like nothing happened.
+        try { window.sessionStorage.setItem(SIGN_IN_ATTEMPT_KEY, String(Date.now())); } catch { /* storage unavailable */ }
+        window.location.href = r.redirect_to;
+      }
       else throw new Error("Could not start eToro sign-in. Please try again.");
     },
   });
@@ -88,22 +97,60 @@ export function LoginPortal() {
     if (receipt.account) setAccount(receipt.account);
     connect.mutate();
   };
+  const [unfinished, setUnfinished] = useState(false);
+  useEffect(() => {
+    const check = () => {
+      let startedAt: number | null = null;
+      try {
+        const raw = window.sessionStorage.getItem(SIGN_IN_ATTEMPT_KEY);
+        startedAt = raw ? Number(raw) : null;
+        if (connected === true || new URLSearchParams(window.location.search).has("error")) {
+          window.sessionStorage.removeItem(SIGN_IN_ATTEMPT_KEY);
+          setUnfinished(false);
+          return;
+        }
+      } catch { /* storage unavailable */ }
+      setUnfinished(signInDidNotFinish({ startedAtMs: startedAt, nowMs: Date.now(), connected }));
+    };
+    check();
+    // Back-button returns can restore this page from cache without a
+    // remount. pageshow is the moment to re-check the marker.
+    window.addEventListener("pageshow", check);
+    return () => window.removeEventListener("pageshow", check);
+  }, [connected]);
+  const dismissUnfinished = () => {
+    try { window.sessionStorage.removeItem(SIGN_IN_ATTEMPT_KEY); } catch { /* storage unavailable */ }
+    setUnfinished(false);
+  };
 
   return (
-    <div className="mx-auto w-full w-full space-y-5 rounded-xl border bg-card p-6 shadow-sm sm:p-8">
+    <div className="mx-auto w-full space-y-5 rounded-xl border bg-card p-6 shadow-sm sm:p-8">
       <div className="space-y-2 text-center">
         <div className="flex justify-center"><Logo /></div>
         <h2 className="text-2xl font-semibold tracking-tight">Sign in to Zero-Trust Trader</h2>
         <p className="text-sm text-muted-foreground">
-          Connect eToro to see your Real balance, positions and trades here, read-only.
-          Demo is optional. Paper trading in this app — no real orders are placed.
+          Connect eToro to see your Real balance, positions and trades here, read-only. Demo is optional. Trading in this app is paper only, so no real orders are placed.
         </p>
+        <div className="flex flex-wrap justify-center gap-2">
         <Badge variant="warn">{account === "real" ? "Real account · read-only" : "Demo account · optional"}</Badge>
-        <Badge variant="secondary">Paper trading · no real orders</Badge>{" "}
+        <Badge variant="secondary">Paper trading · no real orders</Badge>
         <Badge variant={effectiveConnected ? "up" : "secondary"}>{receipt.state === "checking" ? "Checking…" : receipt.state === "guest" ? "Not connected" : receipt.state === "expired" ? "Session expired" : receipt.state === "expiring-soon" ? "Session expiring soon" : receipt.state === "setup-incomplete" ? "Setup incomplete" : "Connected to eToro"}</Badge>
+        </div>
       </div>
 
       <JourneySteps current={effectiveConnected ? 2 : 0} />
+      {unfinished && !effectiveConnected && (
+        <div className="space-y-2">
+          <ErrorBanner
+            message="Sign-in did not finish. eToro did not send you back here, so nothing was connected and nothing was traded. This can happen when eToro refuses the sign-in request. Try again. If it keeps failing, the site operator may need to check the eToro app registration."
+            onRetry={() => { dismissUnfinished(); connect.mutate(); }}
+            retryLabel="Try signing in again"
+          />
+          <Button type="button" variant="ghost" className="min-h-11" onClick={dismissUnfinished}>
+            Dismiss
+          </Button>
+        </div>
+      )}
       {(effectiveConnected || receipt.state === "expired") && (
         <AuthReceiptPanel
           receipt={receipt}
@@ -127,7 +174,7 @@ export function LoginPortal() {
             an order — a Real trade is always a manual ticket you place in eToro itself.
           </p>
         ) : (
-          <p className="mt-2 text-sm text-muted-foreground">Demo is optional virtual money on eToro, if you would rather practise first. Your Real account stays the default.</p>
+          <p className="mt-2 text-sm text-muted-foreground">Demo uses virtual money on eToro. Use it if you would rather practise first. Your Real account stays the default.</p>
         )}
       </div>
 
@@ -175,13 +222,17 @@ export function LoginPortal() {
           <Lock /> {connect.isPending ? "Redirecting to eToro…" : needsSetup === undefined ? "Checking…" : receipt.state === "expired" ? receipt.recovery.label : `Sign in with eToro (${account === "real" ? "Real" : "Demo"}, read-only)`}
         </Button>
       )}
-      {connect.isError && <p className="text-sm text-destructive" role="alert">Sign-in failed: {friendlyError(connect.error, "eToro sign-in could not be started. Please try again.")}</p>}
+      {connect.isError && (
+        <ErrorBanner
+          message={`Sign-in failed: ${friendlyError(connect.error, "eToro sign-in could not be started.")} Nothing was connected and nothing was traded.`}
+          onRetry={() => connect.mutate()}
+          retryLabel="Try signing in again"
+        />
+      )}
       {disconnect.isError && <p className="text-sm text-destructive" role="alert">Disconnect failed: {friendlyError(disconnect.error, "disconnecting did not complete. Please try again.")}</p>}
       {needsSetup && (
         <p className="rounded-lg border border-warn/40 p-3 text-sm">
-          Setup incomplete: eToro sign-in is not configured on this deployment yet, so it cannot
-          start. The site owner needs to finish the eToro app setup first. You can still explore
-          the dashboard in paper mode.
+          Setup incomplete: eToro sign-in is not configured on this deployment yet, so it cannot start. The site owner needs to finish the eToro app setup first. You can still explore the dashboard in paper mode.
         </p>
       )}
 
@@ -190,8 +241,8 @@ export function LoginPortal() {
         <div className="flex items-center gap-2 font-medium"><ShieldCheck className="size-4" /> What you are approving</div>
         <ul className="space-y-1.5 text-muted-foreground">
           {[
-            "You sign in on eToro's own page — we never see or store your password.",
-            "Permission requested: openid sign-in; your Real portfolio is read by default, Demo only if you choose it. No trading, withdrawal or account-creation permission is used by this app.",
+            "You sign in on eToro's own page. We never see or store your password.",
+            "Sign-in asks eToro for openid only. Your Real portfolio is read by default, and Demo only if you choose it. This app does not use any trading, withdrawal or account-creation permission.",
             "The access token lives only in an encrypted, httpOnly cookie in your browser (1 hour). No token in a database, log or repo.",
             "Session lasts about 1 hour. When it expires, reconnecting returns you to the page you were on; your positions do not change.",
             "Disconnect revokes the token at eToro and deletes the cookie. You can also revoke the app in eToro at any time.",

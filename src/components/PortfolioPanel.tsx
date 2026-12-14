@@ -106,7 +106,7 @@ export function PortfolioPanel() {
           </LoadingState>
         )}
         {connected === false && (
-          <EmptyState title="Not connected — no balance to show">
+          <EmptyState title="Not connected, so there is no balance to show">
             <a href="/login?returnTo=%2Fportfolio" className="rounded underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Sign in with eToro</a> and you
             will land back here with your balance and open trades, read-only — Real by default, Demo
             optional. Nothing is invented while you are not connected.

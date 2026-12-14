@@ -40,7 +40,7 @@ export function RiskClient() {
         </CardHeader>
         <CardContent className="text-sm">
           <Link href="/evidence" className="underline underline-offset-4">
-            Open the Evidence page — sample size first, no claim without recorded decisions →
+            Open the Evidence page. Sample size comes first, and no claim is made without recorded decisions →
           </Link>
         </CardContent>
       </Card>

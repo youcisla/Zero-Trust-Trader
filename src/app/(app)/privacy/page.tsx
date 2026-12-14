@@ -8,7 +8,7 @@ export default function PrivacyPage() {
     <article className="mx-auto max-w-3xl space-y-4 text-sm leading-6">
       <h1 className="text-2xl font-semibold tracking-tight">Privacy</h1>
       <p className="rounded-lg border border-warn/40 p-3">
-        Draft for legal review — not yet a final privacy notice. Do not rely on it as one.
+        Draft for legal review. This is not yet a final privacy notice. Do not rely on it as one.
         Controller identity, retention periods and a rights contact still have to be completed
         by the owner and checked by counsel before any wider use.
       </p>
@@ -49,6 +49,11 @@ export default function PrivacyPage() {
           or secrets. Kept until you use “Clear saved journey”, clear site data, or disconnect
           (disconnect clears it).
         </li>
+        <li>
+          <code>ztt-signin-started-at</code> in session storage, a timestamp set when you
+          start eToro sign-in, so the login page can tell you if sign-in did not finish.
+          It is cleared when you connect, dismiss the message, or close the tab.
+        </li>
         <li>A session-storage timestamp on error pages, only to stop reload loops.</li>
       </ul>
       <p>
@@ -58,7 +63,7 @@ export default function PrivacyPage() {
       </p>
       <h2 className="text-base font-semibold">AI processing</h2>
       <p>
-        When you ask for a decision, gate context — including sanitised news headlines — is sent
+        When you ask for a decision, gate context, including sanitised news headlines, is sent
         to DeepSeek and to Jev via OpenRouter for an AI vote. Account identifiers, session data
         and your eToro portfolio are not sent; an aggregate concentration summary of the
         in-app paper book (counts and percentages only, no symbols) may be included. AI output is labelled as AI-generated where it is shown

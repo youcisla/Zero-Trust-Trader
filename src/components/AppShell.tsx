@@ -17,6 +17,7 @@ import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { CONNECT_ERRORS } from "./connect-errors";
 import { JourneyBar } from "./JourneyBar";
+import { SIGN_IN_ATTEMPT_KEY } from "@/lib/auth-journey";
 
 type NavItem = { label: string; href: string; match: (path: string) => boolean; icon: typeof Home };
 
@@ -48,7 +49,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   // No persisted choice: the connection account seeds the view, so a
   // cleared localStorage cannot flip a Demo session to Real silently.
   useEffect(() => {
-    if (status?.connected) seedAccountFromSession(status.connection_account ?? status.account);
+    if (status?.connected) {
+      seedAccountFromSession(status.connection_account ?? status.account);
+      // Sign-in finished. Clear the unfinished-attempt marker so a
+      // later visit to /login cannot report a stale failure.
+      try { window.sessionStorage.removeItem(SIGN_IN_ATTEMPT_KEY); } catch { /* storage unavailable */ }
+    }
   }, [status?.connected, status?.connection_account, status?.account, seedAccountFromSession]);
 
   // Tick so the freshness badge can go stale honestly between polls.
@@ -108,10 +114,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       setAccount(landed);
       setConnectMsg(
         landed === "demo"
-          ? "Connected to eToro — viewing your optional Demo account. Your Real account is the default view in the toggle."
+          ? "Connected to eToro. You are viewing your optional Demo account. Real is the default view in the toggle."
           : landed === "real"
-            ? "Connected to eToro — your Real balance and trades are on the Portfolio page, read-only. Demo is optional there."
-            : "Connected to eToro — your balance and trades are on the Portfolio page, read-only. Real is the default view; Demo is optional.",
+            ? "Connected to eToro. Your Real balance and trades are on the Portfolio page, read-only. Demo is optional there."
+            : "Connected to eToro. Your balance and trades are on the Portfolio page, read-only. Real is the default view. Demo is optional.",
       );
     } else if (q.get("error")) {
       setConnectMsg(CONNECT_ERRORS[q.get("error") ?? ""] ?? "Connecting to eToro failed. Please try again.");

@@ -17,13 +17,10 @@ export default function LoginPage() {
           Before you connect
         </p>
         <h1 className="max-w-xl text-3xl font-semibold tracking-tight">
-          Your account, beside the evidence. Nothing traded for you.
+          Your eToro account, shown with the evidence. Nothing traded for you.
         </h1>
         <p className="max-w-xl text-sm leading-6 text-muted-foreground">
-          Without signing in you can already explore the full market catalogue, maximum
-          available price history, sourced news and the recorded decision evidence.
-          Connecting adds one thing: your own eToro balance, positions and trades,
-          read-only — Real by default, Demo optional.
+          You can explore the full market catalogue without signing in. Price history goes back as far as the source allows, news shows its sources, and past decisions stay on record. Connecting adds your own eToro balance, positions and trades, read-only. Real is the default. Demo is optional.
         </p>
         <div className="grid max-w-xl gap-2 text-sm sm:grid-cols-3" aria-label="What you will see after connecting">
           {[
@@ -42,7 +39,7 @@ export default function LoginPage() {
           <Link className="underline underline-offset-4" href="/markets">
             Explore markets without signing in
           </Link>{" "}
-          — paper exploration needs no account.
+          Paper exploration needs no account.
         </p>
       </section>
       <div>

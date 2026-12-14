@@ -36,7 +36,7 @@ export function PortfolioClient() {
         <h1 className="text-2xl font-semibold tracking-tight">Your portfolio</h1>
         <p className="text-sm text-muted-foreground">
           Your Real eToro balance, positions and trades, read-only by default. Demo is optional.
-          Paper trading in this app — no real orders are placed.
+          Trading in this app is paper only, so no real orders are placed.
         </p>
       </div>
       {status?.connected ? (

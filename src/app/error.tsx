@@ -51,8 +51,8 @@ export default function ErrorPage({
       </h1>
       <p className="text-sm text-muted-foreground">
         {chunkError
-          ? "This page was loaded from the previous version, so part of it could not be found. Reloading gets the current version — your sign-in and account choice are kept."
-          : "The page hit an unexpected error. Reloading usually fixes it. No orders were placed — this app never places real orders."}
+          ? "This page was loaded from the previous version, so part of it could not be found. Reloading gets the current version. Your sign-in and account choice are kept."
+          : "The page hit an unexpected error. Reloading usually fixes it. No orders were placed. This app never places real orders."}
       </p>
       <div className="flex flex-wrap gap-2">
         <button

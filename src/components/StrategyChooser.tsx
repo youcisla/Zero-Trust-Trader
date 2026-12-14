@@ -146,12 +146,12 @@ export function MomentumBars({ rows }: { rows: import("@/lib/types").ScanRow[] }
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Momentum — strongest and weakest</CardTitle>
-        <CardDescription>12m return minus 1m return. Momentum is the trend that already happened — not a prediction.</CardDescription>
+        <CardTitle>Momentum, strongest and weakest</CardTitle>
+        <CardDescription>12m return minus 1m return. Momentum describes the trend that already happened. It does not predict what happens next.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-2">
         {rows.length === 0 ? (
-          <EmptyState title="No momentum rows yet">The latest scan returned no priced symbols, so there is nothing to rank. Missing momentum is shown as “—”, never as 0%.</EmptyState>
+          <EmptyState title="No momentum rows yet">The latest scan returned no priced symbols, so there is nothing to rank. Missing momentum is shown as “—”. It is never shown as 0%.</EmptyState>
         ) : (<>
         {top.map(bar)}
         <div className="pt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Weakest</div>

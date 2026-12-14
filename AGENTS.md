@@ -161,6 +161,56 @@ review. Full rule, update route and audit record: `docs/unslop.md`.
 unslop is by Damir Sokolovsky (@heydamir), CC BY 4.0,
 https://github.com/heydamir/unslop — keep the credit.
 
+## UI copy — humanizer, always
+
+Every UI update runs the **humanizer** pass over the copy it
+touches, and new user-facing text is checked before it ships
+(owner instruction, 2026-12-14): rewrite AI-sounding English so it
+reads like a person wrote it, without changing what it says. Check
+the 26 patterns (not-X-but-Y, one-line closers, staged openers,
+forced triads, dashes as the universal connector, inflated claims,
+sales language, stock AI words, bold labels, filler), then read the
+result back and compare it with the original. Facts, numbers,
+names, scope names, legal conditions and the strength of a
+conclusion are preserved. Account labels ("Real account ·
+read-only", "Demo account · optional", "Paper trading · no real
+orders") and "Not financial advice. You can lose money." stay exact
+and visible. The skill is vendored at `.agents/skills/humanizer/`
+and `.claude/skills/humanizer/` (markdown + MIT licence only;
+pinned commit in `NOTICE.md`). Humanizer is by Siqi Chen
+(@blader), MIT, https://github.com/blader/humanizer — keep the
+credit. Rule, coverage record and update route:
+`docs/humanizer.md`. unslop governs the visuals, humanizer the
+words; neither overrides the hard safety rules above.
+
+## UI/UX — standing rule set, always
+
+Every UI/UX change applies the full standing set (owner
+instruction, 2026-12-14), subordinate to the hard safety rules,
+gates G0–G6, unslop and humanizer; where sources disagree, the
+stricter rule wins, and polish, accessibility, animation
+discipline, heuristics and anti-cliché removal are protected in
+that order: frontend-design (anthropics/skills),
+design-taste-frontend + redesign-existing-projects
+(Leonxlnx/taste-skill), emil-design-eng + improve-animations
+(emilkowalski/skills), impeccable (pbakaus/impeccable),
+ui-ux-pro-max (nextlevelbuilder), web-design-guidelines
+(vercel-labs/agent-skills), accessibility WCAG 2.2
+(addyosmani/web-quality-skills), better-interface
+(jakubkrehel/skills), ux-heuristics Nielsen 10 (wondelai/skills),
+audit-ai-design-slop (MengTo/Skills via ui-skills.com),
+apple-design (dickwu), ux-discovery-interviewer (JacobLinCool),
+figma-ai-bridge principles (renfei-design; the executable bridge
+is never installed without fresh owner approval after review),
+plus discovery through ui-skills.com, claudeskills.info UI/UX,
+aiuxplayground and tommyjepsen/awesome-ux-skills. No blind
+executable installs, ever. Provenance, pinned commits, licences,
+conflict resolutions and the applied record: `docs/ui-ux-rules.md`.
+The working summary is vendored at
+`.agents/skills/ui-ux-standing-rules/` and
+`.claude/skills/ui-ux-standing-rules/` (original summary; sources
+with no licence found are summarised in our own words only).
+
 ## Branch / PR workflow
 
 - Branch from **`main`** only, as `fix/<topic>` or `feat/<topic>`, and open
@@ -282,4 +332,6 @@ never copy upstream text verbatim into this repo.
   fundamentals, news, crypto, callback, state (all TypeScript)
 - `scripts/` — unit tests, OAuth callback test, smoke checks
 - `docs/etoro-integration.md` — eToro OAuth, scopes, endpoints, errors
+- `docs/humanizer.md` — humanizer copy rule, vendoring, coverage record
+- `docs/ui-ux-rules.md` — standing UI/UX rule set, provenance, conflicts
 - `docs/swarm-2026-12-12.md` — 12-role audit consensus + Round-2 decisions

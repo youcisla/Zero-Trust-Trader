@@ -221,7 +221,7 @@ export function EvidencePanel() {
             <p className="rounded-lg border p-3" role="status">
               {ev.enough_evidence
                 ? ev.claim
-                : `Not enough evidence yet — no claim. ${ev.claim}`}
+                : `Not enough evidence yet, so no claim is made. ${ev.claim}`}
             </p>
 
             <div className="space-y-1.5">
@@ -261,7 +261,7 @@ export function EvidencePanel() {
 
             {ev.top_failed_gates.length > 0 && (
               <div className="space-y-1.5">
-                <h3 className="font-medium">Why most decisions are “do not trade”</h3>
+                <h3 className="font-medium">Why most decisions end in “do not trade”</h3>
                 <ul className="list-inside list-disc text-muted-foreground">
                   {ev.top_failed_gates.map((g) => (
                     <li key={g.gate}>

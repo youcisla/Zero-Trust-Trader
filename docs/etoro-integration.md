@@ -9,8 +9,8 @@ No live Real trading, no auto live orders, no broker order endpoint.
 - `/login` is the dedicated sign-in portal — the single sign-in door.
   Login is **not** a dashboard section or modal.
 - Flow: `/login` → `GET /api/connect?action=start` (PKCE S256, signed
-  state cookie, 10 min) → eToro SSO authorize (exact read-only
-  scopes, see below) →
+  state cookie, 10 min) → eToro SSO authorize (`scope=openid`
+  only, see below) →
   `GET /api/connect?action=callback` → token exchange (Basic auth,
   `authorization_code` + `code_verifier`) → JWKS-validated ID token
   (RS256, issuer `https://www.etoro.com`, audience = client id) →
@@ -48,38 +48,65 @@ Yahoo symbols; eToro market-data enriches portfolio instruments when
 a token is present. Candles come from Yahoo OHLCV (`/api/history`),
 rendered with TradingView Lightweight Charts.
 
-## Scopes — read this
+## Scopes: read this
 
-Verified against eToro's primary API portal (api-portal.etoro.com,
-OpenAPI v1.461.0, checked 2026-12-14). Each operation lists
-alternative scopes; a token needs only ONE of them.
+**Requested at sign-in today: `openid` only**
+(`ETORO_OAUTH_SCOPES` in `src/lib/etoro.ts`, also shown by
+`GET /api/etoro/health` as `scopes_requested`). That is the request
+that worked before PR #37 against the original broad app
+registration.
 
-Requested at sign-in (`ETORO_OAUTH_SCOPES` in `src/lib/etoro.ts`,
-also shown by `GET /api/etoro/health` as `scopes_requested`):
+PR #37 changed the authorize request to also name the exact
+prefixed read scopes from eToro's primary API docs
+(api-portal.etoro.com, OpenAPI v1.461.0, checked 2026-12-14).
+Owner sign-in then failed silently at eToro, with no callback and
+no error code. The owner confirmed the app registration holds
+unprefixed scope names, so it likely lacks the exact prefixed
+names, and eToro refuses an authorize request that names a scope
+the registration does not contain. The prefixed scopes are
+therefore **not requested** until the registration is proven to
+contain them. Nothing in the UI, health output or docs should
+claim otherwise.
+
+Exact names for a future re-enable
+(`ETORO_FUTURE_READ_SCOPES`, shown by health as
+`scopes_future_read_not_requested`). Each operation lists
+alternative scopes in the primary docs, and a token needs only one
+of them:
 
 | Scope | Grants |
 |---|---|
-| `openid` | ID token / sign-in identity |
-| `etoro-public:trade.real:read` | Real portfolio **and** Real aggregate (aggregate accepts only this scope; portfolio also accepts `real:read`, so requesting both pairs would be broader) |
-| `etoro-public:trade.demo:read` | Demo portfolio **and** Demo aggregate |
-| `etoro-public:market-data:read` | Instrument names/rates enrichment |
+| `openid` | ID token and sign-in identity. Requested today. |
+| `etoro-public:trade.real:read` | Real portfolio and Real aggregate. The aggregate accepts only this scope. The portfolio also accepts `real:read`, so requesting both pairs would be broader. |
+| `etoro-public:trade.demo:read` | Demo portfolio and Demo aggregate. |
+| `etoro-public:market-data:read` | Instrument names and rates enrichment. |
 
-- **Not requested:** `etoro-public:money.balance:read` — it gates only
-  `GET /api/v1/balances` (aggregated balances across account types),
-  which this app does not call. Balances come from the portfolio and
-  aggregate reads, so it is not required for balances here. This
-  resolves the earlier "verify before removing" caution.
-- **Never used:** any write/trading/transfer/withdrawal scope. There
-  is no order endpoint in this app, so a granted write scope cannot
-  be exercised by this code — but it should not be granted anyway.
-- **Owner action:** narrow the app registration in the eToro
-  Builders Portal (builders.etoro.com) to exactly the four scopes
-  above, remove everything else, then rotate the client secret.
-  Order matters: requesting a scope the registration lacks fails
-  authorization, so update the registration **before** deploying a
-  scope change, and verify with a live sign-in after. A failed Real
-  read is shown as a failure with Demo offered as an explicit
-  fallback — Demo data is never silently substituted or labelled Real.
+- **Not requested, now or later:**
+  `etoro-public:money.balance:read`. It gates only
+  `GET /api/v1/balances`, which this app does not call. Balances
+  come from the portfolio and aggregate reads.
+- **Never used:** any write, trading, transfer or withdrawal
+  scope. There is no order endpoint in this app, so a granted write
+  scope cannot be exercised by this code. It should still be
+  removed from the registration, in the order below.
+- **Re-enable order, do not skip steps:**
+  1. In the eToro Builders Portal (builders.etoro.com), add or
+     confirm the exact prefixed names above, plus `openid`, in the
+     app registration. Keep proof of what the portal shows. Do not
+     remove the existing scopes yet, because today's `openid`-only
+     sign-in and the portfolio reads depend on the current
+     registration.
+  2. Change `ETORO_OAUTH_SCOPES` in a PR to request `openid` plus
+     the three prefixed read scopes. Verify a live sign-in and a
+     Real and Demo portfolio read.
+  3. Only after that passes, remove every other scope from the
+     registration and rotate the client secret.
+- A failed Real read is shown as a failure, with Demo offered as an
+  explicit fallback. Demo data is never silently substituted or
+  labelled Real.
+- If sign-in fails at eToro without calling back, `/login` now
+  detects the unfinished attempt and shows an error with a retry,
+  instead of looking like nothing happened.
 
 ## Token lifecycle & errors
 
@@ -123,8 +150,9 @@ stripped) carry eToro-defined semantics: `accountAvailableCash` =
 `accountBalance` − `accountFrozenCash` (reserved for pending orders);
 `accountTotalValue` = available cash + `accountTotalUsedMargin` +
 `accountCurrentPnl`; `accountCurrency` is the account base currency.
-If the aggregate read fails (e.g. an older token without
-`trade.*:read`), the breakdown is still served with a warning.
+If the aggregate read fails, for example when the token lacks the
+scope the aggregate needs, the breakdown is still served with a
+warning.
 
 Freshness: the portfolio API returns `fetched_at` (when the portfolio
 read completed), `age_seconds`, `stale` and `stale_after_seconds`

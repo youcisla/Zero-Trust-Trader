@@ -8,7 +8,7 @@ export default function TermsPage() {
     <article className="mx-auto max-w-3xl space-y-4 text-sm leading-6">
       <h1 className="text-2xl font-semibold tracking-tight">Terms of use</h1>
       <p className="rounded-lg border border-warn/40 p-3">
-        Draft for legal review — not yet final terms. Whether public BUY/NO_TRADE verdicts are a
+        Draft for legal review. These are not yet final terms. Whether public BUY/NO_TRADE verdicts are a
         regulated advice/recommendation service is unresolved (REG-01) and blocks wider use
         until reviewed. A &quot;not financial advice&quot; label does not settle that question.
       </p>
@@ -18,8 +18,7 @@ export default function TermsPage() {
         promises no profit, and past momentum is not a prediction. You can lose money. Nothing
         here places a Real order; live trading is disabled. Your eToro Real account is read-only
         by default and Demo is optional; this app cannot place, modify or close orders, create
-        accounts or move money. No strategy here has shown a measured edge after costs — treat
-        every verdict as an unproven research signal, not a recommendation to act.
+        accounts or move money. No strategy here has shown a measured edge after costs. Treat every verdict as an unproven research signal, not a recommendation to act.
       </p>
       <h2 className="text-base font-semibold">AI-generated output</h2>
       <p>
@@ -41,7 +40,7 @@ export default function TermsPage() {
       </p>
       <h2 className="text-base font-semibold">Market data</h2>
       <p>
-        Market data may be delayed, incomplete or wrong — verify before acting, and respect each
+        Market data may be delayed, incomplete or wrong. Verify before acting, and respect each
         provider&apos;s terms. Charts are rendered with TradingView Lightweight Charts; the data
         is not TradingView&apos;s. Yahoo Finance, Google, the SEC, eToro, DeepSeek and OpenRouter
         do not endorse this app.

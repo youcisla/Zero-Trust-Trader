@@ -2,7 +2,12 @@ import { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { UNIVERSE_COUNTS } from "@/lib/universe";
 import { appSecretConfigured, readSession } from "@/lib/crypto";
-import { ETORO_OAUTH_SCOPES, ETORO_SCOPE_GUIDANCE, ETORO_STALE_AFTER_SECONDS } from "@/lib/etoro";
+import {
+  ETORO_FUTURE_READ_SCOPES,
+  ETORO_OAUTH_SCOPES,
+  ETORO_SCOPE_GUIDANCE,
+  ETORO_STALE_AFTER_SECONDS,
+} from "@/lib/etoro";
 import { NO_STORE } from "@/lib/ratelimit";
 
 export const dynamic = "force-dynamic";
@@ -33,6 +38,7 @@ export async function GET() {
       session_valid: readSession(jar.get("ztt_etoro")?.value) != null,
       login_url: "/login",
       scopes_requested: ETORO_OAUTH_SCOPES,
+      scopes_future_read_not_requested: ETORO_FUTURE_READ_SCOPES,
       scope_guidance: ETORO_SCOPE_GUIDANCE,
       stale_after_seconds: ETORO_STALE_AFTER_SECONDS,
       account_default: "real",

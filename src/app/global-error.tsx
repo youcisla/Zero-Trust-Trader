@@ -60,7 +60,7 @@ export default function GlobalError({
           <p>
             {chunkError
               ? "This page was loaded from the previous version, so part of it could not be found. Reloading gets the current version."
-              : "The page hit an unexpected error. Reloading usually fixes it. No orders were placed — this app never places real orders."}
+              : "The page hit an unexpected error. Reloading usually fixes it. No orders were placed. This app never places real orders."}
           </p>
           <p>
             <button

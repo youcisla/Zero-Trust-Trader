@@ -20,35 +20,59 @@ export const DEMO_AGGREGATE = "https://public-api.etoro.com/api/v1/trading/info/
 export const REAL_AGGREGATE = "https://public-api.etoro.com/api/v1/trading/info/aggregate-portfolio";
 
 /**
- * Exact OAuth scopes requested at sign-in (verified against eToro's
- * primary API portal, OpenAPI v1.461.0, 2026-12-14). Each operation
- * lists alternative scopes and a token needs only ONE of them:
+ * OAuth scope requested at sign-in: `openid` only.
+ *
+ * Why not the exact read scopes? PR #37 requested
+ * `etoro-public:trade.real:read`, `etoro-public:trade.demo:read` and
+ * `etoro-public:market-data:read` (the prefixed names in eToro's
+ * primary API docs) and owner sign-in then failed silently at eToro,
+ * with no callback. The owner confirmed the app registration holds
+ * unprefixed scope names, so it likely lacks those exact prefixed
+ * scopes, and eToro refuses an authorize request that names a scope
+ * the registration does not contain. `openid` only is the request
+ * that worked before PR #37 against the original broad registration,
+ * so it is restored until the portal registration is proven to hold
+ * the exact prefixed names. Do not claim the read scopes below are
+ * requested while this list says otherwise.
+ *
+ * Future re-enable (ETORO_FUTURE_READ_SCOPES, verified against
+ * eToro's primary API portal, OpenAPI v1.461.0, 2026-12-14; each
+ * operation lists alternative scopes and a token needs only ONE):
  * - Real portfolio + Real aggregate: `etoro-public:trade.real:read`
  *   (portfolio also accepts real:read; aggregate accepts ONLY
  *   trade.real:read, so requesting both pairs would be broader).
  * - Demo portfolio + Demo aggregate: `etoro-public:trade.demo:read`.
  * - Instrument names/rates enrichment: `etoro-public:market-data:read`.
- * `etoro-public:money.balance:read` is NOT requested: it gates only
- * the aggregated-balances endpoint, which this app does not call —
- * balances come from the portfolio/aggregate reads above. No write,
- * trading, transfer or withdrawal scope is ever requested, and there
- * is no order endpoint for one to be exercised through. The portal
- * app registration must contain exactly these scopes; requesting a
- * scope the registration lacks fails authorization, so update the
- * registration before deploying a scope change (docs/etoro-integration.md).
+ * `etoro-public:money.balance:read` stays out: it gates only the
+ * aggregated-balances endpoint, which this app does not call.
+ * No write, trading, transfer or withdrawal scope is ever requested,
+ * and there is no order endpoint for one to be exercised through.
+ * Re-enable order: (1) add or confirm the exact prefixed names in
+ * the Builders Portal registration and keep proof, (2) change this
+ * list in a PR and verify a live sign-in on Preview/production,
+ * (3) only then remove every other scope from the registration and
+ * rotate the client secret. See docs/etoro-integration.md.
  */
-export const ETORO_OAUTH_SCOPES = [
-  "openid",
+export const ETORO_OAUTH_SCOPES = ["openid"] as const;
+export const ETORO_SCOPE_PARAM = ETORO_OAUTH_SCOPES.join(" ");
+/** Exact prefixed read scopes for a future re-enable. NOT requested
+ *  today; see the note above. Kept named so guidance, health output
+ *  and tests cannot drift from the names the portal must contain. */
+export const ETORO_FUTURE_READ_SCOPES = [
   "etoro-public:trade.real:read",
   "etoro-public:trade.demo:read",
   "etoro-public:market-data:read",
 ] as const;
-export const ETORO_SCOPE_PARAM = ETORO_OAUTH_SCOPES.join(" ");
 export const ETORO_SCOPE_GUIDANCE =
-  "Narrow the eToro app registration (Builders Portal) to exactly: " +
-  ETORO_OAUTH_SCOPES.join(", ") +
-  ". Remove every write/trading/transfer/withdrawal scope and " +
-  "etoro-public:money.balance:read (unused). Then rotate the client secret.";
+  "Sign-in currently requests openid only, because requesting the exact " +
+  "prefixed read scopes failed silently when the app registration did not " +
+  "contain them. Do not narrow the registration yet. First add or confirm " +
+  "these exact names in the eToro Builders Portal registration: " +
+  ETORO_FUTURE_READ_SCOPES.join(", ") +
+  " (plus openid), and keep proof. Then a code change can request them, a " +
+  "live sign-in must pass, and only after that should every other scope " +
+  "(write, trading, transfer, withdrawal and the unused " +
+  "etoro-public:money.balance:read) be removed and the client secret rotated.";
 
 /** Portfolio polling is 30 s in the UI; three missed polls = stale. */
 export const ETORO_STALE_AFTER_SECONDS = 90;
