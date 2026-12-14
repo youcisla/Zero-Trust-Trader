@@ -3,55 +3,136 @@
 import { Check, CircleDashed, TriangleAlert } from "lucide-react";
 import type { StatusResponse } from "@/lib/client";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
+import { Badge } from "./ui/badge";
 
-/** Public setup status in plain language — no env-var names, no secret values.
- *  Tri-state: while status is loading every row says "Checking…", never a
- *  false "missing". */
-export function SetupChecklist({ status }: { status: StatusResponse | undefined }) {
-  const items: { label: string; ok: boolean | undefined; hint: string }[] = [
+type Item = {
+  label: string;
+  ok: boolean | undefined;
+  /** What to do about it, and whose move it is. Shown only when not ready. */
+  hint: string;
+  /** Only the step the visitor can actually take gets a link. */
+  action?: { href: string; label: string };
+};
+
+/** Public setup status in plain language — no env-var names, no secret
+ *  values. Steps run in the order they unblock each other: sign-in has
+ *  to exist before anyone can connect, and the AI votes matter once
+ *  there is an account to look at. Tri-state throughout: while status
+ *  is loading every row says "Checking…", never a false "missing". */
+export function SetupChecklist({
+  status,
+  statusError,
+}: {
+  status: StatusResponse | undefined;
+  /** Status query failed with no data: rows say Unknown, not Checking. */
+  statusError?: unknown;
+}) {
+  const signInReady = status ? status.configured.etoro_client && status.configured.app_secret : undefined;
+  const items: Item[] = [
     {
       label: "eToro sign-in",
-      ok: status ? status.configured.etoro_client && status.configured.app_secret : undefined,
-      hint: "Not configured yet. The site owner needs to finish the eToro app setup before sign-in can start.",
-    },
-    {
-      label: "DeepSeek — AI vote 1",
-      ok: status?.configured.deepseek,
-      hint: "Not configured — AI decisions will say NO_TRADE until it is set up.",
-    },
-    {
-      label: "Jev — AI vote 2, probability",
-      ok: status?.configured.jev_openrouter,
-      hint: "Not configured — AI decisions will say NO_TRADE until it is set up.",
+      ok: signInReady,
+      hint: "The site owner still has to finish the eToro app setup. Sign-in cannot start until then.",
     },
     {
       label: "eToro connected",
       ok: status?.connected,
-      hint: "Not connected yet — use Sign in with eToro at the top of the page.",
+      hint: "Not connected yet. Sign in and your Real account shows read-only, with Demo optional.",
+      action:
+        signInReady && status && !status.connected
+          ? { href: "/login?returnTo=%2Fportfolio", label: "Sign in with eToro" }
+          : undefined,
+    },
+    {
+      label: "DeepSeek — AI vote 1",
+      ok: status?.configured.deepseek,
+      hint: "Not configured. Until it is, AI decisions come back NO_TRADE.",
+    },
+    {
+      label: "Jev — AI vote 2, probability",
+      ok: status?.configured.jev_openrouter,
+      hint: "Not configured. Until it is, AI decisions come back NO_TRADE.",
     },
   ];
+  const readyCount = items.filter((it) => it.ok === true).length;
+  const checking = items.some((it) => it.ok === undefined);
+  const next = items.find((it) => it.ok === false);
   return (
     <Card id="setup">
       <CardHeader>
         <CardTitle>Setup checklist</CardTitle>
-        <CardDescription>What is ready and what is still missing. Secret values are never shown.</CardDescription>
+        <CardDescription>
+          {checking && statusError
+            ? "Setup status could not be loaded, so readiness is unknown. Secret values are never shown."
+            : checking
+              ? "Checking what is ready. Secret values are never shown."
+              : next
+                ? `${readyCount} of ${items.length} ready. Next step: ${next.label}. Secret values are never shown.`
+                : "Everything is ready. Secret values are never shown."}
+        </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-2 text-sm">
-        {items.map((it) => (
-          <div key={it.label} className="flex items-start gap-2">
-            {it.ok === undefined ? (
-              <CircleDashed className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-label="checking" />
-            ) : it.ok ? (
-              <Check className="mt-0.5 size-4 shrink-0 text-up" aria-label="ready" />
-            ) : (
-              <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-label="not ready" />
-            )}
-            <span>
-              <strong>{it.label}</strong> —{" "}
-              {it.ok === undefined ? "Checking…" : it.ok ? "Ready" : it.hint}
-            </span>
+      <CardContent className="space-y-3 text-sm">
+        {!checking && (
+          <div
+            className="h-2 w-full overflow-hidden rounded-full bg-secondary"
+            role="progressbar"
+            aria-label="Setup progress"
+            aria-valuemin={0}
+            aria-valuemax={items.length}
+            aria-valuenow={readyCount}
+            aria-valuetext={`${readyCount} of ${items.length} ready`}
+          >
+            <div
+              className="h-full rounded-full bg-up transition-[width] duration-300 motion-reduce:transition-none"
+              style={{ width: `${(readyCount / items.length) * 100}%` }}
+            />
           </div>
-        ))}
+        )}
+        <ol className="divide-y">
+          {items.map((it, i) => (
+            <li key={it.label} className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
+              <span
+                aria-hidden="true"
+                className="tnum mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border text-xs font-medium text-muted-foreground"
+              >
+                {i + 1}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <strong className="font-medium">{it.label}</strong>
+                  {it === next && <Badge variant="warn">Next step</Badge>}
+                </p>
+                {it.ok === false && <p className="mt-0.5 text-muted-foreground">{it.hint}</p>}
+                {it.ok === false && it.action && (
+                  <a
+                    href={it.action.href}
+                    className="mt-1 inline-flex min-h-11 items-center rounded font-medium underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {it.action.label}
+                  </a>
+                )}
+              </div>
+              <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium">
+                {it.ok === undefined ? (
+                  <>
+                    <CircleDashed className="size-4 text-muted-foreground" aria-hidden="true" />
+                    <span className="text-muted-foreground">{statusError ? "Unknown" : "Checking…"}</span>
+                  </>
+                ) : it.ok ? (
+                  <>
+                    <Check className="size-4 text-up" aria-hidden="true" />
+                    <span className="text-up">Ready</span>
+                  </>
+                ) : (
+                  <>
+                    <TriangleAlert className="size-4 text-warn" aria-hidden="true" />
+                    <span className="text-warn">Not ready</span>
+                  </>
+                )}
+              </span>
+            </li>
+          ))}
+        </ol>
       </CardContent>
     </Card>
   );

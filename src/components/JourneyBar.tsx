@@ -175,43 +175,54 @@ export function JourneyBar() {
 
   return (
     <section aria-label="Your state and next safe step">
-      <Card>
-        <CardContent className="space-y-3 p-5">
+      <Card className="overflow-hidden">
+        {/* Accent rule marks this as the orientation strip, not a data panel. */}
+        <div aria-hidden="true" className="h-1 bg-accent" />
+        <CardContent className="space-y-4 p-5">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-base font-semibold leading-tight">{view.headline}</p>
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Your state
+              </p>
+              <p className="mt-1 text-lg font-semibold leading-snug tracking-tight">{view.headline}</p>
               <p className="mt-1 text-sm text-muted-foreground">
                 Paper trading · no real orders. Not financial advice. You can lose money.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" className="min-h-11" asChild>
+              <Button size="sm" className="min-h-11 px-4 text-sm font-semibold" asChild>
                 <Link href={view.nextAction.href}>{view.nextAction.label}</Link>
               </Button>
               {view.phase === "first-run" && (
-                <Button size="sm" variant="outline" className="min-h-11" onClick={onDismissFirstRun}>
+                <Button size="sm" variant="outline" className="min-h-11 px-4 text-sm" onClick={onDismissFirstRun}>
                   Hide first-run steps
                 </Button>
               )}
             </div>
           </div>
-          <p className="text-sm">
-            <span className="font-medium">Next safe step:</span> {view.nextAction.reason}
+
+          <p className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 rounded-lg border bg-muted/50 px-3.5 py-3 text-sm leading-relaxed">
+            <span className="shrink-0 rounded-md bg-secondary px-2 py-0.5 text-xs font-semibold">
+              Next safe step
+            </span>
+            <span className="min-w-0">{view.nextAction.reason}</span>
           </p>
 
-          <dl className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-5">
+          <dl className="grid grid-cols-1 gap-2.5 min-[480px]:grid-cols-2 lg:grid-cols-5">
             {view.stateLines.map((line) => (
-              <div key={line.label}>
-                <dt className="text-xs text-muted-foreground">{line.label}</dt>
-                <dd className="mt-0.5 font-medium">{line.value}</dd>
+              <div key={line.label} className="rounded-lg border bg-background/50 px-3 py-2.5">
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  {line.label}
+                </dt>
+                <dd className="tnum mt-1 break-words text-sm font-semibold leading-snug">{line.value}</dd>
               </div>
             ))}
           </dl>
 
           {view.delta.length > 0 && (
-            <div className="text-sm">
-              <p className="font-medium">Since your last visit</p>
-              <ul className="mt-1 list-disc space-y-1 pl-4 text-muted-foreground">
+            <div className="rounded-lg border border-dashed px-3.5 py-3 text-sm">
+              <p className="font-semibold">Since your last visit</p>
+              <ul className="mt-1.5 list-disc space-y-1 pl-4 leading-relaxed text-muted-foreground marker:text-accent">
                 {view.delta.map((line) => (
                   <li key={line}>{line}</li>
                 ))}
@@ -222,21 +233,37 @@ export function JourneyBar() {
           {view.firstRunSteps.length > 0 && (
             <ol className="space-y-2 text-sm">
               {view.firstRunSteps.map((step, i) => (
-                <li key={step.id} className="flex items-start gap-2">
-                  {step.done === true ? (
-                    <Check className="mt-0.5 size-4 shrink-0 text-up" aria-label="done" />
-                  ) : (
-                    <CircleDashed
-                      className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                      aria-label={step.done === null ? "checking" : "not done yet"}
-                    />
-                  )}
-                  <span>
-                    <Link href={step.href} className="font-medium underline-offset-4 hover:underline">
+                <li key={step.id} className="flex items-start gap-3 rounded-lg border px-3.5 py-2.5">
+                  <span
+                    className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full border ${
+                      step.done === true
+                        ? "border-transparent bg-up/15 text-up"
+                        : "text-muted-foreground"
+                    }`}
+                  >
+                    {step.done === true ? (
+                      <Check className="size-3.5" aria-label="done" />
+                    ) : (
+                      <CircleDashed
+                        className="size-3.5"
+                        aria-label={step.done === null ? "checking" : "not done yet"}
+                      />
+                    )}
+                  </span>
+                  <span className="min-w-0 leading-relaxed">
+                    <Link
+                      href={step.href}
+                      className="rounded-sm font-semibold underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+                    >
                       {i + 1}. {step.title}
-                    </Link>{" "}
-                    — {step.done === null ? "Checking… " : ""}
-                    {step.body}
+                    </Link>
+                    <span className="mt-0.5 block text-muted-foreground">
+                      <span className="sr-only">
+                        {step.done === true ? "Done. " : step.done === null ? "Checking. " : "Not done yet. "}
+                      </span>
+                      {step.done === null ? "Checking… " : ""}
+                      {step.body}
+                    </span>
                   </span>
                 </li>
               ))}
@@ -245,9 +272,11 @@ export function JourneyBar() {
 
           {view.recentSymbols.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span className="text-muted-foreground">Recent symbols:</span>
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Recent symbols
+              </span>
               {view.recentSymbols.map((entry) => (
-                <Button key={entry.symbol} size="sm" variant="outline" className="min-h-11" asChild>
+                <Button key={entry.symbol} size="sm" variant="outline" className="tnum min-h-11 px-3.5 font-mono text-xs font-semibold tracking-wide" asChild>
                   <Link
                     href={`/decide/${encodeURIComponent(entry.symbol)}`}
                     aria-label={`Open the ${entry.symbol} decision page`}
@@ -259,13 +288,19 @@ export function JourneyBar() {
             </div>
           )}
 
-          <p className="text-xs text-muted-foreground">
-            Saved only in this browser: last visit, recent symbols, and the last known connection,
-            AI and emergency-stop state. No balances and no secrets.{" "}
-            <button type="button" className="min-h-11 underline underline-offset-4" onClick={onClear}>
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t pt-2 text-xs leading-relaxed text-muted-foreground">
+            <p className="min-w-0 py-1.5">
+              Saved only in this browser: last visit, recent symbols, and the last known connection,
+              AI and emergency-stop state. No balances and no secrets.
+            </p>
+            <button
+              type="button"
+              className="min-h-11 shrink-0 rounded-md px-2 font-medium underline underline-offset-4 hover:text-foreground hover:no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+              onClick={onClear}
+            >
               Clear saved journey
             </button>
-          </p>
+          </div>
         </CardContent>
       </Card>
     </section>

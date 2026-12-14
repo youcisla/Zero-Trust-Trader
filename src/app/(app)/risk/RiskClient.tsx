@@ -11,7 +11,7 @@ import { SetupChecklist } from "@/components/SetupChecklist";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 export function RiskClient() {
-  const { data: status } = useQuery({
+  const { data: status, error: statusError } = useQuery({
     queryKey: ["status"],
     queryFn: () => api<StatusResponse>("/api/status"),
   });
@@ -29,7 +29,7 @@ export function RiskClient() {
       <RiskPanel />
       <div className="grid gap-4 lg:grid-cols-2">
         <ActivityFeed />
-        <SetupChecklist status={status} />
+        <SetupChecklist status={status} statusError={status ? undefined : statusError} />
       </div>
       <Card>
         <CardHeader>

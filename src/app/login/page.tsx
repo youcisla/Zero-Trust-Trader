@@ -9,20 +9,32 @@ export const metadata: Metadata = {
     "Sign in with eToro to see your Real balance, positions and trades, read-only. Demo is optional. Paper trading — no real orders are placed. Not financial advice — you can lose money.",
 };
 
+/** Sign-in portal page. The portal comes first in the document so phones
+ *  and keyboards reach the task before the explanation; on large screens
+ *  the explanation sits beside it. One h1 names the page, the portal and
+ *  the explanation carry their own h2s. */
 export default function LoginPage() {
   return (
-    <main className="mx-auto grid min-h-screen w-full max-w-6xl items-center gap-8 px-4 py-10 lg:grid-cols-[1fr_minmax(0,34rem)]">
-      <section className="space-y-5">
+    <main className="mx-auto grid min-h-screen w-full max-w-6xl items-center gap-6 px-4 py-6 sm:py-10 lg:grid-cols-[1fr_minmax(0,34rem)] lg:gap-8">
+      <h1 className="sr-only">Sign in</h1>
+      <div className="lg:order-2">
+        <ConnectErrorBanner />
+        <LoginPortal />
+      </div>
+      <section aria-labelledby="before-you-connect" className="space-y-5 lg:order-1">
         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Before you connect
         </p>
-        <h1 className="max-w-xl text-3xl font-semibold tracking-tight">
+        <h2
+          id="before-you-connect"
+          className="max-w-xl text-2xl font-semibold tracking-tight sm:text-3xl"
+        >
           Your eToro account, shown with the evidence. Nothing traded for you.
-        </h1>
+        </h2>
         <p className="max-w-xl text-sm leading-6 text-muted-foreground">
           You can explore the full market catalogue without signing in. Price history goes back as far as the source allows, news shows its sources, and past decisions stay on record. Connecting adds your own eToro balance, positions and trades, read-only. Real is the default. Demo is optional.
         </p>
-        <div className="grid max-w-xl gap-2 text-sm sm:grid-cols-3" aria-label="What you will see after connecting">
+        <div className="grid max-w-xl gap-2 text-sm sm:grid-cols-3" role="group" aria-label="What you will see after connecting">
           {[
             ["1 · Portfolio", "Real balance and trades, fetched-at time shown"],
             ["2 · Decide", "Chart, safety gates and AI votes per symbol"],
@@ -30,22 +42,21 @@ export default function LoginPage() {
           ].map(([title, body]) => (
             <div key={title} className="rounded-lg border p-3">
               <div className="font-medium">{title}</div>
-              <p className="mt-1 text-muted-foreground">{body}</p>
+              <p className="mt-1 leading-5 text-muted-foreground">{body}</p>
             </div>
           ))}
         </div>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm leading-6 text-muted-foreground">
           Not ready?{" "}
-          <Link className="underline underline-offset-4" href="/markets">
+          <Link
+            className="rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            href="/markets"
+          >
             Explore markets without signing in
-          </Link>{" "}
-          Paper exploration needs no account.
+          </Link>
+          . Paper exploration needs no account.
         </p>
       </section>
-      <div>
-        <ConnectErrorBanner />
-        <LoginPortal />
-      </div>
     </main>
   );
 }

@@ -1,43 +1,82 @@
 "use client";
 
 // Evidence: is any of this actually working, measured?
-// Sample size first, performance second. EvidencePanel (ledger workstream)
-// reads /api/ledger/evidence and renders only what the ledger returned;
-// the methodology card below it is fixed in advance.
+// Verdict and sample size first, performance second, and performance
+// only once the ledger has enough resolved rows to support it.
+// EvidencePanel reads /api/ledger/evidence and renders only what the
+// ledger returned; the methodology card below it is fixed in advance.
 import Link from "next/link";
 import { EvidencePanel } from "@/components/EvidencePanel";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+
+const RULES: { title: string; body: string }[] = [
+  {
+    title: "Everything gets counted",
+    body: "Every decision is recorded, including NO_TRADE. Counting only the trades taken would flatter the record.",
+  },
+  {
+    title: "Fixed horizons, after costs",
+    body: "Outcomes are marked at 1, 5, 21 and 63 trading days against a benchmark, after estimated costs. Returns use adjusted closing prices (dividends and splits included), measured from the trading day after the decision. That is a measurement convention, not a simulated fill price. The world-market benchmark is converted into euros so currency moves do not flatter or punish the result.",
+  },
+  {
+    title: "The AIs have to earn their place",
+    body: "Safety checks alone are compared with safety checks plus AI votes. DeepSeek and Jev are votes only, and this comparison is how we find out whether their vetoes help.",
+  },
+  {
+    title: "No claim on a small sample",
+    body: "Nothing is compared or claimed before at least 50 resolved decisions on each side of the threshold. Small samples are labelled as small, however good a single trade felt.",
+  },
+];
 
 export function EvidenceClient() {
   return (
     <>
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Evidence</h1>
-        <p className="text-sm text-muted-foreground">
-          Is any of this actually working, measured? — and until the ledger says
-          otherwise, the answer is “not proven”, however good a single trade felt.
+        <p className="mt-1 max-w-prose text-sm text-muted-foreground">
+          Is any of this actually working? The ledger below answers that, slowly. Until it has
+          enough resolved decisions, the answer stays “not proven”.
         </p>
       </div>
       <EvidencePanel />
       <Card>
         <CardHeader>
           <CardTitle>How evidence will be judged here</CardTitle>
-          <CardDescription>Fixed in advance, so results cannot be re-tuned after the fact.</CardDescription>
+          <CardDescription>
+            These rules were fixed in advance, so results cannot be re-tuned after the fact.
+          </CardDescription>
         </CardHeader>
-        <CardContent className="space-y-2 text-sm">
-          <ul className="list-disc space-y-1 pl-5">
-            <li>Every decision is recorded, including NO_TRADE. Counting only the trades taken would flatter the record.</li>
-            <li>Outcomes are marked at fixed horizons (1 / 5 / 21 / 63 trading days) against a benchmark, after estimated costs. Returns use adjusted closing prices (dividends/splits included), measured from the trading day after the decision — a measurement convention, not a simulated fill price — and the world-market benchmark is converted into euros so currency moves do not flatter or punish the result.</li>
-            <li>Safety checks alone are compared with safety checks + AI votes, so the AIs must earn their place. DeepSeek and Jev are votes only.</li>
-            <li>No comparison is claimed before at least 50 resolved decisions. Small samples are labelled as small.</li>
-            <li>Research context: Wang et al. (arXiv 2611.19530) found 0 of 91 LLM trading-agent runs had significant risk-adjusted alpha. Most of the return was market exposure.</li>
-          </ul>
-          <p>
-            <Link href="/risk" className="underline underline-offset-4">
+        <CardContent className="space-y-4 text-sm">
+          <ol className="grid gap-4 sm:grid-cols-2">
+            {RULES.map((rule, i) => (
+              <li key={rule.title} className="rounded-lg border p-3">
+                <p className="font-medium">
+                  <span className="mr-2 text-muted-foreground tnum">{i + 1}.</span>
+                  {rule.title}
+                </p>
+                <p className="mt-1 text-muted-foreground">{rule.body}</p>
+              </li>
+            ))}
+          </ol>
+          <p className="max-w-prose text-muted-foreground">
+            Research context: Wang et al. (arXiv 2611.19530) found 0 of 91 LLM trading-agent runs
+            had significant risk-adjusted alpha. Most of the return was market exposure. That is
+            why the burden of proof here sits on the ledger, not on the models.
+          </p>
+          <p className="flex flex-wrap gap-x-2 gap-y-1">
+            <Link
+              href="/risk"
+              className="inline-flex min-h-11 items-center underline underline-offset-4"
+            >
               See the activity log and risk controls
-            </Link>{" "}
-            ·{" "}
-            <Link href="/markets" className="underline underline-offset-4">
+            </Link>
+            <span aria-hidden="true" className="inline-flex min-h-11 items-center text-muted-foreground">
+              ·
+            </span>
+            <Link
+              href="/markets"
+              className="inline-flex min-h-11 items-center underline underline-offset-4"
+            >
               Pick a symbol and ask the AI
             </Link>
           </p>

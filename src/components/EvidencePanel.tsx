@@ -1,19 +1,28 @@
 "use client";
 
-// Evidence panel (measurement ledger). Plain language, honest empty /
-// n-too-small states, no profit theatre: counts and calibration only
-// until n>=50 resolved rows. A (pages/shell) routes /evidence to this.
+// Evidence panel (measurement ledger). Verdict first, then the numbers
+// behind it: sample size, benchmark, costs, calibration. Counts only
+// until the ledger itself says there is enough evidence — this panel
+// never upgrades a small sample into a claim.
 // Data: GET /api/ledger/evidence (public summary, no account data).
 // Export + outcome marking need a signed-in session (server enforces).
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, FlaskConical, RefreshCw } from "lucide-react";
+import { Download, FlaskConical, RefreshCw, TriangleAlert } from "lucide-react";
 import { api } from "@/lib/client";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { friendlyError } from "./format";
+
+type Cohort = {
+  n: number;
+  hit_rate: number | null;
+  mean_net_excess: number | null;
+  mean_net_excess_paper_amount: number | null;
+};
 
 type EvidenceResponse = {
   store: {
@@ -27,6 +36,8 @@ type EvidenceResponse = {
     note: string;
   };
   evidence: {
+    corrupt_rows_excluded?: number;
+    duplicate_rows_excluded?: number;
     n_decisions: number;
     n_buy: number;
     n_no_trade: number;
@@ -41,13 +52,29 @@ type EvidenceResponse = {
         gates_jev_buy: number;
         full_buy: number;
       };
-      resolved_21d: { n: number };
+      resolved_21d: {
+        n: number;
+        cohorts?: {
+          gates_only: Cohort;
+          gates_deepseek: Cohort;
+          gates_jev: Cohort;
+          full: Cohort;
+        };
+        cohort_restriction?: string;
+      };
     };
     jev: {
       n_resolved: number;
       brier: number | null;
       base_rate: number | null;
       brier_skill_vs_base_rate: number | null;
+      buckets?: {
+        range: string;
+        n: number;
+        mean_p: number | null;
+        event_rate: number | null;
+        too_few: boolean;
+      }[];
     };
     enough_evidence: boolean;
     claim: string;
@@ -71,11 +98,27 @@ const GATE_LABEL: Record<string, string> = {
   risk_recheck: "Risk recheck",
 };
 
-/** "12 of 40 (30%)" — every count that has a denominator shows it
- *  (UX-09); counts without a known denominator stay bare, never faked. */
+/** "12 of 40 (30%)" — every count that has a denominator shows it;
+ *  counts without a known denominator stay bare, never faked. */
 function ofTotal(n: number, total: number): string {
   if (total <= 0) return `${n} of ${total}`;
   return `${n} of ${total} (${Math.round((n / total) * 100)}%)`;
+}
+
+function pct(v: number | null | undefined, digits = 0): string {
+  return v == null ? "—" : `${(v * 100).toFixed(digits)}%`;
+}
+
+function signedPct(v: number | null | undefined): string {
+  if (v == null) return "—";
+  return `${v > 0 ? "+" : ""}${(v * 100).toFixed(2)}%`;
+}
+
+/** CSS bar width, clamped. Bars are decoration next to the printed
+ *  number, so they are aria-hidden and the text carries the value. */
+function barWidth(n: number, total: number): string {
+  if (total <= 0) return "0%";
+  return `${Math.min(100, Math.max(0, (n / total) * 100))}%`;
 }
 
 function formatAsOf(iso: string | undefined): string | null {
@@ -86,11 +129,41 @@ function formatAsOf(iso: string | undefined): string | null {
 
 function Skeleton() {
   return (
-    <div className="space-y-3" aria-busy="true" aria-label="Loading evidence">
-      {[0, 1, 2].map((i) => (
-        <div key={i} className="h-10 rounded-lg bg-muted motion-safe:animate-pulse" />
-      ))}
+    <div className="space-y-3" role="status" aria-busy="true">
+      <span className="sr-only">Loading evidence…</span>
+      <div className="h-24 rounded-lg bg-muted motion-safe:animate-pulse" />
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {[0, 1, 2, 3, 4, 5].map((i) => (
+          <div key={i} className="h-16 rounded-lg bg-muted motion-safe:animate-pulse" />
+        ))}
+      </div>
+      <div className="h-10 rounded-lg bg-muted motion-safe:animate-pulse" />
     </div>
+  );
+}
+
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="rounded-lg border p-3">
+      <div className="text-lg font-semibold tnum">{value}</div>
+      <div className="text-muted-foreground">{label}</div>
+      {hint ? <div className="mt-0.5 text-xs text-muted-foreground">{hint}</div> : null}
+    </div>
+  );
+}
+
+function CountBar({ label, n, total }: { label: string; n: number; total: number }) {
+  return (
+    <li className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-1">
+      <span>{label}</span>
+      <span className="tnum text-muted-foreground">{ofTotal(n, total)}</span>
+      <span aria-hidden="true" className="col-span-2 h-1.5 overflow-hidden rounded-full bg-muted">
+        <span
+          className="block h-full rounded-full bg-foreground/70 motion-safe:transition-[width] motion-safe:duration-300"
+          style={{ width: barWidth(n, total) }}
+        />
+      </span>
+    </li>
   );
 }
 
@@ -112,8 +185,8 @@ export function EvidencePanel() {
   const ev = q.data?.evidence;
   const store = q.data?.store;
   const asOf = formatAsOf(q.data?.as_of);
-  // UX-16: say when the panel is offline / refreshing / stale instead
-  // of silently showing old numbers.
+  // Say when the panel is offline / refreshing / stale instead of
+  // silently showing old numbers.
   const [online, setOnline] = useState(true);
   useEffect(() => {
     const update = () => setOnline(navigator.onLine);
@@ -128,33 +201,55 @@ export function EvidencePanel() {
   const stale =
     q.data != null && q.dataUpdatedAt > 0 && Date.now() - q.dataUpdatedAt > 150_000;
 
+  const verdict =
+    ev == null
+      ? null
+      : ev.n_decisions === 0
+        ? "Not proven. Nothing recorded yet."
+        : ev.enough_evidence
+          ? "Enough data to compare. An edge is still unproven."
+          : "Not proven yet.";
+
+  const cohorts = ev?.ablation.resolved_21d.cohorts;
+  const cohortRows: { label: string; buys: number; cohort?: Cohort }[] = ev
+    ? [
+        { label: "Checks only", buys: ev.ablation.counts.gates_only_buy, cohort: cohorts?.gates_only },
+        { label: "Checks + DeepSeek", buys: ev.ablation.counts.gates_deepseek_buy, cohort: cohorts?.gates_deepseek },
+        { label: "Checks + Jev", buys: ev.ablation.counts.gates_jev_buy, cohort: cohorts?.gates_jev },
+        { label: "Full bot (both AI votes)", buys: ev.ablation.counts.full_buy, cohort: cohorts?.full },
+      ]
+    : [];
+  const buckets = ev?.jev.buckets ?? [];
+  const hasCalibration = buckets.some((b) => b.n > 0);
+
   return (
     <Card id="evidence">
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
-          <FlaskConical className="size-5" /> Recorded decisions
-          <Badge variant="secondary">Paper trading</Badge>
+          <FlaskConical className="size-5" aria-hidden="true" /> Recorded decisions
+          <Badge variant="secondary">Paper trading · no real orders</Badge>
           {store && (
-            <Badge variant={store.mode === "durable" ? "up" : "secondary"}>
+            <Badge variant={store.mode === "durable" ? "up" : "warn"}>
               {store.mode === "durable" ? "Durable ledger" : "Ephemeral ledger"}
             </Badge>
           )}
         </CardTitle>
         <CardDescription>
-          Every decision — including every “do not trade” — is recorded with its checks, AI votes
-          and estimated costs, then measured 1/5/21/63 trading days later against a world-market
-          benchmark. Until enough results exist, this page shows counts only and makes no claim.
+          Every decision goes in the ledger, including every “do not trade”, with its checks, AI
+          votes and estimated costs. Outcomes are then measured against a benchmark. Until enough
+          of them resolve, this page shows counts and makes no claim.
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4 text-sm">
+      <CardContent className="space-y-5 text-sm">
         {q.isLoading && <Skeleton />}
         {q.isError && (
           <div className="space-y-2" role="alert">
             <p className="text-destructive">
               Evidence unavailable: {friendlyError(q.error, "the ledger summary could not be loaded.")}
+              {q.data ? " The figures below are the last ones loaded and may be stale." : ""}
             </p>
             <Button variant="outline" size="sm" className="min-h-11" onClick={() => q.refetch()}>
-              <RefreshCw /> Retry
+              <RefreshCw aria-hidden="true" /> Retry
             </Button>
           </div>
         )}
@@ -163,8 +258,7 @@ export function EvidencePanel() {
           <p className="text-muted-foreground" aria-live="polite">
             {asOf ? (
               <>
-                Evidence as of{" "}
-                <time dateTime={q.data.as_of}>{asOf}</time>
+                Evidence as of <time dateTime={q.data.as_of}>{asOf}</time>
                 {" · refreshes every minute"}
               </>
             ) : (
@@ -172,117 +266,307 @@ export function EvidencePanel() {
             )}
             {q.isFetching && !q.isLoading ? " · Refreshing…" : ""}
             {!online
-              ? " · You appear to be offline — showing the last loaded evidence."
+              ? " · You appear to be offline, so this is the last loaded evidence."
               : stale
-                ? ` · This may be stale — last successful refresh ${new Date(q.dataUpdatedAt).toLocaleTimeString()}.`
+                ? ` · This may be stale. Last successful refresh ${new Date(q.dataUpdatedAt).toLocaleTimeString()}.`
                 : ""}
           </p>
         )}
 
+        {/* Verdict first. The claim text comes from the ledger itself;
+            the headline never says more than it does. */}
+        {ev && verdict && (
+          <section aria-label="Verdict" className="rounded-lg border bg-muted/40 p-4">
+            <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              Verdict
+            </p>
+            <p className="mt-1 text-xl font-semibold tracking-tight">{verdict}</p>
+            <p className="mt-1.5 max-w-prose text-muted-foreground" role="status">
+              {ev.claim}
+            </p>
+          </section>
+        )}
+
         {store?.mode === "ephemeral" && (
-          <p className="rounded-lg border border-warn/40 p-3 text-warn" role="status">
-            This ledger is ephemeral: {ev ? <span className="tnum">{ev.n_decisions}</span> : "an unknown number of"} decisions recorded on this server
-            instance since {new Date(store.since).toLocaleString()}
-            {store.dropped_decisions > 0
-              ? ` (${store.dropped_decisions} oldest dropped at the cap)`
-              : ""}
-            . It resets on redeploy — export it (sign-in required) or provision durable storage
-            before treating it as long-term evidence.
-            {store.config_error ? ` ${store.config_error}` : ""}
+          <p
+            className="flex gap-2 rounded-lg border border-warn/40 p-3 text-warn"
+            role="status"
+          >
+            <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>
+              This ledger is ephemeral.{" "}
+              {ev ? <span className="tnum">{ev.n_decisions}</span> : "An unknown number of"}{" "}
+              decisions are recorded on this server instance since{" "}
+              {formatAsOf(store.since) ?? "an unknown time"}
+              {store.dropped_decisions > 0
+                ? ` (${store.dropped_decisions} oldest dropped at the cap)`
+                : ""}
+              . It resets on redeploy, so export it (sign-in required) or set up durable storage
+              before treating it as long-term evidence.
+              {store.config_error ? ` ${store.config_error}` : ""}
+            </span>
           </p>
         )}
 
         {ev && ev.n_decisions === 0 && (
-          <p className="text-muted-foreground">
-            No decisions recorded yet. Ask the AI about a ticker on the Decide page — the verdict,
-            whichever way it goes, becomes the first row here. “Not enough evidence yet” is the
-            honest answer until then.
-          </p>
+          <div className="rounded-lg border border-dashed p-4">
+            <p className="font-medium">No decisions recorded yet</p>
+            <p className="mt-1 max-w-prose text-muted-foreground">
+              Ask the AI about a ticker and the verdict, whichever way it goes, becomes the first
+              row here. Until then “not enough evidence” is the honest answer, and the charts
+              below would be decoration, so there are none.
+            </p>
+            <Button asChild variant="outline" className="mt-3 min-h-11">
+              <Link href="/markets">Pick a symbol and ask the AI</Link>
+            </Button>
+          </div>
         )}
 
         {ev && ev.n_decisions > 0 && (
           <>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {[
-                ["Decisions recorded", String(ev.n_decisions)],
-                ["Paper BUY suggestions", ofTotal(ev.n_buy, ev.n_decisions)],
-                ["Do-not-trade", ofTotal(ev.n_no_trade, ev.n_decisions)],
-                // Outcome rows span 1/5/21/63-day horizons, so there is
-                // no honest per-decision denominator — label, don't fake.
-                ["Outcome rows measured", String(ev.n_outcomes)],
-              ].map(([label, n]) => (
-                <div key={label} className="rounded-lg border p-3">
-                  <div className="text-lg font-semibold tnum">{n}</div>
-                  <div className="text-muted-foreground">{label}</div>
-                </div>
-              ))}
+            {/* Tearsheet numbers: n first, with denominators. */}
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <Stat label="Decisions recorded" value={String(ev.n_decisions)} />
+              <Stat
+                label="Paper BUY suggestions"
+                value={ofTotal(ev.n_buy, ev.n_decisions)}
+              />
+              <Stat label="Do-not-trade" value={ofTotal(ev.n_no_trade, ev.n_decisions)} />
+              <Stat
+                label="Passed the deterministic checks"
+                value={ofTotal(ev.n_deterministic_pass, ev.n_decisions)}
+              />
+              {/* Outcome rows span 1/5/21/63-day horizons, so there is
+                  no honest per-decision denominator. Label, don't fake. */}
+              <Stat label="Outcome rows measured" value={String(ev.n_outcomes)} />
+              <Stat
+                label="Resolved after 21 trading days"
+                value={String(ev.ablation.resolved_21d.n)}
+                hint="Primary comparison horizon"
+              />
             </div>
 
-            <p className="rounded-lg border p-3" role="status">
-              {ev.enough_evidence
-                ? ev.claim
-                : `Not enough evidence yet, so no claim is made. ${ev.claim}`}
-            </p>
+            <dl className="grid gap-3 rounded-lg border p-4 sm:grid-cols-3">
+              <div>
+                <dt className="font-medium">Benchmark</dt>
+                <dd className="mt-0.5 text-muted-foreground">
+                  World-market index (ACWI) for shares and ETFs, cash for everything else. ACWI is
+                  converted into euros, so currency moves do not flatter or punish the result.
+                </dd>
+              </div>
+              <div>
+                <dt className="font-medium">Horizons</dt>
+                <dd className="mt-0.5 text-muted-foreground">
+                  Measured 1, 5, 21 and 63 trading days after the decision. The 21-day mark is
+                  where cohorts and Jev forecasts are compared.
+                </dd>
+              </div>
+              <div>
+                <dt className="font-medium">Costs</dt>
+                <dd className="mt-0.5 text-muted-foreground">
+                  Estimated fees plus an assumed spread are deducted before any excess return is
+                  computed. The fee schedule is unverified, and every row says so.
+                </dd>
+              </div>
+            </dl>
 
-            <div className="space-y-1.5">
-              <h3 className="font-medium">Would the checks alone have done as well?</h3>
-              <p className="text-muted-foreground">{ev.ablation.note}</p>
-              <ul className="list-inside list-disc text-muted-foreground">
-                <li>Checks only would have said BUY {ofTotal(ev.ablation.counts.gates_only_buy, ev.n_decisions)} times</li>
-                <li>Checks + DeepSeek: {ofTotal(ev.ablation.counts.gates_deepseek_buy, ev.n_decisions)}</li>
-                <li>Checks + Jev: {ofTotal(ev.ablation.counts.gates_jev_buy, ev.n_decisions)}</li>
-                <li>Full bot (both AI votes): {ofTotal(ev.ablation.counts.full_buy, ev.n_decisions)}</li>
-                <li>
-                  Resolved after 21 trading days: {ev.ablation.resolved_21d.n} — results are
-                  compared only once at least 50 have resolved.
-                </li>
+            {(ev.corrupt_rows_excluded != null || ev.duplicate_rows_excluded != null) && (
+              <p className="text-muted-foreground">
+                Rows excluded before counting:{" "}
+                <span className="tnum">{ev.corrupt_rows_excluded ?? 0}</span> corrupt,{" "}
+                <span className="tnum">{ev.duplicate_rows_excluded ?? 0}</span> duplicates. They
+                are counted here rather than silently dropped.
+              </p>
+            )}
+
+            <section aria-labelledby="evidence-ablation" className="space-y-2">
+              <h3 id="evidence-ablation" className="font-medium">
+                Would the checks alone have done as well?
+              </h3>
+              <p className="max-w-prose text-muted-foreground">{ev.ablation.note}</p>
+              <ul className="space-y-2.5">
+                {cohortRows.map((row) => (
+                  <CountBar
+                    key={row.label}
+                    label={`${row.label} would have said BUY`}
+                    n={row.buys}
+                    total={ev.n_decisions}
+                  />
+                ))}
               </ul>
-            </div>
-
-            <div className="space-y-1.5">
-              <h3 className="font-medium">Jev forecast accuracy</h3>
-              {ev.jev.brier == null ? (
-                <p className="text-muted-foreground">
-                  No resolved Jev forecasts yet ({ev.jev.n_resolved} resolved). When forecasts
-                  resolve we show a Brier score (lower is better) against the base rate — never a
-                  naked number.
-                </p>
-              ) : (
-                <p className="text-muted-foreground">
-                  Brier score {ev.jev.brier.toFixed(3)} over {ev.jev.n_resolved} resolved forecasts;
-                  base rate {ev.jev.base_rate != null ? `${(ev.jev.base_rate * 100).toFixed(0)}%` : "—"}
-                  {ev.jev.brier_skill_vs_base_rate != null
-                    ? `; skill vs base rate ${(ev.jev.brier_skill_vs_base_rate * 100).toFixed(0)}%`
-                    : ""}
-                  . {ev.enough_evidence ? "" : "Too few to claim calibration yet."}
+              {cohorts && (
+                <div
+                  className="overflow-x-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  tabIndex={0}
+                  role="region"
+                  aria-label="Cohort comparison table"
+                >
+                  <table className="w-full min-w-[30rem] border-collapse text-left">
+                    <caption className="py-1 text-left text-muted-foreground">
+                      Resolved at 21 trading days, net of estimated costs, against the benchmark.
+                      {ev.enough_evidence
+                        ? ""
+                        : " Performance figures stay hidden until at least 50 decisions have resolved on each side of the threshold."}
+                    </caption>
+                    <thead>
+                      <tr className="border-b text-muted-foreground">
+                        <th scope="col" className="py-1.5 pr-3 font-medium">Cohort</th>
+                        <th scope="col" className="py-1.5 pr-3 font-medium">Resolved n</th>
+                        <th scope="col" className="py-1.5 pr-3 font-medium">Beat benchmark</th>
+                        <th scope="col" className="py-1.5 font-medium">Mean net excess</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {cohortRows.map((row) => (
+                        <tr key={row.label} className="border-b last:border-0">
+                          <th scope="row" className="py-1.5 pr-3 font-normal">{row.label}</th>
+                          <td className="py-1.5 pr-3 tnum">{row.cohort?.n ?? "—"}</td>
+                          <td className="py-1.5 pr-3 tnum">
+                            {ev.enough_evidence ? pct(row.cohort?.hit_rate) : "—"}
+                          </td>
+                          <td className="py-1.5 tnum">
+                            {ev.enough_evidence ? signedPct(row.cohort?.mean_net_excess) : "—"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {ev.ablation.resolved_21d.cohort_restriction && (
+                <p className="max-w-prose text-xs text-muted-foreground">
+                  {ev.ablation.resolved_21d.cohort_restriction}
                 </p>
               )}
-            </div>
+            </section>
+
+            <section aria-labelledby="evidence-calibration" className="space-y-2">
+              <h3 id="evidence-calibration" className="font-medium">
+                Jev forecast accuracy
+              </h3>
+              {ev.jev.brier == null ? (
+                <div className="rounded-lg border border-dashed p-4">
+                  <p className="text-muted-foreground">
+                    No resolved Jev forecasts yet ({ev.jev.n_resolved} resolved). When forecasts
+                    resolve at 21 trading days, this section shows a Brier score (lower is better)
+                    against the base rate, plus predicted-versus-actual bars by probability band.
+                    It stays empty until then rather than plotting nothing as if it were data.
+                  </p>
+                  <div aria-hidden="true" className="mt-3 space-y-1.5">
+                    {["0–50%", "50–55%", "55–65%", "65–80%", "80–100%"].map((range) => (
+                      <div key={range} className="flex items-center gap-3">
+                        <span className="w-16 shrink-0 text-xs text-muted-foreground tnum">
+                          {range}
+                        </span>
+                        <span className="h-1.5 flex-1 rounded-full bg-muted" />
+                        <span className="text-xs text-muted-foreground tnum">n = 0</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <p className="max-w-prose text-muted-foreground">
+                    Brier score{" "}
+                    <span className="tnum text-foreground">{ev.jev.brier.toFixed(3)}</span> over{" "}
+                    <span className="tnum">{ev.jev.n_resolved}</span> resolved forecasts. Base
+                    rate <span className="tnum">{pct(ev.jev.base_rate)}</span>
+                    {ev.jev.brier_skill_vs_base_rate != null ? (
+                      <>
+                        , skill against that base rate{" "}
+                        <span className="tnum">
+                          {pct(ev.jev.brier_skill_vs_base_rate)}
+                        </span>
+                      </>
+                    ) : null}
+                    .{ev.enough_evidence ? "" : " Too few resolved forecasts to claim calibration yet."}
+                  </p>
+                  {hasCalibration && (
+                    <>
+                      <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                        <span className="flex items-center gap-1.5">
+                          <span aria-hidden="true" className="h-1.5 w-6 rounded-full bg-foreground/70" />
+                          Mean predicted probability
+                        </span>
+                        <span className="flex items-center gap-1.5">
+                          <span aria-hidden="true" className="h-1.5 w-6 rounded-full bg-info" />
+                          How often it actually happened
+                        </span>
+                      </p>
+                      <ul className="space-y-2.5">
+                        {buckets.map((b) => (
+                          <li key={b.range}>
+                            <div className="flex flex-wrap items-baseline gap-x-3">
+                              <span className="w-16 shrink-0 tnum">{b.range}</span>
+                              <span className="text-muted-foreground tnum">
+                                n = {b.n}
+                                {b.too_few ? " · too few to read" : ""}
+                              </span>
+                              <span className="text-muted-foreground tnum">
+                                predicted {pct(b.mean_p)} · happened {pct(b.event_rate)}
+                              </span>
+                            </div>
+                            <div aria-hidden="true" className="mt-1 space-y-1 pl-16 sm:pl-[4.75rem]">
+                              <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                                <div
+                                  className="h-full rounded-full bg-foreground/70 motion-safe:transition-[width] motion-safe:duration-300"
+                                  style={{ width: barWidth(b.mean_p ?? 0, 1) }}
+                                />
+                              </div>
+                              <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                                <div
+                                  className="h-full rounded-full bg-info motion-safe:transition-[width] motion-safe:duration-300"
+                                  style={{ width: barWidth(b.event_rate ?? 0, 1) }}
+                                />
+                              </div>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="max-w-prose text-xs text-muted-foreground">
+                        Well-calibrated forecasts sit close to their band: an 80% forecast should
+                        come true about 80% of the time. Bands with fewer than 10 resolved
+                        forecasts are labelled “too few to read”, because one result swings them.
+                      </p>
+                    </>
+                  )}
+                </>
+              )}
+            </section>
 
             {ev.top_failed_gates.length > 0 && (
-              <div className="space-y-1.5">
-                <h3 className="font-medium">Why most decisions end in “do not trade”</h3>
-                <ul className="list-inside list-disc text-muted-foreground">
+              <section aria-labelledby="evidence-gates" className="space-y-2">
+                <h3 id="evidence-gates" className="font-medium">
+                  Why most decisions end in “do not trade”
+                </h3>
+                <ul className="space-y-2.5">
                   {ev.top_failed_gates.map((g) => (
-                    <li key={g.gate}>
-                      {GATE_LABEL[g.gate] ?? g.gate}: {ofTotal(g.n, ev.n_decisions)} decisions
-                    </li>
+                    <CountBar
+                      key={g.gate}
+                      label={GATE_LABEL[g.gate] ?? g.gate}
+                      n={g.n}
+                      total={ev.n_decisions}
+                    />
                   ))}
                 </ul>
-              </div>
+                <p className="text-xs text-muted-foreground">
+                  One decision can fail several checks, so these counts overlap and do not add up
+                  to the total.
+                </p>
+              </section>
             )}
           </>
         )}
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2 border-t pt-4">
           <Button asChild variant="outline" className="min-h-11">
             <a href="/api/ledger/export?format=json">
-              <Download /> Export JSON
+              <Download aria-hidden="true" /> Export JSON
             </a>
           </Button>
           <Button asChild variant="outline" className="min-h-11">
             <a href="/api/ledger/export?format=csv">
-              <Download /> Export CSV
+              <Download aria-hidden="true" /> Export CSV
             </a>
           </Button>
           <Button
@@ -291,14 +575,17 @@ export function EvidencePanel() {
             disabled={mark.isPending}
             onClick={() => mark.mutate()}
           >
-            <RefreshCw className={mark.isPending ? "motion-safe:animate-spin" : ""} />
+            <RefreshCw
+              aria-hidden="true"
+              className={mark.isPending ? "motion-safe:animate-spin" : ""}
+            />
             Measure outcomes now
           </Button>
         </div>
         <p className="text-muted-foreground">
-          Export and measuring outcomes need you to be signed in. Cost figures are estimates from an
-          unverified fee schedule plus assumed spread — labelled as such on every row. Not
-          financial advice.
+          Export and measuring outcomes need you to be signed in. Cost figures are estimates from
+          an unverified fee schedule plus an assumed spread, labelled as such on every row. Not
+          financial advice. You can lose money.
         </p>
         {mark.isSuccess && (
           <p role="status">

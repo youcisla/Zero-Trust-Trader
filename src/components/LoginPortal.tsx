@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Lock, LogOut, ShieldCheck, TriangleAlert } from "lucide-react";
 import { api, type StatusResponse } from "@/lib/client";
@@ -23,7 +23,7 @@ import {
 
 export function useEtoroConnect(returnTo = "/portfolio") {
   const qc = useQueryClient();
-  const { data: status } = useQuery({
+  const { data: status, error: statusError, refetch: refetchStatus } = useQuery({
     queryKey: ["status"], queryFn: () => api<StatusResponse>("/api/status"), refetchInterval: 30_000,
   });
   const connect = useMutation({
@@ -56,7 +56,7 @@ export function useEtoroConnect(returnTo = "/portfolio") {
     },
   });
   // Tri-state: undefined while checking — never claim "not connected" early.
-  return { status, connect, disconnect, connected: status ? status.connected : undefined };
+  return { status, statusError, refetchStatus, connect, disconnect, connected: status ? status.connected : undefined };
 }
 
 /** Professional sign-in portal — the single sign-in door, at /login.
@@ -73,7 +73,7 @@ export function LoginPortal() {
     if (wanted === "real" || wanted === "demo") setAccount(wanted);
     setReturnTo(validateReturnTo(q.get("returnTo")));
   }, [hydrateAccount, setAccount]);
-  const { status, connect, disconnect, connected } = useEtoroConnect(returnTo);
+  const { status, statusError, refetchStatus, connect, disconnect, connected } = useEtoroConnect(returnTo);
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const needsSetup: boolean | undefined = status
     ? !status.configured.etoro_client || !status.configured.app_secret
@@ -97,6 +97,10 @@ export function LoginPortal() {
     if (receipt.account) setAccount(receipt.account);
     connect.mutate();
   };
+  // Retry only exists after a confirmed disconnect already failed, so
+  // it re-runs that confirmed action rather than bypassing the confirm.
+  const retryDisconnect = () =>
+    disconnect.mutate(undefined, { onSuccess: () => setConfirmingDisconnect(false) });
   const [unfinished, setUnfinished] = useState(false);
   useEffect(() => {
     const check = () => {
@@ -118,27 +122,37 @@ export function LoginPortal() {
     window.addEventListener("pageshow", check);
     return () => window.removeEventListener("pageshow", check);
   }, [connected]);
+  const cancelDisconnectRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (confirmingDisconnect) cancelDisconnectRef.current?.focus();
+  }, [confirmingDisconnect]);
   const dismissUnfinished = () => {
     try { window.sessionStorage.removeItem(SIGN_IN_ATTEMPT_KEY); } catch { /* storage unavailable */ }
     setUnfinished(false);
   };
 
   return (
-    <div className="mx-auto w-full space-y-5 rounded-xl border bg-card p-6 shadow-sm sm:p-8">
+    <section aria-labelledby="login-portal-title" className="mx-auto w-full space-y-5 rounded-xl border bg-card p-5 shadow-sm sm:p-8">
       <div className="space-y-2 text-center">
         <div className="flex justify-center"><Logo /></div>
-        <h2 className="text-2xl font-semibold tracking-tight">Sign in to Zero-Trust Trader</h2>
-        <p className="text-sm text-muted-foreground">
+        <h2 id="login-portal-title" className="text-2xl font-semibold tracking-tight">Sign in to Zero-Trust Trader</h2>
+        <p className="text-sm leading-6 text-muted-foreground">
           Connect eToro to see your Real balance, positions and trades here, read-only. Demo is optional. Trading in this app is paper only, so no real orders are placed.
         </p>
         <div className="flex flex-wrap justify-center gap-2">
         <Badge variant="warn">{account === "real" ? "Real account · read-only" : "Demo account · optional"}</Badge>
         <Badge variant="secondary">Paper trading · no real orders</Badge>
-        <Badge variant={effectiveConnected ? "up" : "secondary"}>{receipt.state === "checking" ? "Checking…" : receipt.state === "guest" ? "Not connected" : receipt.state === "expired" ? "Session expired" : receipt.state === "expiring-soon" ? "Session expiring soon" : receipt.state === "setup-incomplete" ? "Setup incomplete" : "Connected to eToro"}</Badge>
+        <Badge aria-live="polite" variant={effectiveConnected ? "up" : "secondary"}>{receipt.state === "checking" ? "Checking…" : receipt.state === "guest" ? "Not connected" : receipt.state === "expired" ? "Session expired" : receipt.state === "expiring-soon" ? "Session expiring soon" : receipt.state === "setup-incomplete" ? "Setup incomplete" : "Connected to eToro"}</Badge>
         </div>
       </div>
 
       <JourneySteps current={effectiveConnected ? 2 : 0} />
+      {!status && statusError && (
+        <ErrorBanner
+          message={`Connection status could not be checked: ${friendlyError(statusError, "the status check failed.")} Sign-in stays disabled until it succeeds, so nothing is guessed.`}
+          onRetry={() => refetchStatus()}
+        />
+      )}
       {unfinished && !effectiveConnected && (
         <div className="space-y-2">
           <ErrorBanner
@@ -146,9 +160,14 @@ export function LoginPortal() {
             onRetry={() => { dismissUnfinished(); connect.mutate(); }}
             retryLabel="Try signing in again"
           />
-          <Button type="button" variant="ghost" className="min-h-11" onClick={dismissUnfinished}>
-            Dismiss
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="ghost" className="min-h-11" onClick={dismissUnfinished}>
+              Dismiss
+            </Button>
+            <Button type="button" variant="ghost" className="min-h-11" asChild>
+              <Link href="/markets">Explore markets without signing in</Link>
+            </Button>
+          </div>
         </div>
       )}
       {(effectiveConnected || receipt.state === "expired") && (
@@ -159,31 +178,69 @@ export function LoginPortal() {
         />
       )}
       <div>
-        <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Step 1 — which eToro account do you want to view?</div>
+        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Step 1 — which eToro account do you want to view?</h3>
         <div className="grid grid-cols-2 gap-2" role="group" aria-label="eToro account type">
           {(["real", "demo"] as Account[]).map((a) => (
-            <Button key={a} aria-pressed={account === a} variant={account === a ? "default" : "outline"} onClick={() => setAccount(a)} className="h-12">
-              {a === "real" ? "Real account" : "Demo · optional"}
+            <Button
+              key={a}
+              type="button"
+              disabled={connect.isPending}
+              aria-pressed={account === a}
+              variant={account === a ? "default" : "outline"}
+              onClick={() => setAccount(a)}
+              className="h-auto min-h-14 flex-col items-start gap-0.5 whitespace-normal px-3 py-2.5 text-left"
+            >
+              <span className="flex w-full items-center justify-between gap-2 font-medium">
+                {a === "real" ? "Real account" : "Demo · optional"}
+                {account === a && <Check className="size-4 shrink-0" aria-hidden="true" />}
+              </span>
+              <span className={`text-xs font-normal ${account === a ? "opacity-80" : "text-muted-foreground"}`}>
+                {a === "real" ? "Read-only · the default" : "Virtual money"}
+              </span>
             </Button>
           ))}
         </div>
-        {account === "real" ? (
-          <p className="mt-2 flex items-start gap-2 text-sm text-warn">
-            <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-            Your Real account is <strong>read-only</strong> here. This app cannot place, modify or close
-            an order — a Real trade is always a manual ticket you place in eToro itself.
-          </p>
-        ) : (
-          <p className="mt-2 text-sm text-muted-foreground">Demo uses virtual money on eToro. Use it if you would rather practise first. Your Real account stays the default.</p>
-        )}
+        <div aria-live="polite">
+          {account === "real" ? (
+            <p className="mt-2 flex items-start gap-2 text-sm leading-5 text-warn">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+              <span>
+                Your Real account is <strong>read-only</strong> here. This app cannot place, modify or close
+                an order — a Real trade is always a manual ticket you place in eToro itself.
+              </span>
+            </p>
+          ) : (
+            <p className="mt-2 text-sm leading-5 text-muted-foreground">Demo uses virtual money on eToro. Use it if you would rather practise first. Your Real account stays the default.</p>
+          )}
+        </div>
       </div>
+
+      {/* Consent before the action, not after it: the limits are part of
+          the decision. Once connected, the receipt above carries the
+          state and this summary steps aside. */}
+      {!effectiveConnected && (
+        <div className="space-y-2">
+          <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Before you approve — check what connecting allows
+          </h3>
+          <CanCannot />
+        </div>
+      )}
 
       {effectiveConnected ? (
         <div className="space-y-2">
           <Button className="h-12 w-full text-base" asChild><Link href={returnTo}>Continue — balance &amp; trades</Link></Button>
           {confirmingDisconnect ? (
-            <div className="space-y-2 rounded-lg border border-warn/50 p-3 text-sm" role="group" aria-label="Confirm disconnect">
-              <p>
+            <div
+              className="space-y-2 rounded-lg border border-warn/50 p-3 text-sm"
+              role="group"
+              aria-label="Confirm disconnect"
+              aria-describedby="disconnect-consequence"
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && !disconnect.isPending) setConfirmingDisconnect(false);
+              }}
+            >
+              <p id="disconnect-consequence" className="leading-5">
                 Disconnect revokes the token at eToro and deletes the session cookie.
                 Your eToro positions do not change, nothing is traded, and paper
                 records stay separate. You can reconnect at any time.
@@ -199,9 +256,10 @@ export function LoginPortal() {
                     })
                   }
                 >
-                  <LogOut /> {disconnect.isPending ? "Disconnecting…" : "Yes, disconnect & revoke"}
+                  <LogOut aria-hidden="true" /> {disconnect.isPending ? "Disconnecting…" : "Yes, disconnect & revoke"}
                 </Button>
                 <Button
+                  ref={cancelDisconnectRef}
                   variant="ghost"
                   className="min-h-11"
                   disabled={disconnect.isPending}
@@ -213,14 +271,27 @@ export function LoginPortal() {
             </div>
           ) : (
             <Button variant="outline" className="min-h-11 w-full" onClick={() => setConfirmingDisconnect(true)}>
-              <LogOut /> Disconnect &amp; revoke token at eToro
+              <LogOut aria-hidden="true" /> Disconnect &amp; revoke token at eToro
             </Button>
           )}
         </div>
       ) : (
-        <Button className="h-12 w-full text-base" disabled={connect.isPending || needsSetup !== false} onClick={receipt.state === "expired" ? reconnect : () => connect.mutate()}>
-          <Lock /> {connect.isPending ? "Redirecting to eToro…" : needsSetup === undefined ? "Checking…" : receipt.state === "expired" ? receipt.recovery.label : `Sign in with eToro (${account === "real" ? "Real" : "Demo"}, read-only)`}
-        </Button>
+        <div className="space-y-2">
+          <Button
+            type="button"
+            className="h-12 w-full text-base"
+            aria-busy={connect.isPending}
+            aria-describedby="sign-in-next"
+            disabled={connect.isPending || needsSetup !== false}
+            onClick={receipt.state === "expired" ? reconnect : () => connect.mutate()}
+          >
+            <Lock aria-hidden="true" /> {connect.isPending ? "Redirecting to eToro…" : needsSetup === undefined ? (statusError ? "Status unavailable" : "Checking…") : receipt.state === "expired" ? receipt.recovery.label : `Sign in with eToro (${account === "real" ? "Real" : "Demo"}, read-only)`}
+          </Button>
+          <p id="sign-in-next" className="text-center text-xs leading-5 text-muted-foreground">
+            Next, eToro asks you to sign in and approve read-only access on its own page.
+            Nothing is connected until you approve there.
+          </p>
+        </div>
       )}
       {connect.isError && (
         <ErrorBanner
@@ -229,16 +300,36 @@ export function LoginPortal() {
           retryLabel="Try signing in again"
         />
       )}
-      {disconnect.isError && <p className="text-sm text-destructive" role="alert">Disconnect failed: {friendlyError(disconnect.error, "disconnecting did not complete. Please try again.")}</p>}
+      {disconnect.isError && (
+        <div className="space-y-2">
+          <p className="text-sm leading-5 text-destructive" role="alert">
+            Disconnect failed: {friendlyError(disconnect.error, "disconnecting did not complete. Please try again.")}{" "}
+            Your eToro positions have not changed.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            disabled={disconnect.isPending}
+            onClick={retryDisconnect}
+          >
+            {disconnect.isPending ? "Disconnecting…" : "Try disconnecting again"}
+          </Button>
+        </div>
+      )}
       {needsSetup && (
-        <p className="rounded-lg border border-warn/40 p-3 text-sm">
-          Setup incomplete: eToro sign-in is not configured on this deployment yet, so it cannot start. The site owner needs to finish the eToro app setup first. You can still explore the dashboard in paper mode.
-        </p>
+        <div className="space-y-2 rounded-lg border border-warn/40 p-3 text-sm">
+          <p className="leading-5">
+            Setup incomplete: eToro sign-in is not configured on this deployment yet, so it cannot start. The site owner needs to finish the eToro app setup first. You can still explore the dashboard in paper mode.
+          </p>
+          <Button type="button" variant="outline" className="min-h-11" asChild>
+            <Link href="/">Explore in paper mode</Link>
+          </Button>
+        </div>
       )}
 
-      <CanCannot />
       <div className="space-y-2 rounded-lg bg-secondary/60 p-4 text-sm">
-        <div className="flex items-center gap-2 font-medium"><ShieldCheck className="size-4" /> What you are approving</div>
+        <h3 className="flex items-center gap-2 font-medium"><ShieldCheck className="size-4 shrink-0" aria-hidden="true" /> What you are approving</h3>
         <ul className="space-y-1.5 text-muted-foreground">
           {[
             "You sign in on eToro's own page. We never see or store your password.",
@@ -247,7 +338,7 @@ export function LoginPortal() {
             "Session lasts about 1 hour. When it expires, reconnecting returns you to the page you were on; your positions do not change.",
             "Disconnect revokes the token at eToro and deletes the cookie. You can also revoke the app in eToro at any time.",
           ].map((t) => (
-            <li key={t} className="flex items-start gap-2"><Check className="mt-0.5 size-4 shrink-0 text-up" /><span>{t}</span></li>
+            <li key={t} className="flex items-start gap-2"><Check className="mt-0.5 size-4 shrink-0 text-up" aria-hidden="true" /><span className="leading-5">{t}</span></li>
           ))}
         </ul>
       </div>
@@ -256,20 +347,22 @@ export function LoginPortal() {
           eToro app. Shown collapsed only during setup or once connected. */}
       {showOperatorScopeWarning({ connected, needsSetup }) && (
         <details className="rounded-lg border p-3 text-sm">
-          <summary className="min-h-11 cursor-pointer font-medium">
+          <summary className="flex min-h-11 cursor-pointer items-center rounded-md font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
             For the site operator who created the eToro app
           </summary>
-          <p className="mt-2 text-muted-foreground">{OPERATOR_SCOPE_WARNING}</p>
+          <p className="mt-2 leading-5 text-muted-foreground">{OPERATOR_SCOPE_WARNING}</p>
         </details>
       )}
 
-      <p className="text-center text-xs text-muted-foreground">
+      <p className="text-center text-xs leading-5 text-muted-foreground">
         No eToro account yet? Open one at{" "}
-        <a className="underline" href="https://www.etoro.com/" target="_blank" rel="noreferrer">etoro.com</a>{" "}
+        <a className="rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href="https://www.etoro.com/" target="_blank" rel="noreferrer">etoro.com</a>{" "}
         — this app cannot create eToro accounts. You can also{" "}
-        <Link className="underline" href="/">explore the dashboard without signing in</Link> (paper mode).
-        <br />Not financial advice. You can lose money.
+        <Link className="rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href="/">explore the dashboard without signing in</Link> (paper mode).
       </p>
-    </div>
+      <p className="text-center text-xs font-medium text-muted-foreground">
+        Not financial advice. You can lose money.
+      </p>
+    </section>
   );
 }

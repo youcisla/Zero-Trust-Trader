@@ -112,7 +112,8 @@ test("TEST-02: Real read-only / Demo optional / Paper labels on shell, login, da
     "Trading in this app is paper only, so no real orders are placed.",
   ]);
   assertContains("src/components/PaperTicket.tsx", [
-    "Practice only. No real money moves, no order is sent to any broker.",
+    // Mega-swarm copy, same boundary: practice only, no money, no broker.
+    "Practice only. No real money moves and nothing is sent to a broker.",
   ]);
 });
 
@@ -164,7 +165,9 @@ test("TEST-02: kill-switch UX names every state and the veto (Risk panel)", () =
   assertContains("src/components/RiskActivity.tsx", [
     "Risk — kill-switch",
     "The kill-switch disables paper trading too. Risk has the final veto — no agent can override it.",
-    'Kill-switch: {!risk ? "Checking…" : risk.killSwitch ? "ON — trading disabled" : "OFF"}',
+    // Unknown (load failed) is named separately from Checking (loading);
+    // neither is dressed up as OFF.
+    'Kill-switch:{" "} {!risk ? riskError ? "Unknown" : "Checking…" : risk.killSwitch ? "ON — trading disabled" : "OFF"}',
     '"Turn kill-switch OFF"',
     '"Turn kill-switch ON"',
     "The kill-switch could not be changed. You may need to sign in with eToro first.",
@@ -179,7 +182,7 @@ test("TEST-02: kill-switch UX names every state and the veto (Risk panel)", () =
 
 test("TEST-02: kill-switch state is visible app-wide, not only on /risk", () => {
   assertContains("src/components/AppShell.tsx", [
-    'Emergency stop (kill-switch): {!status ? "Checking…" : status.risk.killSwitch ? "ON" : "OFF"}',
+    'Emergency stop (kill-switch): {!status ? (statusError ? "Unknown" : "Checking…") : status.risk.killSwitch ? "ON" : "OFF"}',
   ]);
   assertContains("src/components/Dashboard.tsx", [
     "Emergency stop (kill-switch) is ON",
@@ -213,7 +216,9 @@ test("TEST-02: skip link, landmarks, nav labels and current-page state", () => {
 test("TEST-02: visible focus ring on the shared button and text inputs", () => {
   assertContains("src/components/ui/button.tsx", [
     "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-    "disabled:pointer-events-none disabled:opacity-50",
+    // Disabled keeps its cursor feedback instead of pointer-events-none,
+    // so the reason it will not act stays discoverable.
+    "disabled:cursor-not-allowed disabled:opacity-50",
   ]);
   // No raw control may remove the focus outline without replacing it
   // with the ring. (Sprint 6 fixed the UniverseBrowser select ring.)
@@ -266,12 +271,17 @@ test("TEST-02: toggle groups expose pressed state; no click-only divs/spans", ()
     "src/components/UniverseBrowser.tsx",
   ]) {
     const body = read(rel);
-    assert.match(body, /role="group" aria-label=/, `${rel}: toggle group needs role+label`);
+    // A visible label wired with aria-labelledby names the group just as
+    // well as aria-label (PaperTicket's "Paper trade side").
+    assert.match(body, /role="group" aria-(?:label|labelledby)=/, `${rel}: toggle group needs role+label`);
     assert.match(body, /aria-pressed=/, `${rel}: toggle buttons need aria-pressed`);
   }
   assertContains("src/components/AccountToggle.tsx", ['aria-label="eToro account to view"']);
   assertContains("src/components/LoginPortal.tsx", ['aria-label="eToro account type"']);
-  assertContains("src/components/PaperTicket.tsx", ['aria-label="Paper trade side"']);
+  assertContains("src/components/PaperTicket.tsx", [
+    'aria-labelledby="paper-side-label"',
+    "Paper trade side",
+  ]);
   for (const rel of tsxFiles) {
     const body = read(rel);
     assert.ok(
@@ -363,11 +373,13 @@ test("AI-10: /api/agents describes the same agents, in order, votes-only", () =>
     "AI votes only run when the deterministic gates pass",
     "The LLM only reads evidence and votes.",
   ]);
+  // Mega-swarm copy, same votes-only boundary in plainer words.
   assertContains("src/components/AiPanel.tsx", [
-    "AI decision — DeepSeek vote + Jev vote",
-    "Both AI checkers are votes only. No AI alone approves, sizes, or places a trade.",
-    "Missing AI setup = NO_TRADE (no trade suggested).",
-    "This is a paper suggestion only. It is not a promise, and no order is placed.",
+    "Decision for {ticker}",
+    "Safety checks decide. DeepSeek and Jev each cast one vote, and neither can approve, size, or place a trade on its own.",
+    "If a checker is not set up, the answer is NO_TRADE.",
+    "Every safety check passed, so a paper buy is suggested. No order is placed, and this is not a promise that the price will rise.",
+    "Paper trading · no real orders",
   ]);
 });
 

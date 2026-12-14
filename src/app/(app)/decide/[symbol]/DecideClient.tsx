@@ -24,10 +24,11 @@ export function DecideClient({ symbol }: { symbol: string }) {
     setTicker(symbol);
   }, [symbol, setTicker]);
 
-  // Chart symbol input writes the store per keystroke; if it settles on a
-  // different symbol, replace (not push) the URL so the address bar, the
-  // chart, the AI panel and the ticket can never disagree. The re-check at
-  // fire time makes mount/navigation sync above win over a stale timer.
+  // The chart symbol input commits to the store on Enter/blur; when it
+  // settles on a different symbol, replace (not push) the URL so the
+  // address bar, the chart, the AI panel and the ticket can never
+  // disagree. The re-check at fire time makes mount/navigation sync
+  // above win over a stale timer.
   useEffect(() => {
     if (!ticker || ticker === symbol) return;
     const id = setTimeout(() => {
