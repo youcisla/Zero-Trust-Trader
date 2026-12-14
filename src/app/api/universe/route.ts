@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { searchUniverse, UNIVERSE_COUNTS } from "@/lib/universe";
 import { scanInstruments } from "@/lib/yahoo";
 import { rateLimit, NO_STORE } from "@/lib/ratelimit";
+import { summarizeCostEligibility } from "@/lib/cost-eligibility";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -44,6 +45,11 @@ export async function GET(req: Request) {
     status: "ok", source: "Catalogue: Yahoo Finance symbols. Prices: Yahoo Finance chart API (no key). eToro market-data enriches portfolio instruments when connected.",
     q, category, page, pageSize, total, pages: Math.max(1, Math.ceil(total / pageSize)),
     counts: UNIVERSE_COUNTS, scanned, requested: scanned, available, unavailable,
+    // PERF-07: honest cost-gate eligibility over the filtered catalogue.
+    // Catalogue rows carry no currency, so eligible stays 0 with
+    // currency_unknown reasons until a currency source is joined —
+    // never inferred from symbol suffixes. Schedule unverified.
+    cost_eligibility: summarizeCostEligibility(all.map((i) => ({ symbol: i.symbol, category: i.category, kind: i.kind }))),
     scanned_of: scanned,
     universe_total: UNIVERSE_COUNTS.all, catalogue_total: UNIVERSE_COUNTS.all,
     items, as_of: new Date().toISOString(),

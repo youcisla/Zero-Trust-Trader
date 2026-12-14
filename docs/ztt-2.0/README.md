@@ -64,7 +64,7 @@ Scale **0–100 per domain; target ≥95 per applicable domain** (mission
 25–31). No points for unavailable evidence: **Current is not credited
 for an unverified Preview** — until Preview verification and
 independent re-review pass, Current reflects local tests/code only and
-is capped accordingly. Baseline = PR #26. Current = Sprint 4 local verification (PR pending G6; Sprint 1 PR #28 merged 15b816ea, Sprint 2 PR #29 merged 3373d353, Sprint 3 PR #33 merged 1c275f32). Target = the ≥95 gate bar;
+is capped accordingly. Baseline = PR #26. Current = Sprint 5 local verification (PR pending G6; Sprint 1 PR #28 merged 15b816ea, Sprint 2 PR #29 merged 3373d353, Sprint 3 PR #33 merged 1c275f32, Sprint 4 PR #34 merged d3839868). Target = the ≥95 gate bar;
 reaching it is a claim that needs production evidence over time, not a
 sprint. **Engineering quality and strategy validity are scored
 separately** — a well-built bot with no measured edge is still a bot
@@ -90,7 +90,7 @@ with no measured edge.
 Why Current is not higher: durable storage is not yet provisioned in
 production (BUY fail-closed until then), Preview/re-review are pending,
 there is no Next.js CI job, legal/licensing questions (REG-01/03/04)
-are unresolved, and 68 of 176 findings remain deferred (176 = every
+are unresolved, and 66 of 176 findings remain deferred (176 = every
 finding ID in the eight audits, RSI-14 excluded as an indicator name). Scores move
 only with evidence: Preview verification, re-review pass, production
 observation.
@@ -113,7 +113,7 @@ read as strategy validity.
 
 - **G0 Evidence** — baseline, inventory, findings register, frozen
   rubrics. IN PROGRESS: register complete against the audits
-  (14 fixed / 94 partial / 68 deferred of 176 after Sprint 4 at last
+  (14 fixed / 96 partial / 66 deferred of 176 after Sprint 5 at last
   count verified at integration; G5 re-review caught
   12 omitted reliability-perf IDs, now added); before/after
   screenshots and full evidence pack still outstanding.
@@ -143,7 +143,7 @@ read as strategy validity.
   eToro sanitiser — see Sprint 3 metrics); **second review BLOCKED on registry reordering; fixes applied (non-decreasing-within-family order, canonical no-whitespace IDs, JWT-shaped correlation rejection, concatenated auth-code redaction); final re-review APPROVE WITH FIXES (docs-only), so G5 passed for Sprint 3**.
 - **G6 Owner authorization** — explicit owner yes to merge/deploy.
   Granted for Sprint 1 PR #28 (merged 15b816ea) and Sprint 2 PR #29 (merged 3373d353), both live verified.
-  Granted for Sprint 3 PR #33 (merged 1c275f32, live verified). **NOT GRANTED for Sprint 4**: do not merge the Sprint 4 PR. Production-affecting merge
+  Granted for Sprint 3 PR #33 (merged 1c275f32, live verified) and Sprint 4 PR #34 (merged d3839868, live verified). **NOT GRANTED for Sprint 5**: do not merge the Sprint 5 PR. Production-affecting merge
   needs implementation → independent review → tests → PR → isolated
   Preview → Preview verification → owner approval → merge → live
   verification, in that order.
@@ -261,3 +261,17 @@ news integrity, client-error beacon + evidence denominators. Tests
 G4 BLOCKED_PENDING_OBSERVATION. Next: independent adversarial review,
 PR + Preview, owner G6; then persist trial registry, alert delivery,
 backup apply/schedule (owner-approved), per-user state.
+
+
+Sprint 5 metrics (2026-12-14): XQC-SWARM 4 parallel slices — RISK-06
+concentration/correlation/regime assessor (pure, fail-closed, not yet
+wired into the decision gate), OBS-02 decision-trace sanitiser + build
+info in `/api/status`, PERF-07 cost-eligibility summary wired into
+`/api/universe` (catalogue has no currency: eligible=0,
+currency_unknown, schedule unverified — no suffix inference), TEST-02
+static label/a11y regression tests. Tests 282 -> 334 at integration.
+Findings 14/94/68 -> 14 fixed / 96 partial / 66 deferred. Strategy
+validity still 0, research mode; G2/G3 not passed, G4
+BLOCKED_PENDING_OBSERVATION. Next: adversarial review, PR + Preview,
+owner G6; then wire risk assessor + trace into decision/ledger, join a
+currency source, browser e2e/axe, alert delivery, per-user state.
