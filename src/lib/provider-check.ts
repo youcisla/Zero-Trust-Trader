@@ -24,9 +24,10 @@ export async function diagnosticSample(load = ohlcvFor, clock = () => new Date()
   const change = 100 * (last.close / bars[0].close - 1);
   if (!Number.isFinite(change)) return null;
   return {
-    ticker: "SPY", category: "etfs", diagnostic: "Provider validation only. No investment decision.",
+    ticker: "SPY", category: "etfs", diagnostic: "Provider validation only. No investment decision. For DeepSeek, cite the price in scout with [source: scan.close] and the price change in skeptic with [source: scan.price_change_20_bars_pct]. Use only supplied numbers and omit dates.",
     scan: {
       source: "Yahoo Finance", currency: "USD", interval: "1d", bars: bars.length,
+      change_intervals: bars.length - 1,
       first: new Date(bars[0].time * 1000).toISOString(), observed, checked,
       age_hours: (now.getTime() / 1000 - last.time) / 3600,
       close: last.close, price_change_20_bars_pct: change,
