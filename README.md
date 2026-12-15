@@ -135,6 +135,20 @@ ephemeral, honestly labelled. Full steps, including `CRON_SECRET`:
 [docs/measurement-ledger.md](docs/measurement-ledger.md). Set env vars
 in Vercel → Settings → Environment Variables; never commit values.
 
+## Legacy research tools
+
+The original Python research pipeline is kept for audit and replay. Its
+utilities under `tools/` are: `tools/anchor_ledger.py`, `tools/batch_backtest.py`,
+`tools/bootstrap_ci.py`, `tools/broker_math.py`, `tools/build_public.py`,
+`tools/check_all.py`, `tools/check_docs.py`, `tools/check_public.py`,
+`tools/check_rust_coverage.py`, `tools/cost_stress.py`, `tools/deadman.py`,
+`tools/desk_scorecard.py`, `tools/edge_decay.py`, `tools/exit_policy_ab.py`,
+`tools/export_desk_history.py`, `tools/forward_check.py`, `tools/forward_power.py`,
+`tools/leakage_audit.py`, `tools/quality_score.py`, `tools/reconcile_trials.py`,
+`tools/record_candidate_metrics.py`, `tools/ruin_20x.py`, `tools/run_tests.py`,
+`tools/stability.py`, `tools/validation_crosscheck.py`, `tools/vol_dispersion.py`,
+`tools/walkforward.py`.
+
 ## Contributing / PR workflow
 
 - Branch from **`main`** with a `fix/<topic>` (or `feat/<topic>`) branch.

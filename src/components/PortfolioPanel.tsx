@@ -6,13 +6,15 @@ import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { api, type PortfolioResponse, type StatusResponse } from "@/lib/client";
 import { isAccount, type Account } from "@/lib/account";
 import { useUi } from "@/lib/store";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
+import { Card, CardContent } from "./ui/card";
 import { Button } from "./ui/button";
 import { AccountToggle } from "./AccountToggle";
 import { friendlyError } from "./format";
 import { EmptyState, ErrorBanner, LoadingState } from "./ui/states";
-import { validatedConnectionAccount } from "./JourneyBar";
+import { validatedConnectionAccount } from "@/lib/connection-account";
 import { Skeleton } from "./ui/skeleton";
+import { SectionHeader } from "./ui/section-header";
+import { Stat } from "./ui/stat";
 
 export function usePortfolio() {
   const account = useUi((s) => s.account);
@@ -167,10 +169,11 @@ export function PortfolioPanel() {
 
   return (
     <Card id="portfolio">
-      <CardHeader>
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <CardTitle>
-            {viewed === "real"
+      <CardContent className="space-y-5 p-panel">
+        <SectionHeader
+          className="mb-0"
+          title={
+            viewed === "real"
               ? "Your eToro Real account · read-only"
               : viewed === "demo"
                 ? "Your eToro Demo account · optional"
@@ -178,23 +181,23 @@ export function PortfolioPanel() {
                   ? "Your eToro account — account unknown"
                   : connected
                     ? `Your eToro ${account === "real" ? "Real account · read-only" : "Demo account · optional"}`
-                    : "Your eToro account"}
-          </CardTitle>
-          {connected && <AccountToggle />}
-        </div>
-        <CardDescription className="max-w-prose leading-6">
-          {viewed === "real"
-            ? "Balance, positions and trades from eToro, read-only. Demo is optional in the toggle. "
-            : viewed === "demo"
-              ? "Virtual money. Your Real account is the default view. "
-              : statusMismatch || portfolioAccountError
-                ? "The account could not be verified, so no Real or Demo label is shown and no figures are displayed under a guessed label. "
-                : "Real is the default view on connection, read-only; Demo is optional in the toggle. "}
-          {s?.currencyNote ? `${s.currencyNote} ` : ""}Total value is an estimate: available cash
-          + invested + unrealized P&amp;L.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+                    : "Your eToro account"
+          }
+          description={
+            <>
+              {viewed === "real"
+                ? "Balance, positions and trades from eToro, read-only. Demo is optional in the toggle. "
+                : viewed === "demo"
+                  ? "Virtual money. Your Real account is the default view. "
+                  : statusMismatch || portfolioAccountError
+                    ? "The account could not be verified, so no Real or Demo label is shown and no figures are displayed under a guessed label. "
+                    : "Real is the default view on connection, read-only; Demo is optional in the toggle. "}
+              {s?.currencyNote ? `${s.currencyNote} ` : ""}Total value is an estimate: available cash
+              + invested + unrealized P&amp;L.
+            </>
+          }
+          action={connected ? <AccountToggle /> : undefined}
+        />
         {connected === undefined && !statusError && !statusMismatch && (
           <LoadingState label="Checking whether eToro is connected…">
             <Skeleton className="h-10 w-40" /><Skeleton className="h-4 w-3/4" />
@@ -268,29 +271,26 @@ export function PortfolioPanel() {
           <>
             {/* One number leads. Cash, invested and P&L explain it, so
                 they sit a step down instead of competing with it. */}
-            <dl className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="sm:col-span-2 lg:col-span-1">
-                <dt className="text-xs font-medium text-muted-foreground">Total value (estimate)</dt>
-                <dd className="tnum mt-1 break-words text-3xl font-bold leading-none tracking-tight sm:text-4xl">{money(s.equityEstimate, s.currency)}</dd>
-              </div>
-              <div>
-                <dt className="text-xs font-medium text-muted-foreground">Available cash</dt>
-                <dd className="tnum mt-1 break-words text-xl font-semibold leading-tight">{money(s.cash, s.currency)}</dd>
-              </div>
-              <div>
-                <dt className="text-xs font-medium text-muted-foreground">Invested</dt>
-                <dd className="tnum mt-1 break-words text-xl font-semibold leading-tight">{money(s.invested, s.currency)}</dd>
-              </div>
-              <div>
-                <dt className="text-xs font-medium text-muted-foreground">Unrealized P&amp;L</dt>
-                <dd className="mt-1 break-words text-xl font-semibold leading-tight"><Pnl v={s.unrealizedPnl} currency={s.currency} /></dd>
-                <p className="tnum text-xs text-muted-foreground">{s.pendingOrders} pending {s.pendingOrders === 1 ? "order" : "orders"}</p>
-              </div>
-            </dl>
+            <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
+              <Stat
+                label="Total value (estimate)"
+                value={money(s.equityEstimate, s.currency)}
+                className="sm:col-span-2 lg:col-span-1"
+              />
+              <Stat label="Available cash" value={money(s.cash, s.currency)} />
+              <Stat label="Invested" value={money(s.invested, s.currency)} />
+              <Stat
+                label="Unrealized P&amp;L"
+                value={<Pnl v={s.unrealizedPnl} currency={s.currency} />}
+                hint={
+                  <span className="tnum text-xs text-muted-foreground">{s.pendingOrders} pending {s.pendingOrders === 1 ? "order" : "orders"}</span>
+                }
+              />
+            </div>
 
             {s.allocation.length > 0 && (
               <section aria-labelledby="allocation-heading">
-                <h3 id="allocation-heading" className="mb-2 text-sm font-semibold">Allocation</h3>
+                <SectionHeader id="allocation-heading" title="Allocation" />
                 {/* One bar, one encoding: width is share. A second chart
                     of the same shares only competed with it. */}
                 <div className="flex h-4 w-full gap-px overflow-hidden rounded-md bg-card" role="img"
@@ -329,36 +329,38 @@ export function PortfolioPanel() {
               </EmptyState>
             ) : (
               <section aria-labelledby="positions-heading">
-              <h3 id="positions-heading" className="mb-1.5 text-sm font-semibold">
-                Open positions <span className="tnum font-normal text-muted-foreground">({s.positions.length})</span>
-              </h3>
+              <SectionHeader
+                id="positions-heading"
+                title="Open positions"
+                meta={<span className="tnum">({s.positions.length})</span>}
+              />
               <div className="overflow-x-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} role="region" aria-label="Open positions table">
-                <table className="w-full min-w-[36rem] text-left text-sm">
+                <table className="data-table min-w-[36rem]">
                   <caption className="sr-only">
                     Open positions in your {viewed === "demo" ? "Demo account, optional" : "Real account, read-only"}.
                     {data.fetched_at ? ` Fetched from eToro at ${new Date(data.fetched_at).toLocaleString()}.` : ""}
                   </caption>
                   <thead>
-                    <tr className="border-b text-xs text-muted-foreground">
-                      <th scope="col" className="whitespace-nowrap py-2.5 pr-3 font-medium">Instrument</th><th scope="col" className="whitespace-nowrap pr-3 font-medium">Direction</th>
-                      <th scope="col" className="whitespace-nowrap pr-3 text-right font-medium">Units</th><th scope="col" className="whitespace-nowrap pr-3 text-right font-medium">Open</th>
-                      <th scope="col" className="whitespace-nowrap pr-3 text-right font-medium">Current</th><th scope="col" className="whitespace-nowrap pr-3 text-right font-medium">Invested</th><th scope="col" className="whitespace-nowrap text-right font-medium">P&amp;L</th>
+                    <tr>
+                      <th scope="col">Instrument</th><th scope="col">Direction</th>
+                      <th scope="col" className="num">Units</th><th scope="col" className="num">Open</th>
+                      <th scope="col" className="num">Current</th><th scope="col" className="num">Invested</th><th scope="col" className="num">P&amp;L</th>
                     </tr>
                   </thead>
                   <tbody>
                     {s.positions.map((p) => (
-                      <tr key={p.id} className="border-b align-top transition-colors duration-150 last:border-0 hover:bg-accent/10 motion-reduce:transition-none">
-                        <td className="py-2.5 pr-3 font-medium leading-6">
+                      <tr key={p.id} className="align-top transition-colors duration-150 hover:bg-accent/10 motion-reduce:transition-none">
+                        <td className="font-medium leading-6">
                           {p.symbol ?? p.name ?? (p.instrumentId ? `#${p.instrumentId}` : "—")}
                           {p.name && p.symbol ? <span className="block text-xs font-normal text-muted-foreground">{p.name}</span> : null}
                           {p.mirror && <span className="block text-xs text-muted-foreground">copy / mirror</span>}
                         </td>
-                        <td className="py-2.5 pr-3 capitalize leading-6">{p.direction ?? "—"}</td>
-                        <td className="tnum whitespace-nowrap py-2.5 pr-3 text-right leading-6">{num(p.units)}</td>
-                        <td className="tnum whitespace-nowrap py-2.5 pr-3 text-right leading-6">{num(p.openPrice)}</td>
-                        <td className="tnum whitespace-nowrap py-2.5 pr-3 text-right leading-6">{num(p.currentPrice)}</td>
-                        <td className="tnum whitespace-nowrap py-2.5 pr-3 text-right leading-6">{money(p.invested, s.currency)}</td>
-                        <td className="whitespace-nowrap py-2.5 text-right leading-6"><Pnl v={p.pnl} pct={p.pnlPct} currency={s.currency} /></td>
+                        <td className="capitalize leading-6">{p.direction ?? "—"}</td>
+                        <td className="num whitespace-nowrap leading-6">{num(p.units)}</td>
+                        <td className="num whitespace-nowrap leading-6">{num(p.openPrice)}</td>
+                        <td className="num whitespace-nowrap leading-6">{num(p.currentPrice)}</td>
+                        <td className="num whitespace-nowrap leading-6">{money(p.invested, s.currency)}</td>
+                        <td className="num whitespace-nowrap leading-6"><Pnl v={p.pnl} pct={p.pnlPct} currency={s.currency} /></td>
                       </tr>
                     ))}
                   </tbody>
@@ -380,24 +382,44 @@ export function PortfolioPanel() {
               </p>
             )}
             {s.closedTrades.length > 0 && (
-              <div>
-                <h3 className="mb-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm font-semibold">
-                  Closed trades <span className="tnum font-normal text-muted-foreground">({s.closedTrades.length})</span>
-                  {s.realizedPnl !== null ? <> · realized P&amp;L <Pnl v={s.realizedPnl} currency={s.currency} /></> : null}
-                </h3>
-                <ul className="divide-y text-sm">
-                  {s.closedTrades.slice(0, 20).map((t) => (
-                    <li key={t.id} className="flex items-baseline gap-3 py-2 leading-6">
-                      <span className="min-w-0 flex-1 truncate font-medium" title={t.symbol ?? undefined}>{t.symbol ?? (t.instrumentId ? `#${t.instrumentId}` : "—")}</span>
-                      {t.closeDate && <span className="tnum whitespace-nowrap text-data text-muted-foreground">{t.closeDate.slice(0, 10)}</span>}
-                      <span className="text-right"><Pnl v={t.pnl} currency={s.currency} /></span>
-                    </li>
-                  ))}
-                </ul>
+              <section aria-labelledby="closed-trades-heading">
+                <SectionHeader
+                  id="closed-trades-heading"
+                  title="Closed trades"
+                  meta={
+                    <span className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                      <span className="tnum">({s.closedTrades.length})</span>
+                      {s.realizedPnl !== null ? <> · realized P&amp;L <Pnl v={s.realizedPnl} currency={s.currency} /></> : null}
+                    </span>
+                  }
+                />
+                <div className="overflow-x-auto rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" tabIndex={0} role="region" aria-label="Closed trades table">
+                  <table className="data-table">
+                    <caption className="sr-only">
+                      Closed trades in your {viewed === "demo" ? "Demo account, optional" : "Real account, read-only"}.
+                    </caption>
+                    <thead>
+                      <tr>
+                        <th scope="col">Instrument</th>
+                        <th scope="col">Closed</th>
+                        <th scope="col" className="num">P&amp;L</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {s.closedTrades.slice(0, 20).map((t) => (
+                        <tr key={t.id}>
+                          <td className="font-medium" title={t.symbol ?? undefined}>{t.symbol ?? (t.instrumentId ? `#${t.instrumentId}` : "—")}</td>
+                          <td className="num whitespace-nowrap text-muted-foreground">{t.closeDate ? t.closeDate.slice(0, 10) : "—"}</td>
+                          <td className="num whitespace-nowrap"><Pnl v={t.pnl} currency={s.currency} /></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
                 {s.closedTrades.length > 20 && (
                   <p className="tnum mt-1.5 text-data leading-5 text-muted-foreground">Showing the first 20 of {s.closedTrades.length} closed trades eToro returned.</p>
                 )}
-              </div>
+              </section>
             )}
             {s.pendingOrderRows.length > 0 && (
               <p className="tnum text-data leading-5 text-muted-foreground">

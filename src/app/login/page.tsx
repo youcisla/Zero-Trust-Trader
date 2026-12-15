@@ -37,11 +37,11 @@ export default function LoginPage() {
       </div>
 
       <section aria-labelledby="after-connecting" className="space-y-3">
-        <h2 id="after-connecting" className="text-sm font-semibold">
+        <h2 id="after-connecting" className="text-base font-semibold tracking-tight">
           What you will see after connecting
         </h2>
         <ol
-          className="divide-y rounded-xl border text-sm"
+          className="divide-y rounded-lg border text-sm"
           aria-label="What you will see after connecting"
         >
           {[

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/page-metadata";
+import { PageHeader } from "@/components/ui/page-header";
 export const metadata: Metadata = pageMetadata({
   title: "Privacy — Zero-Trust Trader",
   description:
@@ -11,9 +12,9 @@ export const metadata: Metadata = pageMetadata({
 // register: docs/ztt-2.0/legal-labelling.md (Sprint 7).
 export default function PrivacyPage() {
   return (
-    <article className="mx-auto max-w-prose space-y-4 pb-4 text-sm leading-6">
-      <h1 className="text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl">Privacy</h1>
-      <p className="rounded-lg border border-warn/40 p-4 leading-6">
+    <article className="mx-auto max-w-prose space-y-5 pb-4 text-sm leading-6">
+      <PageHeader title="Privacy" />
+      <p className="rounded-lg border border-warn/40 bg-warn/5 p-4 leading-6">
         Draft for legal review. This is not yet a final privacy notice. Do not rely on it as one.
         Controller identity, retention periods and a rights contact still have to be completed
         by the owner and checked by counsel before any wider use.

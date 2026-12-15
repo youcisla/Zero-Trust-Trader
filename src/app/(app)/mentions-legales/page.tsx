@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/page-metadata";
+import { PageHeader } from "@/components/ui/page-header";
 export const metadata: Metadata = pageMetadata({
   title: "Mentions légales — Zero-Trust Trader",
   description:
@@ -11,9 +12,9 @@ export const metadata: Metadata = pageMetadata({
 // labelling register: docs/ztt-2.0/legal-labelling.md (Sprint 7).
 export default function MentionsLegalesPage() {
   return (
-    <article lang="fr" className="mx-auto max-w-prose space-y-4 pb-4 text-sm leading-6">
-      <h1 className="text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl">Mentions légales</h1>
-      <p className="rounded-lg border border-warn/40 p-4 leading-6">
+    <article lang="fr" className="mx-auto max-w-prose space-y-5 pb-4 text-sm leading-6">
+      <PageHeader title="Mentions légales" />
+      <p className="rounded-lg border border-warn/40 bg-warn/5 p-4 leading-6">
         Brouillon en attente de revue juridique — l&apos;identité de l&apos;éditeur, ses
         coordonnées et les coordonnées complètes de l&apos;hébergeur doivent être complétées par
         le propriétaire avant tout usage élargi. Aucune identité n&apos;est inventée sur cette

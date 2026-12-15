@@ -1,13 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowRight, Check, CircleHelp, ListChecks, Loader2, Minus, X } from "lucide-react";
 import { api } from "@/lib/client";
 import type { Decision, Gate } from "@/lib/types";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
-import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { StatusPill } from "./ui/status-pill";
 import { useUi } from "@/lib/store";
 import { friendlyError } from "./format";
 import { EmptyState, ErrorBanner } from "./ui/states";
@@ -42,7 +42,7 @@ function VoteCard({ name, children }: { name: string; children: React.ReactNode 
   );
 }
 
-export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectSymbol?: (symbol: string) => void } = {}) {
+export function AiPanel({ symbol, onSelectSymbol, onDecisionChange }: { symbol?: string; onSelectSymbol?: (symbol: string) => void; onDecisionChange?: (decision: Decision | null) => void } = {}) {
   const storeTicker = useUi((s) => s.ticker);
   const ticker = symbol ?? storeTicker;
   const setTicker = useUi((s) => s.setTicker);
@@ -72,6 +72,9 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
   // still covers that case.)
   const decision = decisionState?.ticker === ticker ? decisionState : null;
   const askErrorForTicker = ask.isError && ask.variables === ticker;
+  useEffect(() => {
+    onDecisionChange?.(decision);
+  }, [decision, onDecisionChange]);
 
   const counts = decision
     ? {
@@ -127,7 +130,7 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
               placeholder="USO, AI.PA, PSX…"
               autoComplete="off"
               spellCheck={false}
-              className="h-11 w-40 max-w-full rounded-md border border-input bg-transparent px-3 text-base tnum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
+              className="h-11 w-40 max-w-full rounded-md border border-input bg-transparent px-3 font-mono text-base tnum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
             />
           </div>
           <Button type="submit" className="min-h-11" disabled={ask.isPending || !input.trim()}>
@@ -179,8 +182,8 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
                 <span className={`text-2xl font-bold leading-none tracking-tight ${decision.decision === "BUY" ? "text-up" : ""}`}>
                   {decision.decision === "BUY" ? "BUY" : "NO_TRADE"}
                 </span>
-                <span className="text-lg font-medium text-muted-foreground">{decision.ticker}</span>
-                <Badge variant="outline">Paper trading · no real orders</Badge>
+                <span className="font-mono text-lg font-medium text-muted-foreground">{decision.ticker}</span>
+                <StatusPill tone="neutral">Paper trading · no real orders</StatusPill>
               </div>
               <p className="mt-2.5 max-w-prose text-sm leading-6">
                 {decision.decision === "BUY"
@@ -264,12 +267,12 @@ export function AiPanel({ symbol, onSelectSymbol }: { symbol?: string; onSelectS
                           </span>
                         )}
                       </span>
-                      <Badge
-                        variant={state === "pass" ? "up" : state === "blocked" ? "warn" : state === "not_run" ? "down" : "secondary"}
+                      <StatusPill
+                        tone={state === "pass" ? "up" : state === "blocked" ? "warn" : state === "not_run" ? "down" : "neutral"}
                         className="mt-0.5 shrink-0"
                       >
                         {GATE_LABEL[state]}
-                      </Badge>
+                      </StatusPill>
                     </li>
                   );
                 })}

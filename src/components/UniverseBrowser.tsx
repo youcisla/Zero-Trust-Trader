@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownRight, ArrowUpRight, Search, TriangleAlert, X } from "lucide-react";
@@ -8,9 +9,10 @@ import { api } from "@/lib/client";
 import type { ScanRow } from "@/lib/types";
 import { useUi } from "@/lib/store";
 import { fmtPct } from "@/lib/utils";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
+import { Card } from "./ui/card";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
+import { SectionHeader } from "./ui/section-header";
 import { friendlyError, formatPrice } from "./format";
 import { EmptyState, ErrorBanner, LoadingState } from "./ui/states";
 import { Skeleton } from "./ui/skeleton";
@@ -125,27 +127,21 @@ export function UniverseBrowser() {
   const rangeEnd = data ? rangeStart + data.items.length - 1 : 0;
 
   return (
-    <Card id="universe">
-      <CardHeader className="pb-2">
-        <CardTitle className="flex items-center gap-2 tracking-tight">
-          <Search className="size-5 text-muted-foreground" aria-hidden="true" /> Search the catalogue
-        </CardTitle>
-        <CardDescription className="max-w-3xl leading-relaxed">
-          Forex, crypto, companies, ETFs, indices, commodities and bonds, by name or ticker.
-          Open a symbol for its chart, safety checks, AI votes and paper ticket. A listing is
-          not a recommendation.
-        </CardDescription>
-        {data && (
-          <p className="flex flex-wrap gap-x-3 gap-y-1 pt-1.5 text-xs leading-relaxed text-muted-foreground">
-            <span><span className="tnum font-medium text-foreground">{data.universe_total.toLocaleString()}</span> symbols catalogued</span>
-            <span>Prices: Yahoo Finance delayed closes, refreshed every 60s</span>
-            <span>This page priced <span className="tnum">{data.scanned} of {data.scanned_of}</span> shown</span>
-            <span>Fetched <time dateTime={data.as_of}>{new Date(data.as_of).toLocaleString()}</time></span>
-            <span aria-live="polite">{isFetching && !isLoading ? "Refreshing…" : ""}</span>
-          </p>
-        )}
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <Card id="universe" className="space-y-4 p-panel">
+      <SectionHeader
+        title="Search the catalogue"
+        description="Forex, crypto, companies, ETFs, indices, commodities and bonds, by name or ticker. Open a symbol for its chart, safety checks, AI votes and paper ticket. A listing is not a recommendation."
+      />
+      {data && (
+        <p className="flex flex-wrap gap-x-3 gap-y-1 text-caption leading-relaxed text-muted-foreground">
+          <span><span className="tnum font-medium text-foreground">{data.universe_total.toLocaleString()}</span> symbols catalogued</span>
+          <span>Prices: Yahoo Finance delayed closes, refreshed every 60s</span>
+          <span>This page priced <span className="tnum">{data.scanned} of {data.scanned_of}</span> shown</span>
+          <span>Fetched <time dateTime={data.as_of}>{new Date(data.as_of).toLocaleString()}</time></span>
+          <span aria-live="polite">{isFetching && !isLoading ? "Refreshing…" : ""}</span>
+        </p>
+      )}
+      <div className="space-y-4">
         <form
           className="flex flex-wrap items-end gap-2"
           role="search"
@@ -282,21 +278,21 @@ export function UniverseBrowser() {
             aria-label="Market universe table"
             aria-busy={isFetching}
           >
-            <table className="w-full min-w-[44rem] text-left text-sm">
+            <table className="data-table w-full min-w-[44rem]">
               <caption className="sr-only">
                 Market symbols, page {data.page} of {data.pages}, {data.total.toLocaleString()} matching symbols.
                 Prices are delayed closes from Yahoo Finance. Activate a symbol to open its decision page.
               </caption>
               <thead className="sticky top-0 z-10 bg-card">
-                <tr className="border-b text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                  <th scope="col" className="py-2.5 pl-3 pr-2">Symbol</th>
-                  <th scope="col" className="px-2 py-2">Name</th>
-                  <th scope="col" className="px-2 py-2">Category</th>
-                  <th scope="col" className="px-2 py-2 text-right">Price</th>
-                  <th scope="col" className="px-2 py-2 text-right">12m</th>
-                  <th scope="col" className="px-2 py-2 text-right">1m</th>
-                  <th scope="col" className="px-2 py-2 text-right">Momentum</th>
-                  <th scope="col" className="py-2 pl-2 pr-3">Trend</th>
+                <tr>
+                  <th scope="col">Symbol</th>
+                  <th scope="col">Name</th>
+                  <th scope="col">Category</th>
+                  <th scope="col" className="num">Price</th>
+                  <th scope="col" className="num">12m</th>
+                  <th scope="col" className="num">1m</th>
+                  <th scope="col" className="num">Momentum</th>
+                  <th scope="col">Trend</th>
                 </tr>
               </thead>
               <tbody>
@@ -306,21 +302,21 @@ export function UniverseBrowser() {
                     <tr
                       key={r.ticker}
                       onClick={() => pick(r.ticker)}
-                      className={`cursor-pointer border-b last:border-0 motion-safe:transition-colors hover:bg-secondary/50 focus-within:bg-secondary/50 ${selected ? "bg-secondary/80" : ""}`}
+                      className={`cursor-pointer motion-safe:transition-colors hover:bg-secondary/50 focus-within:bg-secondary/50 ${selected ? "bg-secondary/80" : ""}`}
                     >
-                      <td className={`py-0 pl-3 pr-2 ${selected ? "shadow-[inset_3px_0_0_var(--accent)]" : ""}`}>
-                        <button
-                          type="button"
-                          onClick={(e) => { e.stopPropagation(); pick(r.ticker); }}
+                      <td className={selected ? "shadow-[inset_3px_0_0_var(--accent)]" : ""}>
+                        <Link
+                          href={`/decide/${encodeURIComponent(r.ticker)}`}
+                          onClick={(e) => { e.stopPropagation(); setTicker(r.ticker); }}
                           aria-current={selected || undefined}
                           aria-label={`Open ${r.ticker} decision page${selected ? " (selected)" : ""}`}
-                          className="-ml-1 inline-flex min-h-11 items-center rounded px-1 font-semibold tracking-tight underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          className="-ml-1 inline-flex min-h-11 items-center rounded px-1 font-mono font-semibold tracking-tight underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           {r.ticker}
-                        </button>
+                        </Link>
                         {r.risk && <Badge variant="warn" className="ml-1.5 align-middle">meme · high risk</Badge>}
                       </td>
-                      <td className="max-w-64 px-2 py-1.5">
+                      <td className="max-w-64">
                         <span className="block truncate leading-snug" title={r.label}>{r.label}</span>
                         {r.tags?.length ? (
                           <span className="mt-0.5 block truncate text-xs leading-snug text-muted-foreground" title={r.tags.join(" · ")}>
@@ -328,17 +324,17 @@ export function UniverseBrowser() {
                           </span>
                         ) : null}
                       </td>
-                      <td className="whitespace-nowrap px-2 py-1.5 text-muted-foreground">{categoryLabel(r.category)}</td>
+                      <td className="whitespace-nowrap text-muted-foreground">{categoryLabel(r.category)}</td>
                       {r.available ? (<>
-                        <td className="tnum whitespace-nowrap px-2 py-1.5 text-right font-semibold tracking-tight">
+                        <td className="num whitespace-nowrap font-semibold tracking-tight">
                           {r.price === null || r.price === undefined
                             ? <span className="text-muted-foreground">—</span>
                             : formatPrice(r.ticker, r.price, r.price < 1 ? 4 : 2)}
                         </td>
-                        <td className="tnum whitespace-nowrap px-2 py-1.5 text-right"><SignedPct value={r.ret12mPct} /></td>
-                        <td className="tnum whitespace-nowrap px-2 py-1.5 text-right"><SignedPct value={r.ret1mPct} /></td>
-                        <td className="tnum whitespace-nowrap px-2 py-1.5 text-right font-semibold tracking-tight"><SignedPct value={r.momentumPct} arrow /></td>
-                        <td className="whitespace-nowrap py-1.5 pl-2 pr-3 text-xs">
+                        <td className="num whitespace-nowrap"><SignedPct value={r.ret12mPct} /></td>
+                        <td className="num whitespace-nowrap"><SignedPct value={r.ret1mPct} /></td>
+                        <td className="num whitespace-nowrap font-semibold tracking-tight"><SignedPct value={r.momentumPct} arrow /></td>
+                        <td className="whitespace-nowrap text-xs">
                           {r.above200d === null || r.above200d === undefined ? (
                             <span className="text-muted-foreground">No 200-day average yet</span>
                           ) : (
@@ -349,7 +345,7 @@ export function UniverseBrowser() {
                           )}
                         </td>
                       </>) : (
-                        <td colSpan={5} className="px-2 py-1.5 text-muted-foreground">
+                        <td colSpan={5} className="text-muted-foreground">
                           Unavailable from Yahoo right now{r.error ? ` (${r.error})` : ""} — no price invented.
                         </td>
                       )}
@@ -375,7 +371,7 @@ export function UniverseBrowser() {
         {data && (
           <p className="border-t pt-3 text-xs leading-relaxed text-muted-foreground">{data.source} {data.note}</p>
         )}
-      </CardContent>
+      </div>
     </Card>
   );
 }

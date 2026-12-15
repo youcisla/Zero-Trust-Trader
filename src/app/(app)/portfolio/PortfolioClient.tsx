@@ -10,19 +10,22 @@ import { api } from "@/lib/client";
 import type { PaperTrade } from "@/lib/types";
 import { useUi } from "@/lib/store";
 import { PortfolioPanel } from "@/components/PortfolioPanel";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorBanner } from "@/components/ui/states";
+import { PageHeader } from "@/components/ui/page-header";
+import { SectionHeader } from "@/components/ui/section-header";
+import { StatusPill } from "@/components/ui/status-pill";
+import { AuthReceiptPanel, CONSENT_SCOPE } from "@/components/AuthJourney";
+import { authReceipt, CONNECT_CAN, CONNECT_CANNOT } from "@/lib/auth-journey";
 import { friendlyError } from "@/components/format";
-import { AfterAuthChecklist, BeforeAuthPanel } from "@/components/AuthJourney";
 import { api as apiClient, type StatusResponse } from "@/lib/client";
-// No circular import: JourneyBar imports only lib/* and ui/button,
-// never PortfolioClient, LoginPortal or AuthJourney.
-import { validatedConnectionAccount } from "@/components/JourneyBar";
+import { validatedConnectionAccount } from "@/lib/connection-account";
 
 export function PortfolioClient() {
   const ticker = useUi((s) => s.ticker);
   const account = useUi((s) => s.account);
+  const setAccount = useUi((s) => s.setAccount);
   const [now, setNow] = useState(() => Date.now());
   // Tick so the status can go stale honestly between polls.
   useEffect(() => {
@@ -39,7 +42,8 @@ export function PortfolioClient() {
     queryFn: () => apiClient<StatusResponse>("/api/status"),
     refetchInterval: 30_000,
   });
-  const { mismatch: statusMismatch } = validatedConnectionAccount(status);
+  const { account: connectionAccount, mismatch: statusMismatch } =
+    validatedConnectionAccount(status);
   // Fresh means a recent successful read. A failed refetch makes the
   // retained status last-known/stale at once, not at the 90s mark.
   const statusFresh =
@@ -53,6 +57,32 @@ export function PortfolioClient() {
   // Branch on the validated state only: a mismatch is unknown, never
   // connected/guest under a guessed Real/Demo label.
   const connected = status && !statusMismatch ? status.connected : undefined;
+  const receipt = authReceipt({
+    connected: statusMismatch ? undefined : status ? status.connected : undefined,
+    connectionAccount,
+    selectedAccount: account,
+    sessionExpiresAt: statusMismatch ? null : (status?.session_expires_at ?? null),
+    needsSetup: status
+      ? !status.configured?.etoro_client || !status.configured?.app_secret
+      : undefined,
+    returnTo: "/portfolio",
+  });
+  const statusLabel = statusMismatch
+    ? "Account mismatch — connection unknown"
+    : !status
+      ? statusError
+        ? "Connection status unavailable"
+        : "Checking connection…"
+      : connected
+        ? connectionAccount === "demo"
+          ? "Demo account · optional"
+          : "Real account · read-only"
+        : "Not connected";
+  const statusTone = statusMismatch || (!status && statusError)
+    ? "warn"
+    : connected && connectionAccount !== "demo"
+      ? "accent"
+      : "neutral";
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["paper-trades"],
     queryFn: () => api<{ trades: PaperTrade[] }>("/api/paper-trades"),
@@ -60,59 +90,50 @@ export function PortfolioClient() {
   });
 
   return (
-    <>
-      <div>
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Your portfolio</p>
-        <h1 className="mt-1 text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl">
-          {statusMismatch
-            ? `${stalePrefix}Your account could not be verified`
-            : connected
-              ? `${stalePrefix}You are connected. What do you actually hold?`
-              : status
-                ? `${stalePrefix}Want to see what you actually hold?`
-                : "What do you actually hold?"}
-        </h1>
-        {statusMismatch ? (
-          <p className="mt-1.5 max-w-prose text-sm leading-6 text-muted-foreground">
-            {stalePrefix}Account mismatch in status, so the connection state is
-            unknown, no Real or Demo label is guessed, and no balance is shown
-            under either label.
-          </p>
-        ) : (
-          <p className="mt-1.5 max-w-prose text-sm leading-6 text-muted-foreground">
-            {stalePrefix}Your Real eToro balance, positions and trades, read-only by default. Demo is optional.{" "}
-            {paperConfirmed
-              ? "Trading in this app is paper only, so no real orders are placed."
-              : status
-                ? "Trading mode is unknown: status did not confirm paper-only, so paper trading is not claimed as confirmed."
-                : "Trading mode is unknown until the status check confirms paper-only."}
-          </p>
-        )}
-        <p className="mt-1.5 max-w-prose text-sm leading-6 text-muted-foreground">
-          <strong className="font-medium text-foreground">Next:</strong>{" "}
-          {statusMismatch
-            ? "check the status again below, then sign in again if the mismatch persists. Nothing is guessed."
-            : connected
-              ? `${stalePrefix}start with your balance below, then decide if anything needs a closer look.`
-              : status
-                ? `${stalePrefix}connect eToro below to bring your account into view.`
-                : statusError
-                  ? "retry the connection check below. Nothing is guessed while it is unavailable."
-                  : "wait for the connection check below. Nothing is guessed while it runs."}
+    <div className="space-y-8">
+      <PageHeader
+        title="Portfolio"
+        description={
+          statusMismatch ? (
+            <>
+              {stalePrefix}Account mismatch in status, so the connection state is
+              unknown, no Real or Demo label is guessed, and no balance is shown
+              under either label.
+            </>
+          ) : (
+            <>
+              {stalePrefix}Your Real eToro balance, positions and trades, read-only by default. Demo is optional.{" "}
+              {paperConfirmed
+                ? "Trading in this app is paper only, so no real orders are placed."
+                : status
+                  ? "Trading mode is unknown: status did not confirm paper-only, so paper trading is not claimed as confirmed."
+                  : "Trading mode is unknown until the status check confirms paper-only."}
+            </>
+          )
+        }
+        meta={
+          <span className="flex flex-wrap items-center gap-2">
+            <StatusPill tone={statusTone}>{statusLabel}</StatusPill>
+            {statusStale && !statusMismatch && (
+              <span role="status" className="text-warn">
+                Last known — not a current check
+              </span>
+            )}
+          </span>
+        }
+      />
+      {statusStale && !statusMismatch && (
+        <p role="status" className="max-w-prose text-sm leading-6 text-warn">
+          Last known (stale): the connection state on this page
+          {statusError
+            ? " is from the last successful check — the latest status check failed"
+            : " is from a status check that is not fresh"}
+          . It is not a current check.
         </p>
-        {statusStale && !statusMismatch && (
-          <p role="status" className="mt-1.5 max-w-prose text-sm leading-6 text-warn">
-            Last known (stale): the connection state on this page
-            {statusError
-              ? " is from the last successful check — the latest status check failed"
-              : " is from a status check that is not fresh"}
-            . It is not a current check.
-          </p>
-        )}
-      </div>
-      {/* Connected: balance first, checklist after. Guest: one hero only,
-          so the empty balance panel does not repeat the connect pitch.
-          Mismatch: neither — an error with recovery, no guessed label. */}
+      )}
+      {/* Connected: balance first, then connection status. Guest: the
+          connection panel carries the one connect action. Mismatch:
+          neither — an error with recovery, no guessed label. */}
       {statusMismatch ? (
         <div className="space-y-2">
           <ErrorBanner
@@ -130,13 +151,8 @@ export function PortfolioClient() {
           </p>
         </div>
       ) : connected ? (
-        <>
-          <PortfolioPanel />
-          <AfterAuthChecklist account={account} />
-        </>
-      ) : status ? (
-        <BeforeAuthPanel />
-      ) : statusError ? (
+        <PortfolioPanel />
+      ) : status ? null : statusError ? (
         <ErrorBanner
           message={`Connection status could not be checked: ${friendlyError(statusError, "the status check failed.")} Nothing is guessed here; your eToro account is unchanged.`}
           onRetry={() => refetchStatus()}
@@ -149,15 +165,56 @@ export function PortfolioClient() {
           <Skeleton className="h-4 w-2/3 max-w-full" />
         </div>
       )}
+
+      {status && !statusMismatch && (
+        <section aria-labelledby="portfolio-connection">
+          <SectionHeader
+            id="portfolio-connection"
+            title="Connection status"
+            description="What this app knows about your eToro session right now."
+          />
+          <AuthReceiptPanel
+            receipt={receipt}
+            onAlignAccount={setAccount}
+            statusStale={statusStale}
+            paperConfirmed={paperConfirmed}
+          />
+        </section>
+      )}
+
+      <section aria-labelledby="portfolio-scope">
+        <SectionHeader
+          id="portfolio-scope"
+          title="What this connection can do"
+          description="Read-only access to your eToro account. Nothing here can place, change or close an order."
+        />
+        <p className="max-w-prose text-sm leading-6 text-muted-foreground">{CONSENT_SCOPE}</p>
+        <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div className="text-sm">
+            <h3 className="font-medium">It can</h3>
+            <ul className="mt-2 list-disc space-y-1.5 pl-4 leading-5 text-muted-foreground marker:text-muted-foreground">
+              {CONNECT_CAN.map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ul>
+          </div>
+          <div className="text-sm">
+            <h3 className="font-medium">It cannot</h3>
+            <ul className="mt-2 list-disc space-y-1.5 pl-4 leading-5 text-muted-foreground marker:text-muted-foreground">
+              {CONNECT_CANNOT.map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
+
       <Card>
-        <CardHeader>
-          <CardTitle>Paper trades (separate from eToro)</CardTitle>
-          <CardDescription>
-            Practice records kept by this app only. They are not eToro trades, no broker ever
-            saw them, and they reset when the server restarts — they are not proof of anything yet.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-3 text-sm">
+        <CardContent className="space-y-3 p-panel text-sm">
+          <SectionHeader
+            title="Paper trades (separate from eToro)"
+            description="Practice records kept by this app only. They are not eToro trades, no broker ever saw them, and they reset when the server restarts — they are not proof of anything yet."
+          />
           {isLoading ? (
             <div role="status" aria-busy="true" className="space-y-2">
               <span className="sr-only">Loading paper trades…</span>
@@ -202,6 +259,6 @@ export function PortfolioClient() {
           )}
         </CardContent>
       </Card>
-    </>
+    </div>
   );
 }

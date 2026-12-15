@@ -5,9 +5,10 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownRight, ArrowUpRight, Check, ChevronDown, ShieldAlert } from "lucide-react";
 import { api, type StrategiesResponse } from "@/lib/client";
 import { useUi } from "@/lib/store";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
-import { Badge } from "./ui/badge";
+import { Card } from "./ui/card";
 import { Button } from "./ui/button";
+import { SectionHeader } from "./ui/section-header";
+import { StatusPill } from "./ui/status-pill";
 import { fmtPct } from "@/lib/utils";
 import { friendlyError } from "./format";
 import { EmptyState, ErrorBanner, LoadingState } from "./ui/states";
@@ -54,19 +55,19 @@ export function StrategyChooser() {
   }, [select.isSuccess, select.isError, strategyId]);
 
   if (isLoading) return (
-    <Card><CardContent className="p-5">
+    <Card className="p-panel">
       <LoadingState label="Loading strategies…">
         <Skeleton className="h-5 w-56" /><Skeleton className="h-16 w-full" /><Skeleton className="h-16 w-full" />
       </LoadingState>
-    </CardContent></Card>
+    </Card>
   );
   if (!data) return (
-    <Card><CardContent className="p-5">
+    <Card className="p-panel">
       <ErrorBanner message={`Strategies unavailable: ${friendlyError(error, "the strategy list could not be loaded. It retries automatically.")}`} onRetry={() => refetch()} />
-    </CardContent></Card>
+    </Card>
   );
   if (data.strategies.length === 0) return (
-    <Card><CardContent className="p-5">
+    <Card className="p-panel">
       <EmptyState
         title="No strategies returned"
         action={
@@ -77,7 +78,7 @@ export function StrategyChooser() {
       >
         The strategy list came back empty, so there is nothing to choose. No default is invented.
       </EmptyState>
-    </CardContent></Card>
+    </Card>
   );
 
   // A persisted id that no longer exists must not label the first row
@@ -91,17 +92,19 @@ export function StrategyChooser() {
   const pendingId = select.isPending ? select.variables : undefined;
 
   return (
-    <Card id="strategies">
-      <CardHeader className="pb-2">
-        <CardTitle className="tracking-tight">Strategies</CardTitle>
-        <CardDescription className="max-w-3xl leading-relaxed">
-          In use: <strong className="text-foreground">{selected.name}</strong>{" "}
-          (<span className="tnum">{selected.total}/100</span>). Automatic runs: Paper trading · no real orders. A high score means the evidence base is stronger. It never
-          means “this will win”.
-          <span aria-live="polite">{isFetching ? " Refreshing…" : ""}</span>
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <Card id="strategies" className="space-y-4 p-panel">
+      <SectionHeader
+        title="Strategies"
+        description={
+          <>
+            In use: <strong className="font-medium text-foreground">{selected.name}</strong>{" "}
+            (<span className="tnum">{selected.total}/100</span>). Automatic runs: Paper trading · no real orders. A high score means the evidence base is stronger. It never
+            means “this will win”.
+            <span aria-live="polite">{isFetching ? " Refreshing…" : ""}</span>
+          </>
+        }
+      />
+      <div className="space-y-4">
         {error && (
           <ErrorBanner
             message={`Strategies could not be refreshed: ${friendlyError(error, "the strategy list could not be reloaded.")} The list below is the last one loaded and may be stale.`}
@@ -152,9 +155,9 @@ export function StrategyChooser() {
                         tabIndex={-1}
                         className="rounded-full focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:ring-offset-background"
                       >
-                        <Badge variant="up" className="min-h-8 px-2.5">
-                          <Check className="mr-1 size-3.5" aria-hidden="true" />Selected
-                        </Badge>
+                        <StatusPill tone="up" className="min-h-8 px-2.5">
+                          <Check className="size-3.5" aria-hidden="true" />Selected
+                        </StatusPill>
                       </span>
                     ) : (
                       <Button
@@ -220,7 +223,7 @@ export function StrategyChooser() {
           })}
         </ul>
         <p className="border-t pt-3 text-xs leading-relaxed text-muted-foreground">{data.research}</p>
-      </CardContent>
+      </div>
     </Card>
   );
 }
@@ -265,15 +268,12 @@ export function MomentumBars({ rows }: { rows: import("@/lib/types").ScanRow[] }
     );
   };
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <CardTitle className="tracking-tight">Momentum, strongest and weakest</CardTitle>
-        <CardDescription className="max-w-3xl leading-relaxed">
-          12m return minus 1m return. Momentum describes the trend that already happened. It
-          does not predict what happens next.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <Card className="space-y-4 p-panel">
+      <SectionHeader
+        title="Momentum, strongest and weakest"
+        description="12m return minus 1m return. Momentum describes the trend that already happened. It does not predict what happens next."
+      />
+      <div className="space-y-4">
         {rows.length === 0 ? (
           <EmptyState title="No momentum rows yet">
             The latest scan returned no priced symbols, so there is nothing to rank. Missing momentum is shown as “—”. It is never shown as 0%.{" "}
@@ -284,12 +284,12 @@ export function MomentumBars({ rows }: { rows: import("@/lib/types").ScanRow[] }
           </EmptyState>
         ) : (<>
           <section aria-label="Strongest momentum">
-            <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Strongest</h3>
+            <h3 className="mb-2 text-caption font-semibold uppercase tracking-label text-muted-foreground">Strongest</h3>
             <ul className="space-y-1">{top.map(bar)}</ul>
           </section>
           {bottom.length > 0 && (
             <section aria-label="Weakest momentum">
-              <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Weakest</h3>
+              <h3 className="mb-2 text-caption font-semibold uppercase tracking-label text-muted-foreground">Weakest</h3>
               <ul className="space-y-1">{bottom.map(bar)}</ul>
             </section>
           )}
@@ -301,7 +301,7 @@ export function MomentumBars({ rows }: { rows: import("@/lib/types").ScanRow[] }
             </p>
           )}
         </>)}
-      </CardContent>
+      </div>
     </Card>
   );
 }

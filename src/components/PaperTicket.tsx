@@ -5,9 +5,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, ReceiptText, TriangleAlert } from "lucide-react";
 import { api } from "@/lib/client";
 import type { PaperTrade } from "@/lib/types";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
+import { Card } from "./ui/card";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+import { SectionHeader } from "./ui/section-header";
+import { StatusPill } from "./ui/status-pill";
 import { useUi } from "@/lib/store";
 import { friendlyError } from "./format";
 import { Skeleton } from "./ui/skeleton";
@@ -108,18 +110,17 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
   };
 
   return (
-    <Card id="trade">
-      <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2">
-          <ReceiptText className="size-5 shrink-0" aria-hidden="true" /> Paper trade ticket
-          <Badge variant="outline">Paper trading · no real orders</Badge>
-        </CardTitle>
-        <CardDescription>
-          Practice only. No real money moves and nothing is sent to a broker. Each paper
-          trade is capped at €{MAX_EUR}; recording without signing in is capped in total too.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <Card id="trade" className="space-y-4 p-panel">
+      <div className="flex items-start gap-2">
+        <ReceiptText className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <SectionHeader
+          className="mb-0 min-w-0 flex-1"
+          title="Paper trade ticket"
+          description={`Practice only. No real money moves and nothing is sent to a broker. Each paper trade is capped at €${MAX_EUR}; recording without signing in is capped in total too.`}
+          action={<StatusPill tone="warn">Paper trading · no real orders</StatusPill>}
+        />
+      </div>
+      <div className="space-y-4">
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
             <span id="paper-side-label" className="block text-xs font-medium text-muted-foreground">
@@ -263,38 +264,51 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
           </EmptyState>
         )}
         {data && data.trades.length > 0 && (
-          <div className="space-y-1 text-sm">
+          <div className="space-y-2 text-sm">
             <h3 className="text-sm font-semibold">
               Recorded paper trades{" "}
               <span className="font-normal text-muted-foreground">
                 (latest {Math.min(5, data.trades.length)} of {data.trades.length})
               </span>
             </h3>
-            <ul className="divide-y rounded-lg border">
-              {data.trades.slice(-5).reverse().map((t) => (
-                <li key={t.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 p-3 leading-6">
-                  <span className="flex items-center gap-2">
-                    <Badge variant={t.side === "buy" ? "up" : "secondary"}>{t.side.toUpperCase()}</Badge>
-                    <span className="font-medium">{t.ticker}</span>
-                    <time dateTime={t.ts} className="tnum whitespace-nowrap text-data text-muted-foreground">
-                      {new Date(t.ts).toLocaleString()}
-                    </time>
-                  </span>
-                  <span className="tnum whitespace-nowrap">
-                    €{t.amountEur.toFixed(2)}
-                    <span className="text-muted-foreground">
-                      {" "}· est. cost{" "}
-                      {t.estimatedRoundTripCostEur === null
-                        ? "unknown"
-                        : `€${t.estimatedRoundTripCostEur.toFixed(2)}`}
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <div className="overflow-x-auto rounded-lg border">
+              <table className="data-table">
+                <caption className="sr-only">Latest recorded paper trades with side, ticker, time, amount and estimated cost.</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Side</th>
+                    <th scope="col">Symbol</th>
+                    <th scope="col">Time</th>
+                    <th scope="col" className="num">Amount</th>
+                    <th scope="col" className="num">Est. cost</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {data.trades.slice(-5).reverse().map((t) => (
+                    <tr key={t.id}>
+                      <td>
+                        <Badge variant={t.side === "buy" ? "up" : "secondary"}>{t.side.toUpperCase()}</Badge>
+                      </td>
+                      <td className="font-mono font-medium">{t.ticker}</td>
+                      <td className="whitespace-nowrap text-data text-muted-foreground">
+                        <time dateTime={t.ts} className="tnum">
+                          {new Date(t.ts).toLocaleString()}
+                        </time>
+                      </td>
+                      <td className="num whitespace-nowrap">€{t.amountEur.toFixed(2)}</td>
+                      <td className="num whitespace-nowrap text-muted-foreground">
+                        {t.estimatedRoundTripCostEur === null
+                          ? "unknown"
+                          : `€${t.estimatedRoundTripCostEur.toFixed(2)}`}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
-      </CardContent>
+      </div>
     </Card>
   );
 }

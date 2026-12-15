@@ -7,7 +7,9 @@
 // ledger returned; the methodology card below it is fixed in advance.
 import Link from "next/link";
 import { EvidencePanel } from "@/components/EvidencePanel";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
+import { PageHeader } from "@/components/ui/page-header";
+import { SectionHeader } from "@/components/ui/section-header";
 
 const RULES: { title: string; body: string }[] = [
   {
@@ -30,35 +32,22 @@ const RULES: { title: string; body: string }[] = [
 
 export function EvidenceClient() {
   return (
-    <>
-      <div>
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Evidence</p>
-        <h1 className="mt-1 text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl">Can we trust the bot yet?</h1>
-        <p className="mt-1.5 max-w-prose text-sm leading-6 text-muted-foreground">
-          The ledger below is meant to answer that, slowly. Until it has enough resolved
-          decisions, the answer stays “not proven”. Progress looks like this: a decision is
-          recorded, including NO_TRADE decisions, then it resolves over the following trading
-          days. No claim is made until at least 50 decisions have resolved on each side of the
-          threshold.
-          Come back as the count grows.
-        </p>
-        <p className="mt-1.5 max-w-prose text-sm leading-6 text-muted-foreground">
-          <strong className="font-medium text-foreground">Next:</strong> check the verdict and
-          how far the sample has got below, before believing any performance number.
-        </p>
-      </div>
+    <div className="space-y-8">
+      <PageHeader
+        title="Track record"
+        description="The ledger below answers whether the bot is worth trusting, slowly. A decision is recorded, including NO_TRADE decisions, then it resolves over the following trading days. Until it has enough resolved decisions, the answer stays not proven — no claim is made until at least 50 decisions have resolved on each side of the threshold."
+        meta="Check the verdict and how far the sample has got before believing any performance number."
+      />
       <EvidencePanel />
       <Card>
-        <CardHeader>
-          <CardTitle>How evidence will be judged here</CardTitle>
-          <CardDescription>
-            These rules were fixed in advance, so results should not be re-tuned after the fact.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4 text-sm">
+        <CardContent className="space-y-4 p-panel text-sm">
+          <SectionHeader
+            title="How evidence will be judged here"
+            description="These rules were fixed in advance, so results should not be re-tuned after the fact."
+          />
           <ol className="grid gap-4 sm:grid-cols-2">
             {RULES.map((rule, i) => (
-              <li key={rule.title} className="rounded-lg border p-3.5">
+              <li key={rule.title} className="border-l-2 border-border-strong pl-3.5">
                 <h3 className="font-medium">
                   <span className="mr-2 text-muted-foreground tnum">{i + 1}.</span>
                   {rule.title}
@@ -91,6 +80,6 @@ export function EvidenceClient() {
           </p>
         </CardContent>
       </Card>
-    </>
+    </div>
   );
 }

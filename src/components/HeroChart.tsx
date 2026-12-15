@@ -299,7 +299,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
           <div className="flex flex-wrap items-end gap-2">
             <div>
               <label className="mb-1 block text-xs font-medium text-muted-foreground" htmlFor="chart-symbol">
-                Symbol (any of the full catalogue)
+                Symbol
               </label>
               <input id="chart-symbol" list="chart-symbol-list" value={symbolInput}
                 onChange={(e) => setSymbolInput(e.target.value.toUpperCase())}
@@ -308,7 +308,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
                   if (e.key === "Enter") { e.preventDefault(); commitSymbol(); }
                   if (e.key === "Escape") setSymbolInput(ticker);
                 }}
-                placeholder="Any symbol, then Enter…"
+                placeholder="Any symbol"
                 className="tnum h-11 w-36 rounded-md border border-input bg-background px-2.5 text-base shadow-sm transition-shadow motion-reduce:transition-none placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm" />
               <datalist id="chart-symbol-list">
                 {CHART_SYMBOLS.map((s) => <option key={s} value={s} />)}

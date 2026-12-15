@@ -14,7 +14,7 @@ export function AccountToggle() {
   return (
     <div
       role="group" aria-label="eToro account to view"
-      className="flex w-full max-w-full items-center gap-1 rounded-lg border bg-muted/60 p-1 sm:inline-flex sm:w-auto"
+      className="flex w-full max-w-full items-center gap-1 rounded-md border border-border-strong bg-surface-sunken p-1 sm:inline-flex sm:w-auto"
     >
       {(["real", "demo"] as Account[]).map((a) => {
         const selected = account === a;
@@ -26,9 +26,9 @@ export function AccountToggle() {
             aria-label={a === "real" ? "Real account · read-only" : "Demo account · optional"}
             variant={selected ? "default" : "ghost"}
             onClick={() => setAccount(a)}
-            className={`min-h-11 min-w-11 flex-1 rounded-md px-4 text-sm focus-visible:relative focus-visible:z-10 sm:flex-none ${
+            className={`min-h-11 min-w-11 flex-1 rounded-sm px-4 text-sm focus-visible:relative focus-visible:z-10 sm:flex-none ${
               selected
-                ? "font-semibold shadow-sm"
+                ? "font-semibold"
                 : "font-medium text-muted-foreground hover:text-foreground"
             }`}
           >

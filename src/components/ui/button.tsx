@@ -15,12 +15,12 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground shadow-card hover:bg-primary/90",
-        secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
-        outline: "border border-input bg-transparent text-foreground hover:bg-secondary",
-        ghost: "text-foreground hover:bg-secondary",
-        destructive: "bg-destructive text-destructive-foreground shadow-card hover:bg-destructive/90",
-        link: "text-accent underline underline-offset-4 hover:no-underline",
+        default: "bg-primary [color:var(--primary-foreground)] shadow-card hover:bg-primary/90",
+        secondary: "bg-secondary [color:var(--secondary-foreground)] hover:bg-secondary/80",
+        outline: "border border-input bg-transparent [color:var(--foreground)] hover:bg-secondary",
+        ghost: "[color:var(--foreground)] hover:bg-secondary",
+        destructive: "bg-destructive [color:var(--destructive-foreground)] shadow-card hover:bg-destructive/90",
+        link: "[color:var(--accent)] underline underline-offset-4 hover:no-underline",
       },
       size: {
         default: "h-11 px-4",

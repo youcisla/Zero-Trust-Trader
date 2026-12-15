@@ -3,7 +3,7 @@ import json, os, sys
 from playwright.sync_api import sync_playwright
 
 BASE = sys.argv[1] if len(sys.argv) > 1 else "http://127.0.0.1:8791"
-OUT = sys.argv[2] if len(sys.argv) > 2 else r"C:\Users\Y.CHEHBOUB\PERSONAL__DO_NOT_TOUCH\Zero-Trust-Trader\docs\ui-review\after"
+OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join("docs", "ui-review", "after")
 SHOTS = os.path.join(OUT, "shots")
 os.makedirs(SHOTS, exist_ok=True)
 
