@@ -5,6 +5,7 @@ from __future__ import annotations
 import atexit
 import json
 import os
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -28,11 +29,18 @@ def acquire(path: Path, legacy_max_age_s: float) -> bool:
     with _GUARD:
         if path in _HELD:
             return False
-        created = False
         try:
-            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
-            created = True
-        except FileExistsError:
+            fd = os.open(path, os.O_RDWR)
+        except FileNotFoundError:
+            # Publish the marker atomically. An empty file between create and
+            # flock can be mistaken for a fresh legacy lease by a contender.
+            with tempfile.NamedTemporaryFile(dir=path.parent, delete_on_close=False) as seed:
+                seed.write(b'{"process_lock": 1, "pid": 0}')
+                seed.close()
+                try:
+                    os.link(seed.name, path)
+                except FileExistsError:
+                    pass
             fd = os.open(path, os.O_RDWR)
         try:
             _lock(fd)
@@ -41,7 +49,7 @@ def acquire(path: Path, legacy_max_age_s: float) -> bool:
             return False
         try:
             old = os.read(fd, 4096).decode("utf-8", errors="replace")
-            if not created and not old.startswith('{"process_lock":'):
+            if not old.startswith('{"process_lock":'):
                 # Honor a fresh pre-upgrade lease; old programs do not hold an OS lock.
                 if time.time() - os.fstat(fd).st_mtime < legacy_max_age_s:
                     _lock(fd, unlock=True)
