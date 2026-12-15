@@ -27,7 +27,7 @@ export function ProviderCheck() {
         for (const line of lines) {
           const r = JSON.parse(line);
           received.add(r.name);
-          const detail = [r.state, r.ms + " ms", r.tokens == null ? null : r.tokens + " tokens", r.version].filter(Boolean).join(" · ");
+          const detail = [r.state, r.model, r.ms + " ms", r.tokens == null ? null : r.tokens + " tokens", r.version].filter(Boolean).join(" · ");
           setResults(old => ({ ...old, [r.name]: detail }));
         }
       }
@@ -37,7 +37,7 @@ export function ProviderCheck() {
   }
   return <section aria-labelledby="provider-check" className="space-y-3 border-y py-4 text-sm">
     <h2 id="provider-check" className="text-lg font-semibold">Agent diagnostics</h2>
-    <p>Owner only. Reserves two calls against the daily limit on this server instance. Each provider receives the same synthetic case. No portfolio data, trades or recorded votes.</p>
+    <p>Owner only. Reserves two calls against the daily limit on this server instance. DeepSeek and Jev Router receive the same synthetic case. Jev selects a backend for each request. No portfolio data, trades or recorded votes.</p>
     <div role="status">{["DeepSeek", "Jev"].map(name => <p key={name} className="flex flex-wrap justify-between gap-2 border-t py-2">
       <strong>{name}</strong><span>{results[name] ?? (pending ? "Checking…" : "Not checked")}</span>
     </p>)}{error && <p className="text-warn">{error}</p>}</div>

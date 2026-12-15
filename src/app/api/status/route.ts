@@ -105,7 +105,7 @@ export async function GET(req: Request) {
       alerts,
       ai: {
         main: "DeepSeek — scout / skeptic / chief / jury (vote only)",
-        premium: "Jev via OpenRouter, model typesafe/jev-1.14 — probability vote",
+        premium: "Jev via OpenRouter, typesafe/jev-router with pinned backends — probability vote",
         note: "Both are votes only, and only run when the deterministic gates pass. No AI alone approves, sizes or places a trade.",
       },
       risk: riskLoad.risk,

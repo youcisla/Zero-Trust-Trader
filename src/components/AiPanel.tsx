@@ -292,6 +292,7 @@ export function AiPanel({ symbol, onSelectSymbol, onDecisionChange }: { symbol?:
                 <VoteCard name="Jev">
                   {jevP !== null ? (
                     <>
+                      <span className="block text-xs text-muted-foreground">Jev Router / {String(decision.jev.model)}</span>
                       Puts the chance of a rise over 5% in the next 30 calendar days at{" "}
                       <span className="font-medium text-foreground tnum">{jevP === 0 ? 0 : jevP === 1 ? 100 : Math.min(99, Math.max(1, Math.round(jevP * 100)))}%</span>{" "}
                       (p = {jevP.toFixed(2)}). A forecast, not a fact.

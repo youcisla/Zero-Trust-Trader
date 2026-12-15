@@ -170,6 +170,14 @@ test("AI-08: returned model must equal the pin, for both providers", async () =>
     fetchImpl: fakeFetch([new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(GOOD_DS) } }] }), { status: 200 })]),
   });
   assert.equal(dsMissing.verdict, "error");
+  for (const model of ["amazon/ergo-1.0", "z-ai/glm-5.4"]) {
+    const routed = await jevVerdict(CTX, {
+      fetchImpl: fakeFetch([providerOk(model, JSON.stringify(GOOD_JEV))]),
+    });
+    assert.equal(routed.model, model);
+    assert.equal(routed.router, "typesafe/jev-router");
+    assert.equal(routed.verdict, "run");
+  }
   const jevWrong = await jevVerdict(CTX, {
     fetchImpl: fakeFetch([providerOk("typesafe/jev-9.99", JSON.stringify(GOOD_JEV))]),
   });

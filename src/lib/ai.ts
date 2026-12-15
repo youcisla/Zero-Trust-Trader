@@ -35,7 +35,10 @@ function verifiedBrief(value: string | undefined, expected: string) {
 export const DEEPSEEK_COHORT = "v4.1-flash-1214-from-2026-12-14";
 const deepseekBrief = verifiedBrief(process.env.ZTT_DEEPSEEK_BRIEF, "4ac8ef31d0e657983f2aec9a659bd24d0bb24d6dff60b19fd5e66ddb1b4ede27");
 export const DEEPSEEK_PROMPT_VERSION = deepseekBrief ? "deepseek-prompt-v6-evidence" : "deepseek-prompt-v5-1214-cohort";
-export const JEV_MODEL = "typesafe/jev-1.14";
+export const JEV_MODEL = "typesafe/jev-router";
+// The router reports the backend that answered. Never treat an arbitrary
+// routed model as an eligible vote, even if its JSON passes validation.
+export const JEV_BACKENDS = [JEV_MODEL, "amazon/ergo-1.0", "z-ai/glm-5.4"] as const;
 const jevBrief = verifiedBrief(process.env.ZTT_JEV_BRIEF, "3c173ef73375dcd02d483d83a8ffbb7c3b5cb0f591d6d0b931bd4f31ef359296");
 export const JEV_PROMPT_VERSION = jevBrief ? "jev-prompt-v5-event" : "jev-prompt-v4-2026-12";
 /** Jev's event, fixed to the prompt definition (ledger Brier scoring). */
@@ -536,7 +539,7 @@ export async function jevVerdict(context: unknown, opts: AiCallOptions = {}): Pr
   if (outcome.kind === "error")
     return { model: JEV_MODEL, verdict: "error", reason: outcome.reason, usage: usageOf(outcome.json, started, outcome.attempts) };
   const j = outcome.json;
-  if (!modelIdentityMatches(JEV_MODEL, j.model))
+  if (!JEV_BACKENDS.some(pin => modelIdentityMatches(pin, j.model)))
     return { model: JEV_MODEL, verdict: "error", reason: "Jev/OpenRouter returned a model other than the pinned model — vote not counted", usage: usageOf(j, started, outcome.attempts) };
   const txt: string = typeof j.choices?.[0]?.message?.content === "string" ? j.choices[0].message.content : "";
   let data: unknown = null;
@@ -550,7 +553,8 @@ export async function jevVerdict(context: unknown, opts: AiCallOptions = {}): Pr
     return { model: JEV_MODEL, verdict: "error", reason: checked.reason, usage: usageOf(j, started, outcome.attempts) };
   }
   return {
-    model: JEV_MODEL,
+    model: j.model,
+    router: JEV_MODEL,
     verdict: "run",
     p: checked.p,
     reason: checked.reason,
