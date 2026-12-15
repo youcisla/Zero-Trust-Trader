@@ -17,17 +17,21 @@ export function providerCheck(deepseek = deepseekVerdict, jev = jevVerdict) {
       const probe = async (name: string, version: string, call: typeof deepseekVerdict) => {
         const start = Date.now();
         let state = "Connection failed";
+        let model: string | null = null;
         let tokens: number | null = null;
         try {
           const answer = await call(sample, { authorizeRetry: () => false, timeoutMs: 18000 });
           const usage = answer.usage as { total_tokens?: number; model_returned?: string; attempts?: number } | undefined;
+          const returned = usage?.model_returned;
+          if (returned && /^[a-z0-9._/-]{1,90}$/i.test(returned)) model = returned;
           tokens = usage?.total_tokens ?? null;
           const valid = name === "DeepSeek" ? ["BUY", "SELL", "HOLD"].includes(String(answer.verdict)) : answer.verdict === "run";
           state = valid
             ? "Validated" : usage?.attempts === 0 || answer.verdict === "not_run" ? "Skipped"
+            : String(answer.reason).includes("pinned model") ? "Unapproved model"
             : usage?.model_returned ? "Response rejected" : String(answer.reason).match(/HTTP \d{3}/)?.[0] ?? "No valid response";
         } catch { /* never expose raw provider errors */ }
-        if (!cancelled) controller.enqueue(encoder.encode(JSON.stringify({ name, version, state, tokens, ms: Date.now() - start }) + "\n"));
+        if (!cancelled) controller.enqueue(encoder.encode(JSON.stringify({ name, version, state, model, tokens, ms: Date.now() - start }) + "\n"));
       };
       await Promise.all([probe("DeepSeek", DEEPSEEK_PROMPT_VERSION, deepseek),
         probe("Jev", JEV_PROMPT_VERSION, jev)]);

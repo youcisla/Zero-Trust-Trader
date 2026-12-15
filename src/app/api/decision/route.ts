@@ -579,7 +579,7 @@ async function decide(req: Request, ticker: string, params: URLSearchParams, not
     },
     jev: {
       verdict: String(jev.verdict ?? "not_run"),
-      model: JEV_MODEL,
+      model: jev.verdict === "run" ? JEV_MODEL + "@" + String(jev.model) : JEV_MODEL,
       prompt_version: JEV_PROMPT_VERSION,
       p: jevP,
       p_min: Math.round(pMin * 1000) / 1000,
