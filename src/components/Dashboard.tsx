@@ -4,6 +4,7 @@
 // accounts, market pulse, decisions. The shell (AppShell) owns the header,
 // nav, badges and the single ["status"] poll; this component reads that same
 // cache entry and owns only the ["scan"] poll for this page.
+import { InstrumentDock } from "./InstrumentDock";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -30,9 +31,9 @@ const DASH = "—";
 const countLabel = (v: number | undefined) =>
   typeof v === "number" && Number.isFinite(v) ? v.toLocaleString() : DASH;
 
-const panels = { watch: "Watchlist", left: "Watchlist first", market: "Market pulse", accounts: "Accounts", decisions: "Decisions" };
+const panels = { watch: "Watchlist", left: "Watchlist above chart", market: "Market pulse", accounts: "Accounts", decisions: "Decisions" };
 type Panel = keyof typeof panels;
-const defaults = { watch: true, left: false, market: true, accounts: true, decisions: true };
+const defaults = { watch: true, left: true, market: true, accounts: true, decisions: true };
 
 export default function Dashboard() {
   const [layout, setLayout] = useState(defaults);
@@ -278,6 +279,7 @@ export default function Dashboard() {
     <div className="space-y-5">
       <PageHeader
         title="Today"
+        description="Select a symbol to explore its price history, test a rule or practice a trade."
         actions={
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <details className="relative">
@@ -293,12 +295,7 @@ export default function Dashboard() {
                 <button className="min-h-11 text-accent underline" onClick={() => applyLayout(defaults)}>Reset layout</button>
               </div>
             </details>
-            <Link className="inline-flex min-h-11 items-center underline underline-offset-4"
-              href={`/research?ticker=${encodeURIComponent(ticker)}`}>Replay history</Link>
-            <Link className="inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-5 font-semibold text-accent-foreground"
-              href={decideHref}>Review {ticker}</Link>
-            <Link className="inline-flex min-h-11 items-center text-accent"
-              href={`/practice?ticker=${encodeURIComponent(ticker)}`}>Practice</Link>
+            <Link className="inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 font-medium text-primary-foreground" href="/markets">Find instruments</Link>
           </div>
         }
         meta={
@@ -314,10 +311,17 @@ export default function Dashboard() {
           {criticalExceptions.map(message => <p key={message}>{message}</p>)}
         </div>
       )}
-      <div className={`grid rounded-lg border bg-card ${!layout.watch ? "" : layout.left ? "lg:grid-cols-[300px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)_300px]"}`}>
-        <div className={layout.watch && layout.left ? "min-w-0 order-last" : "min-w-0"}><HeroChart /></div>
-        {layout.watch && <Watchlist />}
+      {layout.watch && layout.left && <Watchlist />}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_17rem]">
+        <div className="min-w-0 overflow-hidden rounded-lg border bg-card"><HeroChart /></div>
+        <InstrumentDock />
       </div>
+      {layout.watch && !layout.left && <Watchlist />}
+      <nav aria-label="Dashboard sections" className="flex flex-wrap gap-x-5 border-y text-sm">
+        <a className="inline-flex min-h-11 items-center hover:text-accent" href="#home-answer">Overview</a>
+        {(["market", "accounts", "decisions"] as const).map(key => layout[key] &&
+          <a key={key} className="inline-flex min-h-11 items-center hover:text-accent" href={"#home-" + key}>{panels[key]}</a>)}
+      </nav>
       <div className="grid gap-4 xl:grid-cols-2">
       <section aria-labelledby="home-answer">
         <SectionHeader id="home-answer" title="Right now" />

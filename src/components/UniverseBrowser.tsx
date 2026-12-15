@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useWatchlist } from "@/lib/watchlist";
 import { useQuery } from "@tanstack/react-query";
 import { Star, ChartLine, ArrowDownRight, ArrowUpRight, Search, TriangleAlert, X } from "lucide-react";
@@ -9,7 +10,6 @@ import { api, type HistoryResponse } from "@/lib/client";
 import type { ScanRow } from "@/lib/types";
 import { useUi } from "@/lib/store";
 import { fmtPct } from "@/lib/utils";
-import { Card } from "./ui/card";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { friendlyError } from "./format";
@@ -97,16 +97,19 @@ export function UniverseBrowser() {
   const ticker = useUi((s) => s.ticker);
   const [q, setQ] = useState("");
   const [input, setInput] = useState("");
-  const [category, setCategory] = useState<string>("all");
+  const wanted = useSearchParams().get("category");
+  const category = wanted && TABS.some(([id]) => id === wanted) ? wanted : "all";
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState("catalogue");
   const [filter, setFilter] = useState("All rows");
   const inputRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
-  useEffect(() => {
-    const wanted = new URLSearchParams(window.location.search).get("category");
-    if (wanted && TABS.some(([id]) => id === wanted)) setCategory(wanted);
-  }, []);
+  function setCategory(id: string) {
+    const url = new URL(window.location.href);
+    if (id === "all") url.searchParams.delete("category");
+    else url.searchParams.set("category", id);
+    window.history.replaceState(null, "", url);
+  }
 
   // "/" jumps to search from anywhere on the page, unless the user is
   // already typing somewhere. Escape in the field clears the search.
@@ -147,8 +150,8 @@ export function UniverseBrowser() {
   const onTabKeyDown = (e: React.KeyboardEvent, index: number) => {
     const last = TABS.length - 1;
     let next: number | null = null;
-    if (e.key === "ArrowRight") next = index === last ? 0 : index + 1;
-    else if (e.key === "ArrowLeft") next = index === 0 ? last : index - 1;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown") next = index === last ? 0 : index + 1;
+    else if (e.key === "ArrowLeft" || e.key === "ArrowUp") next = index === 0 ? last : index - 1;
     else if (e.key === "Home") next = 0;
     else if (e.key === "End") next = last;
     if (next === null) return;
@@ -175,18 +178,48 @@ export function UniverseBrowser() {
   }
 
   return (
-    <Card id="universe" className="space-y-2 p-3 sm:p-4">
-      <div className="flex flex-wrap items-center gap-2 border-b pb-2">
-        <h2 className="mr-auto text-base font-semibold">Market screener</h2>
-        <span className="tnum text-xs text-muted-foreground">Watchlist {symbols.length}/10</span>
-        {symbols.map(symbol => (
-          <Link className="rounded border px-2 py-1 font-mono text-xs hover:bg-secondary" key={symbol}
-            href={"/decide/"+encodeURIComponent(symbol)}>{symbol}</Link>
-        ))}
-      </div>
+    <section id="universe" className="grid min-w-0 gap-3 lg:grid-cols-[13rem_minmax(0,1fr)] lg:gap-5">
+      <aside className="min-w-0 lg:border-r lg:pr-4">
+        <h2 className="mb-2 text-sm font-semibold">Asset class</h2>
+        <div className="flex gap-1 overflow-x-auto pb-2 lg:flex-col lg:overflow-visible" role="group" aria-label="Market category">
+          {TABS.map(([id, label], index) => (
+            <Button
+              key={id}
+              ref={(el) => { tabRefs.current[index] = el; }}
+              size="sm"
+              className="min-h-11 justify-between rounded-sm px-3 text-[13px] transition-[background-color,color,box-shadow] motion-reduce:transition-none"
+              aria-pressed={category === id}
+              variant={category === id ? "default" : "ghost"}
+              onClick={() => { setCategory(id); setFilter("All rows"); setPage(1); }}
+              onKeyDown={(e) => onTabKeyDown(e, index)}
+            >
+              {label}
+              {data?.counts[id] != null && (
+                <span className="tnum opacity-70">{data.counts[id].toLocaleString()}</span>
+              )}
+            </Button>
+          ))}
+        </div>
+
+
+        <div className="flex items-center justify-between border-t py-2 text-sm">
+          <h3 className="font-medium">Watchlist</h3>
+          <span className="tnum text-xs text-muted-foreground">{symbols.length}/10</span>
+        </div>
+        <div className="flex gap-1 overflow-x-auto lg:flex-col">
+          {symbols.map(symbol => (
+            <Link key={symbol} className="flex min-h-10 items-center justify-between gap-2 rounded-sm bg-muted px-3 font-mono text-xs hover:bg-secondary"
+              href={"/decide/"+encodeURIComponent(symbol)}>
+              {symbol}<ArrowUpRight aria-hidden="true" className="size-3 text-muted-foreground" />
+            </Link>
+          ))}
+          {!symbols.length && <p className="text-xs text-muted-foreground">Star a symbol to save it here.</p>}
+        </div>
+      </aside>
+      <div className="min-w-0 space-y-3">
       {data && (
-        <p className="flex flex-wrap gap-x-3 gap-y-1 text-caption leading-relaxed text-muted-foreground">
-          <span><span className="tnum font-medium text-foreground">{data.universe_total.toLocaleString()}</span> symbols catalogued</span>
+        <p className="flex flex-wrap gap-x-4 gap-y-1 border-l-2 border-emerald-500 bg-zinc-950 px-3 py-2 text-xs leading-relaxed text-zinc-300">
+          <span><span className="tnum font-medium text-zinc-50">{data.universe_total.toLocaleString()}</span> symbols catalogued</span>
           <span>Delayed Yahoo closes. Checked every minute, cached for up to 5 minutes.</span>
           <span className={data.available < data.scanned ? "text-warn" : ""}>Prices available for <span className="tnum">{data.available} of {data.scanned}</span> on this page</span>
           <span>Fetched <time dateTime={data.as_of}>{new Date(data.as_of).toLocaleString()}</time></span>
@@ -197,7 +230,7 @@ export function UniverseBrowser() {
         <form
           className="flex flex-wrap items-end gap-2"
           role="search"
-          onSubmit={(e) => { e.preventDefault(); setQ(input.trim()); setPage(1); }}
+          onSubmit={(e) => { e.preventDefault(); setQ(input.trim()); setFilter("All rows"); setPage(1); }}
         >
           <div className="min-w-0 flex-1 basis-64">
             <label htmlFor="universe-q" className="mb-1 block text-xs font-medium">
@@ -254,26 +287,6 @@ export function UniverseBrowser() {
           Press / to focus search, Enter to search and Escape to clear.
         </p>
 
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Market category">
-          {TABS.map(([id, label], index) => (
-            <Button
-              key={id}
-              ref={(el) => { tabRefs.current[index] = el; }}
-              size="sm"
-              className="min-h-11 px-3 text-[13px] transition-[background-color,color,box-shadow] motion-reduce:transition-none"
-              aria-pressed={category === id}
-              variant={category === id ? "default" : "ghost"}
-              onClick={() => { setCategory(id); setPage(1); }}
-              onKeyDown={(e) => onTabKeyDown(e, index)}
-            >
-              {label}
-              {data?.counts[id] != null && (
-                <span className="tnum opacity-70">{data.counts[id].toLocaleString()}</span>
-              )}
-            </Button>
-          ))}
-        </div>
-
         {category === "crypto" && (
           <p role="note" className="flex items-start gap-2.5 rounded-lg border border-warn/40 bg-warn/5 p-3.5 text-sm leading-relaxed">
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warn" aria-hidden="true" />
@@ -295,7 +308,7 @@ export function UniverseBrowser() {
         </p>
 
         {data && rows.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1 border-y py-2" role="group" aria-label="Filter this page">
+          <div className="flex items-center gap-1 overflow-x-auto border-y py-1 [&>span]:shrink-0" role="group" aria-label="Filter this page">
             <span className="mr-2 text-xs font-medium text-muted-foreground">On this page</span>
             {Array.from(groups, ([label, matches]) => (
               <Button key={label} size="sm" className="min-h-11" variant={filter === label ? "secondary" : "ghost"}
@@ -352,7 +365,7 @@ export function UniverseBrowser() {
               </caption>
               <thead className="sticky top-0 z-10 bg-card">
                 <tr>
-                  <th scope="col" className="sticky left-0 bg-card">Symbol</th>
+                  <th scope="col" className="sm:sticky sm:left-0 bg-card">Symbol</th>
                   <th scope="col">Name</th>
                   <th scope="col">Category</th>
                   <th scope="col" className="num">Price · date (UTC)</th>
@@ -373,7 +386,7 @@ export function UniverseBrowser() {
                       onClick={() => pick(r.ticker)}
                       className={`cursor-pointer motion-safe:transition-colors hover:bg-secondary/50 focus-within:bg-secondary/50 ${selected ? "bg-secondary/80" : ""}`}
                     >
-                      <td className={`sticky left-0 whitespace-nowrap border-r ${selected ? "bg-secondary shadow-[inset_3px_0_0_var(--accent)]" : "bg-card"}`}>
+                      <td className={`sm:sticky sm:left-0 whitespace-nowrap border-r ${selected ? "bg-secondary shadow-[inset_3px_0_0_var(--accent)]" : "bg-card"}`}>
                         <button className="inline-flex size-9 items-center justify-center rounded hover:bg-secondary disabled:opacity-40"
                           disabled={!watched && symbols.length >= 10}
                           aria-label={"Watch "+r.ticker} aria-pressed={watched}
@@ -434,6 +447,10 @@ export function UniverseBrowser() {
                       )}
                     </tr>
                     {expanded && <tr><td colSpan={8} className="bg-muted/40">
+                      <div className="sticky left-2 flex w-fit gap-4 py-2 text-sm font-medium underline underline-offset-4">
+                        <Link href={"/practice?ticker="+encodeURIComponent(r.ticker)}>Replay {r.ticker}</Link>
+                        <Link href={"/decide/"+encodeURIComponent(r.ticker)}>Open decision</Link>
+                      </div>
                       <MarketPreview ticker={r.ticker} />
                     </td></tr>}
                     </Fragment>
@@ -459,6 +476,7 @@ export function UniverseBrowser() {
           <p className="border-t pt-3 text-xs leading-relaxed text-muted-foreground">{data.source} {data.note}</p>
         )}
       </div>
-    </Card>
+      </div>
+    </section>
   );
 }

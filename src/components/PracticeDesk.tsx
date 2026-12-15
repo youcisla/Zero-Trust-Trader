@@ -14,23 +14,25 @@ import { advance, openingCash, queueOrder, startSimulation, usableHistory, type 
 
 const utc = (time: number) => new Date(time * 1000).toISOString().slice(0, 10);
 
-function DemoReference() {
+function DemoReference({ select }: { select: (ticker: string) => void }) {
   const demo = useMutation({
     mutationFn: async () => {
       const result = await api<{
         account: string; mode: string; stale: boolean; fetched_at: string;
-        summary: { positions: unknown[]; pendingOrders: number };
+        summary: { positions: { symbol?: string | null }[]; pendingOrders: number };
       }>("/api/connect?action=portfolio&account=demo");
       if (result.account !== "demo" || result.mode !== "demo-read-only" || result.stale !== false
         || !Array.isArray(result.summary?.positions) || !Number.isFinite(Date.parse(result.fetched_at))) {
         throw new Error("Unverified Demo snapshot");
       }
-      return { positions: result.summary.positions.length, pending: result.summary.pendingOrders, time: result.fetched_at };
+      const symbols = new Set(result.summary.positions.flatMap(position =>
+        typeof position?.symbol === "string" && validTicker(position.symbol) ? [normalizeSymbolInput(position.symbol)] : []));
+      return { symbols: [...symbols], positions: result.summary.positions.length, pending: result.summary.pendingOrders, time: result.fetched_at };
     },
     retry: false,
   });
   return (
-    <aside className="flex flex-wrap items-center justify-between gap-3 border-y py-4 text-sm">
+    <aside className="flex flex-wrap items-center justify-between gap-3 border-l-2 border-emerald-500 bg-muted/50 px-4 py-3 text-sm">
       <div>
         <h2 className="font-medium">Demo account · optional</h2>
         <p className="text-muted-foreground">Read-only eToro snapshot. Holdings and cash stay separate from practice.</p>
@@ -40,6 +42,14 @@ function DemoReference() {
       <Button variant="outline" disabled={demo.isPending} onClick={() => demo.mutate()}>
         {demo.isPending ? "Reading Demo…" : "Read Demo snapshot"}
       </Button>
+      {demo.data && demo.data.symbols.length > 0 && (
+        <div className="flex w-full flex-wrap gap-2 border-t pt-3">
+          <p className="w-full text-xs text-muted-foreground">Load public history for a Demo symbol. Changing symbols resets this replay.</p>
+          {demo.data.symbols.map(symbol => (
+            <Button key={symbol} variant="outline" onClick={() => select(symbol)}>Replay {symbol}</Button>
+          ))}
+        </div>
+      )}
     </aside>
   );
 }
@@ -69,7 +79,7 @@ export function PracticeDesk() {
   const bars = useMemo(() => data?.coverage?.interval === "1d" && Array.isArray(data.candles)
     ? completedDailyBars(data.candles, data.as_of) : null, [data]);
   return (
-    <div className="min-w-0 space-y-5">
+    <div className="min-w-0 space-y-3">
       <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Practice replay</h1>
@@ -89,7 +99,7 @@ export function PracticeDesk() {
             <Button disabled={history.isFetching} onClick={() => history.refetch()}>Retry history</Button>
           </div> :
           <Replay key={symbol} bars={bars} symbol={symbol} currency={data.currency} fetched={data.as_of} />}
-      <DemoReference />
+      <DemoReference select={select} />
       <p className="text-sm text-muted-foreground">Not financial advice. You can lose money.</p>
     </div>
   );
@@ -98,6 +108,7 @@ export function PracticeDesk() {
 function Replay({ bars, symbol, currency, fetched }: { bars: Bar[]; symbol: string; currency: string; fetched: string }) {
   const [book, setBook] = useState(startSimulation);
   const [playing, play] = useState(false);
+  const [speed, setSpeed] = useState(1200);
   const [size, setSize] = useState("1");
   const quantity = Number(size);
   const ended = book.index === bars.length - 1;
@@ -112,13 +123,13 @@ function Replay({ bars, symbol, currency, fetched }: { bars: Bar[]; symbol: stri
   const disabled = ended || !!book.pending || !Number.isInteger(quantity) || quantity < 1 || quantity > 10000;
   useEffect(() => {
     if (!playing || ended) return;
-    const timer = window.setTimeout(() => setBook(previous => advance(previous, bars)), 1200);
+    const timer = window.setTimeout(() => setBook(previous => advance(previous, bars)), speed);
     return () => window.clearTimeout(timer);
-  }, [playing, ended, book.index, bars]);
+  }, [playing, ended, book.index, bars, speed]);
 
   return (
-    <section aria-label="Local replay" className="divide-y border-y">
-      <div className="flex flex-wrap items-center justify-between gap-3 py-4">
+    <section aria-label="Local replay" className="min-w-0 divide-y border-y">
+      <div className="flex flex-wrap items-center justify-between gap-3 py-3">
         <div>
           <h2 className="font-mono text-lg font-semibold">{symbol} · {price(current.close)} {currency}</h2>
           <p className="text-sm text-muted-foreground">{utc(current.time)} UTC · Bar {book.index + 1} of {bars.length} {ended && "· Finished"}</p>
@@ -126,22 +137,37 @@ function Replay({ bars, symbol, currency, fetched }: { bars: Bar[]; symbol: stri
         <div className="flex flex-wrap gap-2">
           <Button disabled={ended} onClick={() => play(!playing)}>{playing && !ended ? "Pause" : "Play"}</Button>
           <Button variant="outline" disabled={ended || playing} onClick={() => setBook(previous => advance(previous, bars))}>Step one bar</Button>
+          <select aria-label="Replay speed" className="rounded-md border bg-background px-2 text-sm" value={speed}
+            onChange={event => setSpeed(Number(event.target.value))}>
+            <option value="2400">0.5×</option>
+            <option value="1200">1×</option>
+            <option value="600">2×</option>
+            <option value="300">4×</option>
+          </select>
           <Button variant="ghost" onClick={() => { play(false); setBook(startSimulation()); }}>Restart</Button>
         </div>
       </div>
-      <dl className="grid grid-cols-2 gap-4 py-4 sm:grid-cols-3 xl:grid-cols-6">
+      <progress aria-label="Replay progress" max={bars.length} value={book.index + 1} className="block h-1 w-full accent-emerald-500" />
+      <dl className="grid grid-cols-2 gap-3 bg-muted/40 p-3 sm:grid-cols-3 xl:grid-cols-6">
         {[["Cash", book.cash], ["Position × " + book.units, value], ["Equity", equity], ["Net P&L", equity - openingCash],
           ["Fees", book.fees], ["Slippage + rounding", book.slippageCost]].map(([label, amount]) => (
           <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt>
             <dd className="mt-1 break-all font-mono text-lg">{money(Number(amount))}</dd></div>
         ))}
       </dl>
-      <div className="grid gap-5 py-5 lg:grid-cols-[minmax(0,1fr)_18rem]">
+      <div className="grid min-w-0 gap-4 py-3 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <figure className="min-w-0 bg-zinc-950 p-4 text-zinc-100">
           <figcaption className="flex flex-wrap justify-between gap-2 text-sm">
             <span>Daily closes · {currency}</span><span className="font-mono">{price(low)} – {price(high)}</span>
           </figcaption>
-          {book.index === 0 ? <p className="grid h-48 place-items-center text-sm text-zinc-300">Step or play to reveal the next close.</p> :
+          {book.index === 0 ? <div className="flex h-48 flex-col justify-center gap-3">
+            <p className="text-sm text-zinc-300">First session · {utc(current.time)} UTC</p>
+            <dl className="grid grid-cols-2 gap-2 border-y border-zinc-700 py-4 font-mono">
+              <div><dt className="text-xs text-zinc-400">Open</dt><dd className="break-all text-xl">{price(current.open)}</dd></div>
+              <div><dt className="text-xs text-zinc-400">Close</dt><dd className="break-all text-xl">{price(current.close)}</dd></div>
+            </dl>
+            <p className="text-sm text-zinc-300">Step or play to reveal the next close.</p>
+          </div> :
             <svg role="img" aria-label={`Daily closes from ${closes[0]} to ${current.close}`} className="my-2 h-44 w-full border-y border-zinc-800 text-emerald-400"
               viewBox="0 0 600 200" preserveAspectRatio="none">
               <polyline fill="none" stroke="currentColor" strokeWidth="2" vectorEffect="non-scaling-stroke"
@@ -149,10 +175,17 @@ function Replay({ bars, symbol, currency, fetched }: { bars: Bar[]; symbol: stri
             </svg>}
           <div className="flex justify-between font-mono text-xs text-zinc-400"><span>{utc(bars[0].time)}</span><span>{utc(current.time)}</span></div>
         </figure>
-        <div className="space-y-3">
+        <div className="min-w-0 space-y-3 lg:border-l lg:pl-4">
+          <h3 className="font-semibold">Practice ticket</h3>
           <label className="block text-sm font-medium" htmlFor="practice-size">Whole units · {currency}</label>
           <input id="practice-size" type="number" value={size} min={1} max={10000} step={1} disabled={ended || !!book.pending}
             className="h-11 w-full rounded-md border bg-background px-3 font-mono" onChange={event => setSize(event.target.value)} />
+          <div className="flex flex-wrap gap-1">
+            {[1, 5, 10].map(n => <Button key={n} size="sm" variant="outline" disabled={ended || !!book.pending}
+              onClick={() => setSize(String(n))}>{n}</Button>)}
+            <Button size="sm" variant="ghost" disabled={ended || !!book.pending || !book.units}
+              onClick={() => setSize(String(Math.min(book.units, 10000)))}>Held units</Button>
+          </div>
           <div className="grid grid-cols-2 gap-2">
             {(["Buy", "Sell"] as const).map(side => (
               <Button key={side} variant={side === "Buy" ? "default" : "outline"}
@@ -172,7 +205,7 @@ function Replay({ bars, symbol, currency, fetched }: { bars: Bar[]; symbol: stri
           <li className="py-2">{utc(bars[0].time)} · Started with {money(openingCash)} {currency} practice cash</li>
         </ol>
       </div>
-      <p className="py-3 text-xs text-muted-foreground">Yahoo Finance · 1Y daily history · delayed and cached · snapshot fetched {new Date(fetched).toLocaleString()} · 1 bar every 1.2 seconds</p>
+      <p className="py-3 text-xs text-muted-foreground">Yahoo Finance · 1Y daily history · delayed and cached · snapshot fetched {new Date(fetched).toLocaleString()} · 1 bar every {speed / 1000} seconds</p>
       <details className="py-3 text-sm">
         <summary className="cursor-pointer">Fill assumptions and limitations</summary>
         <p className="mt-2 max-w-prose leading-6 text-muted-foreground">Each synthetic unit tracks one quoted price. Cash rounds against you to two decimals. The replay rejects unaffordable purchases and sales that cannot cover fees. Net P&amp;L includes cash and open units at the current close, before exit costs. This exercise ignores contract multipliers, dividends, taxes, liquidity, partial fills and missing sessions. Replaying a known path cannot validate a strategy.</p>

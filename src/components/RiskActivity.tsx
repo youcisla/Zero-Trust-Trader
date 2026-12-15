@@ -5,7 +5,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { OctagonX } from "lucide-react";
 import { api } from "@/lib/client";
 import type { ActivityEntry } from "@/lib/types";
-import { Card, CardContent } from "./ui/card";
 import { Button } from "./ui/button";
 import { friendlyError } from "./format";
 import { EmptyState, ErrorBanner, LoadingState } from "./ui/states";
@@ -62,13 +61,12 @@ export function RiskPanel() {
       qc.invalidateQueries({ queryKey: ["activity"] });
     },
   });
-  const risk = data?.risk;
+  const risk = riskError ? undefined : data?.risk;
   // If the switch is turned off elsewhere, a stale confirmation panel
   // must not reappear the next time it is turned on.
-  if (risk && !risk.killSwitch && confirmingOff) setConfirmingOff(false);
+  if (!risk?.killSwitch && confirmingOff) setConfirmingOff(false);
   return (
-    <Card id="risk">
-      <CardContent className="space-y-5 p-panel">
+    <div id="risk" className="grid scroll-mt-24 gap-6 py-3 lg:grid-cols-2">
         <section aria-labelledby="kill-switch-heading" className="space-y-4">
           <SectionHeader
             id="kill-switch-heading"
@@ -176,11 +174,11 @@ export function RiskPanel() {
         )}
         </section>
         {risk && (
-          <section aria-labelledby="risk-limits-heading" className="space-y-4 border-t border-border pt-5">
+          <section aria-labelledby="risk-limits-heading" className="space-y-4 border-t pt-5 lg:border-l lg:border-t-0 lg:pl-6 lg:pt-0">
             <SectionHeader
               id="risk-limits-heading"
               title="Limits"
-              description="Hard limits on paper trading. Both are checked before a suggestion becomes a paper trade."
+              description="The position cap is enforced. The daily loss limit is informational."
             />
             <div className="grid gap-4 sm:grid-cols-2">
               <Stat
@@ -196,8 +194,7 @@ export function RiskPanel() {
             </div>
           </section>
         )}
-      </CardContent>
-    </Card>
+    </div>
   );
 }
 
@@ -209,16 +206,17 @@ export function ActivityFeed() {
   });
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(12);
+  const [kind, setKind] = useState("");
+  const kinds = Array.from(new Set(data?.activity.map(a => a.kind)));
   const term = search.trim().toLowerCase();
-  const matches = data?.activity.filter(a => !term || (a.kind + " " + a.message).toLowerCase().includes(term)) ?? [];
+  const matches = data?.activity.filter(a => (!kind || a.kind === kind) && (!term || (a.kind + " " + a.message).toLowerCase().includes(term))) ?? [];
   const shown = matches.slice(0, limit);
   const total = data?.count ?? data?.activity.length ?? 0;
   return (
-    <Card id="activity">
-      <CardContent className="space-y-3 p-panel text-sm">
+    <section id="activity" className="min-w-0 scroll-mt-24 space-y-3 text-sm">
         <SectionHeader
           className="mb-0"
-          title="Activity — audit log"
+          title="Audit log" action={<Button variant="outline" className="min-h-11" disabled={isFetching} onClick={() => refetch()}>Refresh log</Button>}
           description={
             <>
               Recent events on this server instance, newest first. Details require the configured operator account.{isFetching && !isLoading ? " Refreshing…" : ""}
@@ -239,18 +237,32 @@ export function ActivityFeed() {
           </EmptyState>
         )}
         {!data?.note && total > 0 && (
+          <div className="grid gap-3 sm:grid-cols-[1fr_10rem]">
           <label className="block space-y-1">
             <span>Search activity</span>
             <input type="search" className="block min-h-11 w-full rounded-md border bg-background px-3"
               value={search} onChange={event => { setSearch(event.target.value); setLimit(12); }} />
             <span role="status" className="text-xs text-muted-foreground">{matches.length} of {total} entries match</span>
           </label>
+          <label className="space-y-1">
+            <span>Event type</span>
+            <select className="block min-h-11 w-full rounded-md border bg-background px-2"
+              value={kind} onChange={(e) => { setKind(e.target.value); setLimit(12); }}>
+              <option value="">All events</option>
+              {kind && !kinds.some(k => k === kind) && <option value={kind}>{kind}</option>}
+              {kinds.map(k => <option key={k} value={k}>{k}</option>)}
+            </select>
+          </label>
+          </div>
+        )}
+        {!data?.note && total > 0 && !matches.length && (
+          <button className="min-h-11 underline" onClick={() => { setKind(""); setSearch(""); }}>Clear filters</button>
         )}
         {shown.length > 0 && (
           <>
             <ol className="divide-y">
               {shown.map((a, i) => (
-                <li key={`${a.ts}-${i}`} className="flex flex-col gap-0.5 py-2.5 sm:flex-row sm:gap-3">
+                <li key={`${a.ts}-${i}`} className="grid gap-0.5 py-2.5 sm:grid-cols-[10rem_1fr] sm:gap-3">
                   <time dateTime={a.ts} className="tnum shrink-0 text-data leading-6 text-muted-foreground sm:w-40">
                     {new Date(a.ts).toLocaleString()}
                   </time>
@@ -268,7 +280,6 @@ export function ActivityFeed() {
             )}
           </>
         )}
-      </CardContent>
-    </Card>
+    </section>
   );
 }

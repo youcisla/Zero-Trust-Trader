@@ -7,6 +7,7 @@
 // is last known/stale, a failed first read is unknown, and an account
 // mismatch is an error with no Real/Demo label guessed.
 import { useEffect, useState } from "react";
+import { ProviderCheck } from "@/components/ProviderCheck";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { api, type StatusResponse } from "@/lib/client";
@@ -15,7 +16,6 @@ import { SetupChecklist } from "@/components/SetupChecklist";
 import { validatedConnectionAccount } from "@/lib/connection-account";
 import { ErrorBanner } from "@/components/ui/states";
 import { PageHeader } from "@/components/ui/page-header";
-import { SectionHeader } from "@/components/ui/section-header";
 import { StatusPill } from "@/components/ui/status-pill";
 
 export function RiskClient() {
@@ -46,10 +46,11 @@ export function RiskClient() {
     typeof status?.risk?.killSwitch === "boolean" ? status.risk.killSwitch : null;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-4">
       <PageHeader
-        title="Safety"
-        description="The controls that can say no, and a record of the activity the app has logged. The emergency stop (kill-switch) disables paper trading too, and the risk check can block every suggestion on its own."
+        title="Risk & audit"
+        description="The emergency stop (kill-switch) disables paper trading too, and the risk check can block every suggestion on its own."
+        actions={<button className="min-h-11 border px-4 text-sm" onClick={() => refetchStatus()}>Refresh status</button>}
         meta={
           <span className="flex flex-wrap items-center gap-2">
             <StatusPill tone={killSwitch === true ? "warn" : "neutral"}>
@@ -103,51 +104,24 @@ export function RiskClient() {
           onRetry={() => refetchStatus()}
         />
       ) : null}
-      <section aria-labelledby="safety-controls">
-        <SectionHeader
-          id="safety-controls"
-          title="Controls"
-          description="The emergency stop and the limits that can block a suggestion."
-        />
-        <RiskPanel />
-      </section>
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section aria-labelledby="safety-activity">
-          <SectionHeader
-            id="safety-activity"
-            title="Activity"
-            description="What the app has logged, newest first."
-          />
-          <ActivityFeed />
-        </section>
-        {/* A mismatched status is not dressed up as ready: the checklist
-            reads unknown. A stale status stays visible under the
-            last-known banner above, and its error is no longer hidden. */}
-        <section aria-labelledby="safety-gates">
-          <SectionHeader
-            id="safety-gates"
-            title="Gates"
-            description="Setup checks and AI readiness behind every decision."
-          />
+      <nav className="flex flex-wrap gap-x-6 border-b text-sm" aria-label="Risk workspace">
+        <a href="#risk" className="py-3">Emergency stop</a>
+        <a href="#activity" className="py-3">Audit log</a>
+        <a href="#setup-checks" className="py-3">Setup</a>
+        <Link href="/evidence" className="py-3 text-accent">Track record</Link>
+        {statusAt > 0 && <span className="py-3 text-muted-foreground sm:ml-auto">Status read {new Date(statusAt).toLocaleString()}</span>}
+      </nav>
+      <RiskPanel />
+      <ProviderCheck />
+      <div className="grid items-start gap-5 border-t pt-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(18rem,1fr)]">
+        <ActivityFeed />
+        <section id="setup-checks" className="min-w-0 scroll-mt-24 xl:border-l xl:pl-5" aria-label="Setup and AI readiness">
           <SetupChecklist
             status={statusMismatch ? undefined : status}
             statusError={statusMismatch ? new Error("account mismatch") : statusError}
           />
         </section>
       </div>
-      <section aria-labelledby="safety-evidence">
-        <SectionHeader
-          id="safety-evidence"
-          title="Track record"
-          description="Decisions are only useful if they are measured honestly, including NO_TRADE decisions."
-        />
-        <p className="max-w-prose text-sm leading-6 text-muted-foreground">
-          Sample size comes first, and no claim should be made without recorded decisions.
-        </p>
-        <Link href="/evidence" className="inline-flex min-h-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          Open the Track record page →
-        </Link>
-      </section>
     </div>
   );
 }

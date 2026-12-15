@@ -17,7 +17,7 @@ import { NewsFeed } from "@/components/NewsFeed";
 import { PageHeader } from "@/components/ui/page-header";
 import { SectionHeader } from "@/components/ui/section-header";
 import { StatusPill } from "@/components/ui/status-pill";
-import { formatPrice } from "@/components/format";
+
 
 type GateState = "pass" | "blocked" | "not_applicable" | "not_run";
 
@@ -59,12 +59,12 @@ export function DecideClient({ symbol }: { symbol: string }) {
 
   // Shared query with HeroChart (same key/options): no extra network call,
   // and the header price always names the symbol in the URL.
-  const { data: history } = useHistory(symbol, timeframe, false);
-  const candles = history?.candles ?? [];
+  const { data: history, dataUpdatedAt, isError } = useHistory(symbol, timeframe, false);
+  const candles = history?.ticker === symbol ? history.candles : [];
   const lastCandle = candles.length ? candles[candles.length - 1] : undefined;
   const priceLabel =
     lastCandle && Number.isFinite(lastCandle.close)
-      ? formatPrice(symbol, lastCandle.close, lastCandle.close < 1 ? 4 : 2)
+      ? lastCandle.close.toLocaleString(undefined, { maximumSignificantDigits: 7 })
       : "—";
 
   const decision = result?.ticker === symbol ? result : null;
@@ -73,7 +73,6 @@ export function DecideClient({ symbol }: { symbol: string }) {
   const verdictTone = verdict === "BUY" ? "up" : verdict === "NO_TRADE" ? "warn" : "neutral";
 
   const risks = decision?.gates.filter((g) => g.id === "risk" || g.id?.startsWith("risk_")) ?? [];
-  const [ticket, setTicket] = useState<string | null>(null);
   const blockers = decision
     ? decision.gates.filter((g) => {
         const s = gateState(g);
@@ -81,48 +80,50 @@ export function DecideClient({ symbol }: { symbol: string }) {
       })
     : [];
 
+  const [openedTicket, setOpenedTicket] = useState<string | null>(null);
+  const [view, setView] = useState("Chart");
+  const source = history?.ticker === symbol ? history : null;
+  const screens = ["Chart", "News", "Risk"];
+
   return (
-    <>
+    <div className="min-w-0 space-y-4">
       <PageHeader
         title={`Decide · ${symbol}`}
-        description="Check the sources and request a verdict. A risk veto blocks a BUY even if both AI votes agree."
-        meta={
-          <Link
-            href="/markets"
-            className="inline-flex min-h-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            ← Back to Markets
-          </Link>
+        description={
+          <span className="flex flex-wrap items-baseline gap-x-3">
+            <span className="font-mono text-lg text-foreground">{priceLabel} {source?.currency ?? ""}</span>
+            <span>{source?.price_as_of ? "Yahoo Finance · delayed · " + new Date(source.price_as_of).toLocaleString() : "Quote date unavailable"}</span>
+          </span>
         }
+        meta={isError ? "Refresh failed. Any retained quote may be stale." :
+          source ? (source.currency ? "" : "Currency unavailable. ") + "Last refresh " + new Date(dataUpdatedAt).toLocaleTimeString() : undefined}
         actions={
-          <div role="group" aria-label="Verdict" className="flex flex-wrap items-center gap-2">
-            <StatusPill tone={verdictTone}>{verdictLabel}</StatusPill>
-            <span className="font-mono text-base font-semibold tnum">{symbol}</span>
-            <span className="font-mono text-base tnum" title="Latest close">{priceLabel}</span>
+          <div className="flex flex-wrap items-center gap-x-5 text-sm">
+            <Link href="/markets" className="inline-flex min-h-11 items-center hover:underline">Markets</Link>
+            <Link className="inline-flex min-h-11 items-center hover:underline" href={`/research?ticker=${encodeURIComponent(symbol)}`}>Test a rule</Link>
+            <Link className="inline-flex min-h-11 items-center text-accent hover:underline" href={`/practice?ticker=${encodeURIComponent(symbol)}`}>Practice with {symbol}</Link>
           </div>
         }
       />
-
-      <nav aria-label="Decision review" className="grid grid-cols-3 divide-x border-y">
-        {([
-          ["checks", "Checks", decision ? verdictLabel : "On request"],
-          ["evidence", "Evidence", candles.length ? timeframe + " history" : "Chart & news"],
-          ["practice", "Paper ticket", ticket === symbol ? "Open" : "Optional"],
-        ] as const).map(([id, label, detail], i) => (
-          <a key={id} href={"#" + id} className="px-2 py-3 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:px-5">
-            <span className="block text-sm font-medium"><span className="mr-2 hidden font-mono text-muted-foreground sm:inline">0{i + 1}</span>{label}</span>
-            <span className="mt-1 block text-xs text-muted-foreground">{detail}</span>
-          </a>
-        ))}
-      </nav>
-      <section id="checks" aria-label="Decision checks" className="grid scroll-mt-24 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
-        <AiPanel
-          symbol={symbol}
-          onSelectSymbol={(t) => router.push(`/decide/${encodeURIComponent(t)}`)}
-          onDecisionChange={setDecision}
-        />
-        <aside className="space-y-4 border-y py-4 text-sm leading-6">
-          <Link className="inline-flex min-h-11 items-center text-accent underline underline-offset-4" href={`/practice?ticker=${encodeURIComponent(symbol)}`}>Practice with {symbol}</Link>
+      <div className="grid min-w-0 items-start border-t xl:grid-cols-[minmax(0,1fr)_minmax(22rem,35%)]">
+        <section id="practice" className="min-w-0 space-y-3 pb-5 xl:pr-5" aria-label="Review evidence">
+          <div className="flex flex-wrap items-center justify-between border-b">
+            <div className="flex" role="group" aria-label="Review panel">
+              {screens.map(name => <button key={name} type="button" aria-pressed={view === name}
+                onClick={() => setView(name)}
+                className="min-h-12 border-b-2 border-transparent px-2.5 text-sm font-medium hover:bg-muted aria-pressed:border-accent aria-pressed:text-accent sm:px-4">
+                {name}{name === "Risk" && blockers.length > 0 ? " (" + blockers.length + ")" : ""}
+              </button>)}
+              <button type="button" aria-pressed={view === "Ticket"} onClick={() => { setOpenedTicket(symbol); setView("Ticket"); }}
+                className="min-h-12 border-b-2 border-transparent px-2.5 text-sm font-medium hover:bg-muted aria-pressed:border-accent aria-pressed:text-accent sm:px-4">
+                <span className="sr-only">Open paper ticket for {symbol}</span><span aria-hidden="true">Ticket</span>
+              </button>
+            </div>
+            <a href="#checks" className="inline-flex min-h-11 items-center text-sm text-accent underline underline-offset-4 xl:hidden">Checks</a>
+          </div>
+          {view === "Chart" && <HeroChart symbol={symbol} />}
+          {view === "News" && <NewsFeed symbol={symbol} />}
+          {view === "Risk" && <section className="space-y-4 py-3 text-sm leading-6">
           <h2 className="font-semibold">Risk veto</h2>
           {risks.length ? risks.map((g) => (
             <details key={g.id} open={gateState(g) === "blocked"}>
@@ -140,42 +141,27 @@ export function DecideClient({ symbol }: { symbol: string }) {
                 "Check the latest close and source dates before recording any practice trade."}
             </p>
           </div>
-          <div className="flex flex-wrap gap-x-4 underline underline-offset-4">
-            <a className="py-2.5" href="#evidence">Review evidence</a>
-            <Link className="py-2.5" href="/risk">Risk settings</Link>
+          <Link className="inline-flex min-h-11 items-center underline underline-offset-4" href="/risk">Risk settings</Link>
+          </section>}
+          {(view === "Ticket" || openedTicket === symbol) && <div hidden={view !== "Ticket"} className="space-y-3 py-3">
+            <SectionHeader title="Paper trading · no real orders"
+              description={verdict === "BUY"
+                ? "The suggestion covers the assessed amount only. Editing a ticket does not run a new assessment."
+                : "No buy suggested. A manual practice record is separate from the decision and cannot change it."}
+            />
+            <PaperTicket key={symbol} symbol={symbol} />
+            <p className="text-sm text-muted-foreground">Not financial advice. You can lose money.</p>
+          </div>}
+        </section>
+        <section id="checks" aria-label="Decision checks" className="min-w-0 scroll-mt-24 border-t pt-4 xl:border-l xl:border-t-0 xl:pl-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <StatusPill tone={verdictTone}>{verdictLabel}</StatusPill>
+            <span className="text-xs text-muted-foreground">Paper trading · no real orders</span>
           </div>
-        </aside>
-      </section>
-      <section id="evidence" aria-labelledby="evidence-heading" className="scroll-mt-24 space-y-3">
-        <SectionHeader id="evidence-heading" title={"Evidence for " + symbol} />
-        <HeroChart symbol={symbol} />
-        <details className="border-y">
-          <summary className="cursor-pointer py-4 font-medium">Headlines and sources for {symbol}</summary>
-          <NewsFeed symbol={symbol} />
-        </details>
-      </section>
-      <section id="practice" aria-label="Paper ticket" className="scroll-mt-24 space-y-3">
-        <SectionHeader title="Paper trading · no real orders"
-          description={verdict === "BUY"
-            ? "The suggestion covers the assessed amount only. Editing a ticket does not run a new assessment."
-            : "No buy suggested. A manual practice record is separate from the decision and cannot change it."}
-        />
-        {ticket !== symbol ? (
-          <button type="button" className="min-h-11 rounded-md border px-4 text-sm font-medium hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-            onClick={() => setTicket(symbol)}>
-            Open paper ticket for {symbol}
-          </button>
-        ) : (
-          <div tabIndex={-1} ref={focusTicket}>
-            <PaperTicket symbol={symbol} />
-          </div>
-        )}
-        <p className="text-sm text-muted-foreground">Not financial advice. You can lose money.</p>
-      </section>
-    </>
+          <AiPanel symbol={symbol} onSelectSymbol={t => router.push(`/decide/${encodeURIComponent(t)}`)}
+            onDecisionChange={setDecision} />
+        </section>
+      </div>
+    </div>
   );
-}
-
-function focusTicket(node: HTMLDivElement | null) {
-  node?.focus();
 }

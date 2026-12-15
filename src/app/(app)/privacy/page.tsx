@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/page-metadata";
+import Link from "next/link";
 import { PageHeader } from "@/components/ui/page-header";
 export const metadata: Metadata = pageMetadata({
   title: "Privacy — Zero-Trust Trader",
@@ -12,14 +13,26 @@ export const metadata: Metadata = pageMetadata({
 // register: docs/ztt-2.0/legal-labelling.md (Sprint 7).
 export default function PrivacyPage() {
   return (
-    <article className="mx-auto max-w-prose space-y-5 pb-4 text-sm leading-6">
+    <div className="mx-auto max-w-5xl">
       <PageHeader title="Privacy" />
+      <div className="mt-6 grid items-start gap-8 lg:grid-cols-[15rem_1fr]">
+        <nav className="space-y-1 border-t text-sm lg:sticky lg:top-40" aria-label="On this page">
+          <a className="flex min-h-11 items-center gap-3 border-b hover:text-accent" href="#part-0"><span className="font-mono text-xs text-muted-foreground">01</span>What the app does today</a>
+          <a className="flex min-h-11 items-center gap-3 border-b hover:text-accent" href="#part-1"><span className="font-mono text-xs text-muted-foreground">02</span>Cookies and browser storage</a>
+          <a className="flex min-h-11 items-center gap-3 border-b hover:text-accent" href="#part-2"><span className="font-mono text-xs text-muted-foreground">03</span>AI processing</a>
+          <a className="flex min-h-11 items-center gap-3 border-b hover:text-accent" href="#part-3"><span className="font-mono text-xs text-muted-foreground">04</span>Third parties</a>
+          <div className="flex flex-wrap gap-x-4 pt-4 text-accent">
+            <Link className="py-3 underline" href="/terms">Terms</Link>
+            <Link className="py-3 underline" href="/mentions-legales">Mentions légales</Link>
+          </div>
+        </nav>
+        <article className="min-w-0 max-w-prose space-y-5 pb-4 text-base leading-7 [overflow-wrap:anywhere]">
       <p className="rounded-lg border border-warn/40 bg-warn/5 p-4 leading-6">
         Draft for legal review. This is not yet a final privacy notice. Do not rely on it as one.
         Controller identity, retention periods and a rights contact still have to be completed
         by the owner and checked by counsel before any wider use.
       </p>
-      <h2 className="pt-4 text-base font-semibold leading-6 tracking-tight">What the app does today</h2>
+      <h2 id="part-0" className="scroll-mt-56 border-t pt-6 text-xl font-semibold tracking-tight">What the app does today</h2>
       <p>
         eToro sign-in uses OAuth and asks for your email and profile plus read-only access to your
         Real and Demo portfolios, balances and market data. Your email and profile are not stored;
@@ -36,7 +49,7 @@ export default function PrivacyPage() {
         be logged without cookies or account data; rate limiting uses your IP address
         transiently.
       </p>
-      <h2 className="pt-4 text-base font-semibold leading-6 tracking-tight">Cookies and browser storage</h2>
+      <h2 id="part-1" className="scroll-mt-56 border-t pt-6 text-xl font-semibold tracking-tight">Cookies and browser storage</h2>
       <ul className="list-disc space-y-1.5 pl-5 marker:text-muted-foreground">
         <li>
           <code className="break-all text-[0.8125rem]">ztt_etoro</code> cookies (httpOnly, Secure, SameSite=Lax, 1 hour; split into
@@ -72,7 +85,7 @@ export default function PrivacyPage() {
         is exempt from consent is still under legal review; this list is disclosure, not that
         conclusion.
       </p>
-      <h2 className="pt-4 text-base font-semibold leading-6 tracking-tight">AI processing</h2>
+      <h2 id="part-2" className="scroll-mt-56 border-t pt-6 text-xl font-semibold tracking-tight">AI processing</h2>
       <p>
         When you ask for a decision, gate context, including sanitised news headlines, is sent
         to DeepSeek and to Jev via OpenRouter for an AI vote. Account identifiers, session data
@@ -81,7 +94,7 @@ export default function PrivacyPage() {
         and can be wrong; deterministic safety checks and a Risk veto decide, and no AI alone
         approves or places a trade.
       </p>
-      <h2 className="pt-4 text-base font-semibold leading-6 tracking-tight">Third parties</h2>
+      <h2 id="part-3" className="scroll-mt-56 border-t pt-6 text-xl font-semibold tracking-tight">Third parties</h2>
       <p>
         Third parties involved when you use the app: eToro (sign-in/portfolio), Yahoo Finance
         (prices/news), Google News (headlines), SEC EDGAR (filings), DeepSeek and Jev via
@@ -89,6 +102,8 @@ export default function PrivacyPage() {
         A processor/transfer map, retention periods and data-subject-rights details still need
         legal review before any wider use.
       </p>
-    </article>
+        </article>
+      </div>
+    </div>
   );
 }

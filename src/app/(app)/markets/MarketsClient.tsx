@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type ScanResponse } from "@/lib/client";
 import { UniverseBrowser } from "@/components/UniverseBrowser";
@@ -25,10 +25,12 @@ export function MarketsClient() {
     <>
       <PageHeader
         title="Markets"
-        description="Select a row to preview its history. Open the ticker for the full decision page." className="pb-3"
+        description="Select a row for price history and practice replay. Open the ticker for a decision." className="pb-3"
       />
-      <UniverseBrowser />
-      <details onToggle={event => setExpanded(event.currentTarget.open)}>
+      <Suspense fallback={<p role="status">Preparing market filters…</p>}>
+        <UniverseBrowser />
+      </Suspense>
+      <details className="border-t" onToggle={event => setExpanded(event.currentTarget.open)}>
         <summary className="cursor-pointer py-3 font-medium">Momentum scan and strategy comparison</summary>
         {expanded && <section className="space-y-4">
         <SectionHeader

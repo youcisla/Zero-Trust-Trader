@@ -13,7 +13,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, FlaskConical, RefreshCw, TriangleAlert } from "lucide-react";
 import { api } from "@/lib/client";
 import { BUY_SAMPLE_FLOOR, compareBuyCohorts } from "@/lib/cohort-comparison";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
+
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { friendlyError } from "./format";
@@ -175,6 +175,7 @@ function CountBar({ label, n, total }: { label: string; n: number; total: number
 
 export function EvidencePanel() {
   const queryClient = useQueryClient();
+  const [view, setView] = useState("Overview");
   const q = useQuery({
     queryKey: ["ledger-evidence"],
     queryFn: () => api<EvidenceResponse>("/api/ledger/evidence"),
@@ -194,18 +195,21 @@ export function EvidencePanel() {
   // Say when the panel is offline / refreshing / stale instead of
   // silently showing old numbers.
   const [online, setOnline] = useState(true);
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 10_000);
     const update = () => setOnline(navigator.onLine);
     update();
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
     return () => {
+      window.clearInterval(timer);
       window.removeEventListener("online", update);
       window.removeEventListener("offline", update);
     };
   }, []);
   const stale =
-    q.data != null && q.dataUpdatedAt > 0 && Date.now() - q.dataUpdatedAt > 150_000;
+    q.data != null && q.dataUpdatedAt > 0 && (q.isError || now - q.dataUpdatedAt > 150_000);
 
   const verdict =
     ev == null
@@ -232,9 +236,9 @@ export function EvidencePanel() {
   const comparison = compareBuyCohorts(cohorts?.gates_only, pair[1]?.cohort, ev?.enough_evidence === true);
 
   return (
-    <Card id="evidence">
-      <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2">
+    <div id="evidence" className="space-y-3">
+      <header className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex flex-wrap items-center gap-2 text-sm font-medium">
           <FlaskConical className="size-5 shrink-0" aria-hidden="true" /> Recorded decisions
           <Badge variant="secondary">Paper trading · no real orders</Badge>
           {store && (
@@ -242,14 +246,10 @@ export function EvidencePanel() {
               {store.mode === "durable" ? "Durable ledger" : "Ephemeral ledger"}
             </Badge>
           )}
-        </CardTitle>
-        <CardDescription className="max-w-prose leading-6">
-          Every decision goes in the ledger, including every “do not trade”, with its checks, AI
-          votes and estimated costs. Outcomes are then measured against a benchmark. Until enough
-          of them resolve, this page shows counts and makes no claim.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-5 text-sm">
+        </h2>
+        <Button className="min-h-11" variant="outline" disabled={q.isFetching} onClick={() => q.refetch()}>Refresh ledger</Button>
+      </header>
+      <div className="space-y-4 text-sm">
         {q.isLoading && <Skeleton />}
         {q.isError && (
           <ErrorBanner
@@ -281,18 +281,50 @@ export function EvidencePanel() {
         {/* Verdict first. The claim text comes from the ledger itself;
             the headline never says more than it does. */}
         {ev && verdict && (
-          <section aria-label="Verdict" className="rounded-lg border bg-muted/40 p-4 sm:p-5">
-            <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-              Verdict
+          <section aria-label="Verdict" className="grid gap-3 border-y py-4 sm:grid-cols-[minmax(12rem,1fr)_2fr] sm:items-center">
+            <div>
+            <p className="text-xs font-medium text-muted-foreground">
+              {ev.n_decisions.toLocaleString()} recorded · {ev.n_outcomes.toLocaleString()} outcome rows
             </p>
-            <p className="mt-1.5 text-xl font-semibold leading-tight tracking-tight">{verdict}</p>
+            <p className="mt-1.5 text-xl font-semibold leading-tight tracking-tight">{verdict}</p></div>
             <p className="mt-2 max-w-prose leading-6 text-muted-foreground" role="status">
               {ev.claim}
             </p>
           </section>
         )}
 
-        {ev && (
+        {store?.mode === "ephemeral" && (
+          <p
+            className="flex gap-2.5 rounded-lg border border-warn/40 bg-warn/5 p-4 leading-6"
+            role="status"
+          >
+            <TriangleAlert className="mt-1 size-4 shrink-0 text-warn" aria-hidden="true" />
+            <span>
+              This ledger is ephemeral.{" "}
+              {ev ? <span className="tnum">{ev.n_decisions}</span> : "An unknown number of"}{" "}
+              decisions are recorded on this server instance since{" "}
+              {formatAsOf(store.since) ?? "an unknown time"}
+              {store.dropped_decisions > 0
+                ? ` (${store.dropped_decisions} oldest dropped at the cap)`
+                : ""}
+              . It resets on redeploy, so export it (sign-in required) or set up durable storage
+              before treating it as long-term evidence.
+              {store.config_error ? ` ${store.config_error}` : ""}
+            </span>
+          </p>
+        )}
+
+        {ev && ev.n_decisions > 0 && (
+          <div className="flex flex-wrap gap-x-5 border-b" role="group" aria-label="Ledger analysis">
+            {["Overview", "AI votes", "Forecasts", "Failed checks"].map((name) => (
+              <button key={name} aria-pressed={view === name} onClick={() => setView(name)}
+                className="min-h-11 border-b-2 border-transparent text-muted-foreground aria-pressed:border-accent aria-pressed:font-medium aria-pressed:text-foreground">
+                {name}
+              </button>
+            ))}
+          </div>
+        )}
+        {ev && (view === "AI votes" || ev.n_decisions === 0) && (
           <section aria-labelledby="agent-comparison" className="space-y-4 border-y py-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 id="agent-comparison" className="text-base font-semibold">AI votes vs. checks alone</h3>
@@ -340,27 +372,6 @@ export function EvidencePanel() {
           </section>
         )}
 
-        {store?.mode === "ephemeral" && (
-          <p
-            className="flex gap-2.5 rounded-lg border border-warn/40 bg-warn/5 p-4 leading-6"
-            role="status"
-          >
-            <TriangleAlert className="mt-1 size-4 shrink-0 text-warn" aria-hidden="true" />
-            <span>
-              This ledger is ephemeral.{" "}
-              {ev ? <span className="tnum">{ev.n_decisions}</span> : "An unknown number of"}{" "}
-              decisions are recorded on this server instance since{" "}
-              {formatAsOf(store.since) ?? "an unknown time"}
-              {store.dropped_decisions > 0
-                ? ` (${store.dropped_decisions} oldest dropped at the cap)`
-                : ""}
-              . It resets on redeploy, so export it (sign-in required) or set up durable storage
-              before treating it as long-term evidence.
-              {store.config_error ? ` ${store.config_error}` : ""}
-            </span>
-          </p>
-        )}
-
         {ev && ev.n_decisions === 0 && (
           <div className="rounded-lg border border-dashed p-4">
             <p className="font-medium">No decisions recorded yet</p>
@@ -376,6 +387,7 @@ export function EvidencePanel() {
 
         {ev && ev.n_decisions > 0 && (
           <>
+            {view === "Overview" && <>
             {/* Tearsheet numbers: n first, with denominators. */}
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               <Stat label="Decisions recorded" value={String(ev.n_decisions)} />
@@ -398,7 +410,9 @@ export function EvidencePanel() {
               />
             </div>
 
-            <dl className="grid gap-4 rounded-lg border p-4 sm:grid-cols-3">
+            <details className="border-y">
+              <summary className="cursor-pointer py-3 font-medium">Benchmark, time horizons and costs</summary>
+            <dl className="grid gap-4 pb-4 sm:grid-cols-3">
               <div>
                 <dt className="font-medium">Benchmark</dt>
                 <dd className="mt-1 leading-6 text-muted-foreground">
@@ -421,6 +435,7 @@ export function EvidencePanel() {
                 </dd>
               </div>
             </dl>
+            </details>
 
             {(ev.corrupt_rows_excluded != null || ev.duplicate_rows_excluded != null) && (
               <p className="max-w-prose leading-6 text-muted-foreground">
@@ -431,7 +446,8 @@ export function EvidencePanel() {
               </p>
             )}
 
-            <section aria-labelledby="evidence-ablation" className="space-y-2">
+            </>}
+            {view === "AI votes" && <section aria-labelledby="evidence-ablation" className="space-y-2">
               <h3 id="evidence-ablation" className="text-sm font-semibold">
                 Would the checks alone have done as well?
               </h3>
@@ -488,9 +504,9 @@ export function EvidencePanel() {
                   {ev.ablation.resolved_21d.cohort_restriction}
                 </p>
               )}
-            </section>
+            </section>}
 
-            <section aria-labelledby="evidence-calibration" className="space-y-2">
+            {view === "Forecasts" && <section aria-labelledby="evidence-calibration" className="space-y-2">
               <h3 id="evidence-calibration" className="text-sm font-semibold">
                 Jev forecast accuracy
               </h3>
@@ -570,9 +586,10 @@ export function EvidencePanel() {
                   )}
                 </>
               )}
-            </section>
+            </section>}
 
-            {ev.top_failed_gates.length > 0 && (
+            {view === "Failed checks" && !ev.top_failed_gates.length && <p>No failed checks recorded.</p>}
+            {view === "Failed checks" && ev.top_failed_gates.length > 0 && (
               <section aria-labelledby="evidence-gates" className="space-y-2">
                 <h3 id="evidence-gates" className="text-sm font-semibold">
                   Why most decisions end in “do not trade”
@@ -636,7 +653,7 @@ export function EvidencePanel() {
             {friendlyError(mark.error, "Outcomes could not be measured. Sign in and try again.")}
           </p>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
