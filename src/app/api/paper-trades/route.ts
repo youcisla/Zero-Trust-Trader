@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { assembleSessionCookie } from "@/lib/session-cookie";
 import { cookies } from "next/headers";
 import { logActivity } from "@/lib/state";
-import { loadRiskState, riskRecheckVeto } from "@/lib/risk-store";
+import { loadRiskState, riskRecheckVeto, type RiskLoad } from "@/lib/risk-store";
 import { originAllowed } from "@/lib/guards";
 import { readSession, type SessionPayload } from "@/lib/crypto";
 import { rateLimit, NO_STORE } from "@/lib/ratelimit";
@@ -18,7 +18,7 @@ import { createHash, randomBytes } from "node:crypto";
 export const dynamic = "force-dynamic";
 
 function unavailable() {
-  return NextResponse.json({ error: "practice_unavailable", message: "Practice journal unavailable. Retry with the same ticket key." },
+  return NextResponse.json({ error: "practice_unavailable", canWrite: false, message: "Practice journal unavailable. Retry with the same ticket key." },
     { status: 503, headers: NO_STORE });
 }
 const MAX_NOTE_CHARS = 200;
@@ -37,21 +37,40 @@ function practiceOwner(session: SessionPayload | null) {
   return createHash("sha256").update(session.t).digest("hex");
 }
 
+const operatorRequired = "The persistent practice journal requires the configured operator account.";
+
+// Manual records and automated BUY suggestions have separate eligibility.
+// Only local memory practice can proceed with verified ephemeral settings.
+function practiceBlock(load: RiskLoad) {
+  const verified = load.durability === "durable" ? load.buyAllowed === true :
+    practiceStorage === "memory" && load.durability === "ephemeral";
+  if (!verified || typeof load.risk?.killSwitch !== "boolean")
+    return { error: "risk_unavailable", message: "Risk settings could not be verified. New practice records are blocked." };
+  if (load.risk.killSwitch)
+    return { error: "kill_switch_on", message: "The kill-switch is on. New practice records are paused." };
+  return null;
+}
+
 export async function GET() {
   const jar = await cookies();
   const session = readSession(assembleSessionCookie(jar.getAll()));
   const owner = practiceOwner(session);
   if (practiceStorage === "postgres" && !owner)
     return NextResponse.json({ mode: "paper-only", storage: practiceStorage, anonymous: true, canWrite: false,
-      count: 0, trades: [], note: "The PostgreSQL practice journal requires the configured operator account." }, { headers: NO_STORE });
+      count: 0, trades: [], writeBlock: operatorRequired, note: operatorRequired }, { headers: NO_STORE });
   const book = await readPractice().catch(() => null);
   if (!book) return unavailable();
+  const load = await loadRiskState();
+  const writeBlock = practiceBlock(load)?.message ??
+    (book.length >= 500 ? "The practice journal is full." : null);
+  const access = { canWrite: writeBlock === null, writeBlock, revision: load.revision,
+    maxPositionEur: writeBlock === null ? load.risk.maxPositionEur : null };
   if (!owner) {
     return NextResponse.json(
       {
         mode: "paper-only",
         anonymous: true,
-        storage: practiceStorage, canWrite: true, count: book.length,
+        storage: practiceStorage, ...access, count: book.length,
         trades: [],
         note: "Guest details are hidden. Practice records only.",
       },
@@ -63,7 +82,7 @@ export async function GET() {
     {
       mode: "paper-only",
       anonymous: false,
-      storage: practiceStorage, canWrite: true, count: trades.length,
+      storage: practiceStorage, ...access, count: trades.length,
       note: "Practice records only. Paper sells do not close positions.",
       trades,
     },
@@ -105,14 +124,9 @@ export async function POST(req: Request) {
   if (practiceStorage === "postgres" && !owner)
     return NextResponse.json({ error: "operator_required", message: "Only the configured operator can write to the persistent practice journal." }, { status: 403, headers: NO_STORE });
   const riskLoad = await loadRiskState();
-  if (riskLoad.durability === "unavailable" || riskLoad.risk.killSwitch)
-    return NextResponse.json(
-      {
-        error: "kill_switch_on",
-        message: `Trading is disabled by the kill-switch: ${riskLoad.risk.killSwitchReason || "manual stop"}. Turn it off in Risk before trading.`,
-      },
-      { status: 403, headers: NO_STORE },
-    );
+  const blocked = practiceBlock(riskLoad);
+  if (blocked)
+    return NextResponse.json(blocked, { status: blocked.error === "risk_unavailable" ? 503 : 403, headers: NO_STORE });
   const ticker = String(body.ticker ?? "").trim().toUpperCase();
   const side = String(body.side ?? "buy").toLowerCase();
   const amount = body.amount_eur;
@@ -171,7 +185,7 @@ export async function POST(req: Request) {
   };
   const outcome = await savePractice(trade, owner, aggregateCap, body.price, async (client) => {
     const fresh = await loadRiskState(process.env, fetch, client);
-    return fresh.durability !== "unavailable" &&
+    return !practiceBlock(fresh) && fresh.revision === riskLoad.revision &&
       !riskRecheckVeto(amount, { ...fresh, buyAllowed: true }, riskLoad.risk).vetoed;
   }).catch(() => null);
   if (!outcome) return unavailable();

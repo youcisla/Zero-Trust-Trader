@@ -128,7 +128,16 @@ test("AI-04: JSON mode requested from both providers", async () => {
   assert.deepEqual(dsCalls[0].body.response_format, { type: "json_object" });
   const jevCalls: Call[] = [];
   await jevVerdict(CTX, { fetchImpl: fakeFetch([providerOk(JEV_MODEL, JSON.stringify(GOOD_JEV))], jevCalls) });
-  assert.deepEqual(jevCalls[0].body.response_format, { type: "json_object" });
+  const wire = jevCalls[0].body.response_format as {
+    type: string; json_schema: { strict: boolean; schema: { required: string[]; additionalProperties: boolean } }
+  };
+  const body = jevCalls[0].body as unknown as Record<string, unknown>;
+  assert.deepEqual(body.plugins, [{ id: "jev-router", models: ["amazon/ergo-1.0", "z-ai/glm-5.4"], excluded_models: ["deepseek/*"] }]);
+  assert.deepEqual(body.provider, { require_parameters: true });
+  assert.equal(wire.type, "json_schema");
+  assert.equal(wire.json_schema.strict, true);
+  assert.equal(wire.json_schema.schema.additionalProperties, false);
+  assert.deepEqual(wire.json_schema.schema.required.slice().sort(), Object.keys(GOOD_JEV).sort());
 });
 
 test("AI-04: DeepSeek strict schema — prose, extra keys, smuggled markers rejected", () => {
@@ -321,4 +330,15 @@ test("AI-13/SEC-07: news ingestion bounds items/titles and hides raw fetch error
   } finally {
     globalThis.fetch = realFetch;
   }
+});
+
+test("truncated provider responses never supply votes even with parseable JSON", async () => {
+  const clipped = (model: string, value: unknown) => new Response(JSON.stringify({
+    model, choices: [{ finish_reason: "length", message: { content: JSON.stringify(value) } }],
+  }));
+  const ds = await deepseekVerdict(CTX, { fetchImpl: fakeFetch([clipped(DEEPSEEK_MODEL, GOOD_DS)]) });
+  const jev = await jevVerdict(CTX, { fetchImpl: fakeFetch([clipped(JEV_MODEL, GOOD_JEV)]) });
+  assert.equal(ds.verdict, "error");
+  assert.equal(jev.verdict, "error");
+  assert.equal(jev.p, undefined);
 });

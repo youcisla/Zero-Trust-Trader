@@ -34,13 +34,13 @@ function verifiedBrief(value: string | undefined, expected: string) {
 
 export const DEEPSEEK_COHORT = "v4.1-flash-1214-from-2026-12-14";
 const deepseekBrief = verifiedBrief(process.env.ZTT_DEEPSEEK_BRIEF, "4ac8ef31d0e657983f2aec9a659bd24d0bb24d6dff60b19fd5e66ddb1b4ede27");
-export const DEEPSEEK_PROMPT_VERSION = deepseekBrief ? "deepseek-prompt-v6-evidence" : "deepseek-prompt-v5-1214-cohort";
+export const DEEPSEEK_PROMPT_VERSION = deepseekBrief ? "deepseek-prompt-v7-citations" : "deepseek-prompt-v7-public-1214-cohort";
 export const JEV_MODEL = "typesafe/jev-router";
 // The router reports the backend that answered. Never treat an arbitrary
 // routed model as an eligible vote, even if its JSON passes validation.
 export const JEV_BACKENDS = [JEV_MODEL, "amazon/ergo-1.0", "z-ai/glm-5.4"] as const;
 const jevBrief = verifiedBrief(process.env.ZTT_JEV_BRIEF, "3c173ef73375dcd02d483d83a8ffbb7c3b5cb0f591d6d0b931bd4f31ef359296");
-export const JEV_PROMPT_VERSION = jevBrief ? "jev-prompt-v5-event" : "jev-prompt-v4-2026-12";
+export const JEV_PROMPT_VERSION = jevBrief ? "jev-prompt-v6-schema" : "jev-prompt-v6-public-schema";
 /** Jev's event, fixed to the prompt definition (ledger Brier scoring). */
 export const JEV_EVENT_DEFINITION = "price up more than 5% in the next 30 calendar days";
 
@@ -381,7 +381,7 @@ export function resetAiCircuitBreakersForTests(): void {
 }
 
 type ProviderJson = {
-  choices?: { message?: { content?: string } }[];
+  choices?: { finish_reason?: string; message?: { content?: string } }[];
   model?: string;
   usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number; cost?: number };
 };
@@ -489,7 +489,7 @@ export async function deepseekVerdict(context: unknown, opts: AiCallOptions = {}
     max_tokens: 700,
     response_format: { type: "json_object" },
     messages: [
-      { role: "system", content: DEEPSEEK_SYSTEM },
+      { role: "system", content: DEEPSEEK_SYSTEM + "\nReturn compact JSON only. Include a literal [source: field] citation in each of scout and skeptic, using exact trusted field names. Keep each field to one short sentence. Quote numeric values exactly or omit them. Do not copy timestamps or convert units." },
       { role: "user", content: built.content },
     ],
   }, opts);
@@ -498,6 +498,8 @@ export async function deepseekVerdict(context: unknown, opts: AiCallOptions = {}
   const j = outcome.json;
   if (!modelIdentityMatches(DEEPSEEK_MODEL, j.model))
     return { model: DEEPSEEK_MODEL, verdict: "error", reason: "DeepSeek returned a model other than the pinned model — vote not counted", usage: usageOf(j, started, outcome.attempts) };
+  if (j.choices?.[0]?.finish_reason && j.choices[0].finish_reason !== "stop")
+    return { model: DEEPSEEK_MODEL, verdict: "error", reason: "Incomplete provider completion", usage: usageOf(j, started, outcome.attempts) };
   const txt: string = typeof j.choices?.[0]?.message?.content === "string" ? j.choices[0].message.content : "";
   const checked = parseDeepSeekJson(txt, trustedContextOnly(built.boundedContext));
   // AI-13: raw model text never leaves this module; the ledger
@@ -525,12 +527,31 @@ export async function jevVerdict(context: unknown, opts: AiCallOptions = {}): Pr
   const started = Date.now();
   const outcome = await callProvider("jev", "Jev/OpenRouter", "https://openrouter.ai/api/v1/chat/completions", key, {
     model: JEV_MODEL,
-    max_tokens: 300,
-    // JSON mode; strict schema enforcement is local
-    // (validateJevVerdict) because json_schema support on the
-    // pinned Jev model via OpenRouter is unverified — requesting
-    // an unsupported mode could disable the vote outright.
-    response_format: { type: "json_object" },
+    // Routed backends may consume the completion budget on internal reasoning.
+    max_tokens: 1024,
+    // Constrain the wire format before local validation. Do not clamp p,
+    // coerce confidence or accept an unknown model when routing fails.
+    provider: { require_parameters: true },
+    // Jev may relax include preferences when its pool is empty. Exclude
+    // the other voter explicitly and still enforce the response pins.
+    plugins: [{ id: "jev-router", models: JEV_BACKENDS.slice(1), excluded_models: ["deepseek/*"] }],
+    reasoning: { effort: "none" },
+    response_format: {
+      type: "json_schema",
+      json_schema: {
+        name: "jev_forecast", strict: true,
+        schema: {
+          type: "object", additionalProperties: false,
+          required: ["p", "confidence", "base_rate", "reason"],
+          properties: {
+            p: { type: "number" },
+            confidence: { type: "string", enum: ["low", "medium", "high"] },
+            base_rate: { type: "string", description: "Copy base_rate exactly or use not in context when missing." },
+            reason: { type: "string", description: "One sentence under 120 characters, no line breaks." },
+          },
+        },
+      },
+    },
     messages: [
       { role: "system", content: JEV_SYSTEM },
       { role: "user", content: built.content },
@@ -541,6 +562,8 @@ export async function jevVerdict(context: unknown, opts: AiCallOptions = {}): Pr
   const j = outcome.json;
   if (!JEV_BACKENDS.some(pin => modelIdentityMatches(pin, j.model)))
     return { model: JEV_MODEL, verdict: "error", reason: "Jev/OpenRouter returned a model other than the pinned model — vote not counted", usage: usageOf(j, started, outcome.attempts) };
+  if (j.choices?.[0]?.finish_reason && j.choices[0].finish_reason !== "stop")
+    return { model: JEV_MODEL, verdict: "error", reason: "Incomplete provider completion", usage: usageOf(j, started, outcome.attempts) };
   const txt: string = typeof j.choices?.[0]?.message?.content === "string" ? j.choices[0].message.content : "";
   let data: unknown = null;
   try {

@@ -210,4 +210,4 @@ Apply `db/001_practice.sql`, `db/002_supabase_practice.sql` and `db/003_supabase
 
 Check `GET /api/risk` for durability, revision and limits. Only the configured eToro owner may change them. Safety sends the revision on release. Other API clients must include the current `X-Risk-Revision` on all changes except an emergency stop. A stale release requires a fresh read and confirmation.
 
-Safety's owner-only provider check uses metrics from 21 completed SPY daily bars. It consumes up to two provider calls and never issues a decision or records votes. Invalid or stale input blocks the check before spending.
+Safety's owner-only provider check uses metrics from 21 completed daily bars for a listed USD instrument (default SPY). It consumes up to two provider calls and never issues a decision or records votes. Invalid or stale input blocks the check before spending.

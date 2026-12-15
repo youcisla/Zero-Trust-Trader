@@ -175,6 +175,7 @@ function fetchChart(url: string, timeoutMs: number, deps: YahooDeps): Promise<Ch
 // never cast-and-hoped. Null bars are legitimate Yahoo output and are
 // preserved here; per-bar filtering happens in the callers.
 export type YahooChart = {
+  symbol?: string;
   timestamps: (number | null)[];
   open: (number | null)[] | null;
   high: (number | null)[] | null;
@@ -231,7 +232,8 @@ export function parseYahooChart(json: unknown): YahooChart | null {
       return null;
     currency = typeof r.meta.currency === "string" ? r.meta.currency : null;
   }
-  return { timestamps, open, high, low, close, volume, adjclose, currency };
+  const symbol = isRecord(r.meta) && typeof r.meta.symbol === "string" ? r.meta.symbol : undefined;
+  return { ...(symbol ? { symbol } : {}), timestamps, open, high, low, close, volume, adjclose, currency };
 }
 
 /** ScanRow plus per-row provenance / honesty flags (additive). */
@@ -479,6 +481,7 @@ export async function ohlcvFor(
   timeframe = "MAX",
   deps: YahooDeps = {},
 ): Promise<{
+  symbol?: string;
   candles: OhlcPoint[];
   error: string | null;
   currency: string | null;
@@ -541,5 +544,5 @@ export async function ohlcvFor(
     ? new Date(candles[candles.length - 1].time * 1000).toISOString() : null;
   const cov = coverage(candles, gaps, adjAvailable);
   if (candles.length < 2) return { candles, error: "too few bars", currency, price_as_of, coverage: cov };
-  return { candles, error: null, currency, price_as_of, coverage: cov };
+  return { symbol: r.chart.symbol, candles, error: null, currency, price_as_of, coverage: cov };
 }
