@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { assembleSessionCookie } from "@/lib/session-cookie";
 import { cookies } from "next/headers";
 import { state } from "@/lib/state";
-import { readSession } from "@/lib/crypto";
+import { requireOperator } from "@/lib/guards";
 import { NO_STORE } from "@/lib/ratelimit";
 
 export const dynamic = "force-dynamic";
@@ -11,13 +11,13 @@ export const dynamic = "force-dynamic";
 // anonymous callers get counts only, and nothing is cacheable.
 export async function GET() {
   const jar = await cookies();
-  const session = readSession(assembleSessionCookie(jar.getAll()));
+  const session = requireOperator(assembleSessionCookie(jar.getAll())).ok && Boolean(process.env.OWNER_ETORO_SUB?.trim());
   if (!session) {
     return NextResponse.json(
       {
         activity: [],
         count: state.activity.length,
-        note: "Activity details require a connected session; anonymous view is counts only. In-memory per instance, resets on cold start.",
+        note: "Activity details require a configured operator session; anonymous view is counts only. In-memory per instance, resets on cold start.",
       },
       { headers: NO_STORE },
     );

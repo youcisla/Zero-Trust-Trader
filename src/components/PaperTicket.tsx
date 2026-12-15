@@ -52,7 +52,7 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["paper-trades"],
-    queryFn: () => api<{ trades: PaperTrade[] }>("/api/paper-trades"),
+    queryFn: () => api<{ trades: PaperTrade[]; anonymous: boolean }>("/api/paper-trades"),
     refetchInterval: 30_000,
   });
   // Idempotency key is bound to the exact payload: a retry of the
@@ -68,7 +68,7 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
       const fingerprint = `${ticket.ticker}|${ticket.side}|${ticket.amountEur}`;
       if (!idemRef.current.key || idemRef.current.fingerprint !== fingerprint)
         idemRef.current = {
-          key: `paper-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+          key: crypto.randomUUID(),
           fingerprint,
         };
       return api<{ message: string }>("/api/paper-trades", {
@@ -257,8 +257,8 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
           />
         )}
         {data && data.trades.length === 0 && (
-          <EmptyState title="No paper trades yet">
-            Record one above and it will appear here and in the activity log on the Risk page.
+          <EmptyState title={data?.anonymous ? "Sign in to view session history" : "No paper trades yet"}>
+            History shows only practice records from this signed-in session. Guest records stay hidden.
             Paper trades are practice records in this app only. They are not eToro trades, and a
             run of paper wins is not proof that a strategy works.
           </EmptyState>
