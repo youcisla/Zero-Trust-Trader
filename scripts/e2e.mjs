@@ -225,6 +225,13 @@ for (const journey of plan.filter((j) => j.run)) {
         }
       }
       if (journey.id === "guest-home") {
+        for (const period of [50, 200]) {
+          const toggle = `[...document.querySelectorAll('#chart button')].find(b => b.textContent.trim() === 'EMA ${period}')`;
+          await evaluate(toggle + "?.click()");
+          await sleep(100);
+          if (!(await evaluate(toggle + '?.getAttribute("aria-pressed") === "false"')))
+            fails.push("EMA toggle failed: " + period);
+        }
         if (!(await evaluate(`document.querySelector('main a[href="/decide/AAPL"]') !== null`)))
           fails.push("Watchlist selection did not update the decision link");
       }

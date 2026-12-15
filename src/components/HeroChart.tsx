@@ -221,13 +221,20 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
     }
   }, [candles, renderCandles, ticker, timeframe, theme, chartReady]);
 
+  const [averages, setAverages] = useState({ 50: true, 200: true });
+  useEffect(() => {
+    const chart = refsRef.current;
+    chart?.ema50.applyOptions({ visible: averages[50] });
+    chart?.ema200.applyOptions({ visible: averages[200] });
+  }, [averages, chartReady]);
+
   const stale = Boolean(error) && candles.length >= 2;
   const refreshing = isFetching && !isLoading;
 
   return (
-    <Card id="chart">
+    <Card id="chart" className="rounded-none border-0 shadow-none">
       <CardHeader>
-        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
             <CardTitle className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1.5 text-xl tracking-tight">
               <span>{displaySymbol(ticker)}</span>
@@ -253,41 +260,8 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
                 </span>
               )}
             </CardTitle>
-            {/* Legend first (what the marks mean), provenance second
-                (where the numbers came from). Neither is buried in the
-                other any more. */}
-            <ul className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1.5 text-xs leading-relaxed text-muted-foreground" aria-label="Chart legend">
-              <li className="flex items-center gap-1.5">
-                <span aria-hidden="true" className="inline-block h-2.5 w-1.5 rounded-[1px] bg-up" />
-                <span aria-hidden="true" className="-ml-1 inline-block h-2.5 w-1.5 rounded-[1px] bg-down" />
-                Candles ↑ green / ↓ red
-              </li>
-              <li className="flex items-center gap-1.5">
-                <span aria-hidden="true" className="inline-block h-0.5 w-4 rounded bg-info" />
-                EMA 50 bars
-              </li>
-              <li className="flex items-center gap-1.5">
-                <span aria-hidden="true" className="inline-block h-0.5 w-4 rounded bg-warn" />
-                EMA 200 bars
-              </li>
-              <li>Volume below</li>
-            </ul>
-            <CardDescription className="mt-2 max-w-3xl text-xs leading-relaxed">
-              Change is first-to-last close in this window{data?.currency ? `, prices in ${data.currency}` : ", currency not returned by the source"}.
-              Bar = this timeframe&apos;s interval; EMAs are seeded in-window.
-              {data?.coverage
-                ? ` ${data.coverage.bars.toLocaleString()} bars · ${data.coverage.first_bar?.slice(0, 10) ?? "?"} → ${data.coverage.last_bar?.slice(0, 10) ?? "?"} · ${data.coverage.interval} · Yahoo Finance.`
-                : data
-                  ? ` ${candles.length} bars · Yahoo Finance, no key.`
-                  : ""}
-            </CardDescription>
-            <p className="tnum mt-3 inline-flex min-h-9 flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded-md bg-muted/50 px-2.5 py-1.5 text-sm ring-1 ring-inset ring-border/70">
-              <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
-                {ohlc ? "Crosshair" : "Last bar"}
-              </span>
-              <span>
-                {ohlc || (last ? `O ${last.open.toFixed(digits)}  H ${last.high.toFixed(digits)}  L ${last.low.toFixed(digits)}  C ${last.close.toFixed(digits)}` : "—")}
-              </span>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Yahoo Finance &middot; delayed {data?.coverage?.interval} bars {data?.currency && " / " + data.currency}
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
@@ -323,6 +297,33 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
             </div>
           </div>
         </div>
+        <div className="mt-2 flex flex-wrap items-center justify-between border-y">
+            <p className="tnum flex min-h-9 flex-wrap items-center gap-x-3 font-mono text-xs">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+                {ohlc ? "Crosshair" : "Last bar"}
+              </span>
+              <span>
+                {ohlc || (last ? `O ${last.open.toFixed(digits)}  H ${last.high.toFixed(digits)}  L ${last.low.toFixed(digits)}  C ${last.close.toFixed(digits)}` : "—")}
+              </span>
+            </p>
+            <ul className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs leading-relaxed text-muted-foreground" aria-label="Chart legend">
+              <li className="flex items-center gap-1.5">
+                <span aria-hidden="true" className="inline-block h-2.5 w-1.5 rounded-[1px] bg-up" />
+                <span aria-hidden="true" className="-ml-1 inline-block h-2.5 w-1.5 rounded-[1px] bg-down" />
+                Candles ↑ green / ↓ red
+              </li>
+              {([50, 200] as const).map(period => (
+                <li key={period}>
+                  <button type="button" className="inline-flex min-h-11 items-center gap-1.5 aria-pressed:text-foreground hover:underline"
+                    aria-pressed={averages[period]} onClick={() => setAverages(prev => ({ ...prev, [period]: !prev[period] }))}>
+                    <span aria-hidden="true" className={"h-0.5 w-4 " + ( averages[period] ? period === 50 ? "bg-info" : "bg-warn" : "bg-muted-foreground")} />
+                    EMA {period}
+                  </button>
+                </li>
+              ))}
+              <li><button type="button" className="min-h-11 underline underline-offset-4" onClick={() => refsRef.current?.chart.timeScale().fitContent()}>Fit chart</button></li>
+            </ul>
+        </div>
       </CardHeader>
       <CardContent>
         {error && (
@@ -346,7 +347,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
           className={
             !isLoading && candles.length < 2
               ? "hidden"
-              : "relative h-[380px] w-full overflow-hidden rounded-lg border border-border/80 bg-background/40 shadow-inner"
+              : "relative h-[clamp(320px,47vh,640px)] w-full overflow-hidden"
           }
         >
           <div ref={hostRef} className="h-full w-full" />
@@ -378,6 +379,17 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
             </dl>
           </div>
         )}
+        <details className="mt-2 border-t text-sm">
+          <summary className="min-h-11 cursor-pointer py-3">Price source and calculations</summary>
+            <CardDescription className="mt-2 max-w-3xl text-xs leading-relaxed">
+              Change is first-to-last close in this window{data?.currency ? `, prices in ${data.currency}` : ", currency not returned by the source"}.
+              Bar = this timeframe&apos;s interval; EMAs are seeded in-window.
+              {data?.coverage
+                ? ` ${data.coverage.bars.toLocaleString()} bars · ${data.coverage.first_bar?.slice(0, 10) ?? "?"} → ${data.coverage.last_bar?.slice(0, 10) ?? "?"} · ${data.coverage.interval} · Yahoo Finance.`
+                : data
+                  ? ` ${candles.length} bars · Yahoo Finance, no key.`
+                  : ""}
+            </CardDescription>
         <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
           TradingView Lightweight Charts library; price history is Yahoo Finance, not
           TradingView data. MAX is daily history from the earliest date Yahoo returns for this symbol
@@ -388,6 +400,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
           {data?.price_as_of ? ` Last bar ${new Date(data.price_as_of).toLocaleString()}.` : ""}
           {" "}Past performance is not a prediction.
         </p>
+        </details>
         {candles.length > 0 && (
           <details className="mt-2 text-sm">
             <summary className="flex min-h-11 cursor-pointer items-center rounded font-medium transition-colors motion-reduce:transition-none hover:text-foreground/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Chart data as a table (last 10 bars)</summary>

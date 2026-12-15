@@ -40,7 +40,6 @@ test("fixing-motion: no width animation; fill bars are scaleX origin-left, <=200
   const fills: [string, number][] = [
     ["src/components/StrategyChooser.tsx", 2],
     ["src/components/SetupChecklist.tsx", 1],
-    ["src/components/UniverseOrb.tsx", 1],
     ["src/components/EvidencePanel.tsx", 3],
   ];
   for (const [p, n] of fills) {
@@ -130,6 +129,5 @@ test("empty states: each one names the next action", () => {
   assert.ok(news.includes("Check for headlines again"), "empty headlines offer a recheck");
   const portfolio = read("src/components/PortfolioPanel.tsx");
   assert.ok(portfolio.includes("browse markets and record a paper trade"), "no positions points at a paper trade");
-  assert.ok(read("src/components/UniverseOrb.tsx").includes("the catalogue on the Markets page still works"),
-    "unavailable catalogue counts point at Markets");
+  assert.ok(read("src/components/UniverseBrowser.tsx").includes("onRetry="), "catalogue errors offer a retry");
 });
