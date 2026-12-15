@@ -11,7 +11,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { readKeys } from "@/app/providers";
 import { useIsFetching, useQueryClient, useQuery } from "@tanstack/react-query";
-import { RefreshCw, FileCheck2, Globe, Home, ListChecks, Moon, ShieldCheck, Sun, Wallet } from "lucide-react";
+import { FlaskConical, RefreshCw, FileCheck2, Globe, Home, ListChecks, Moon, ShieldCheck, Sun, Wallet } from "lucide-react";
 import { api, type StatusResponse } from "@/lib/client";
 import { useUi } from "@/lib/store";
 import { Logo } from "./Logo";
@@ -252,6 +252,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const nav: NavItem[] = [
     { label: "Today", href: "/", match: (p) => p === "/", icon: Home },
     { label: "Markets", href: "/markets", match: (p) => p.startsWith("/markets"), icon: Globe },
+    { label: "Research", href: `/research?ticker=${encodeURIComponent(ticker)}`, match: p => p === "/research", icon: FlaskConical },
     { label: "Decide", href: decideHref, match: (p) => p.startsWith("/decide"), icon: ListChecks },
     { label: "Portfolio", href: "/portfolio", match: (p) => p.startsWith("/portfolio"), icon: Wallet },
     { label: "Track record", href: "/evidence", match: (p) => p.startsWith("/evidence"), icon: FileCheck2 },
@@ -259,7 +260,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   ];
   // Mobile bottom nav: five destinations; Risk stays reachable from the
   // header link and the footer so the bar never crowds.
-  const mobileNav = nav.filter((item) => item.label !== "Track record");
+  const mobileNav = nav.filter((item) => item.label !== "Track record" && item.label !== "Research");
 
   return (
     <div className="min-h-dvh">
@@ -270,7 +271,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         Skip to main content
       </a>
 
-      <aside className="hidden items-center gap-8 border-b bg-card px-6 py-2 lg:flex">
+      <aside className="hidden items-center gap-3 border-b bg-card px-3 py-2 lg:flex">
         <Link
           href="/"
           aria-label="Zero-Trust Trader — Overview"
@@ -288,7 +289,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <Link
                     href={item.href}
                     aria-current={active ? "page" : undefined}
-                    className={`flex min-h-11 items-center gap-2.5 rounded-md border-b-2 px-3 text-sm motion-safe:transition-colors motion-safe:duration-150 ${focusRing} ${
+                    className={`flex min-h-11 items-center gap-1.5 rounded-md border-b-2 px-2 text-sm motion-safe:transition-colors motion-safe:duration-150 ${focusRing} ${
                       active
                         ? "border-accent bg-secondary font-semibold text-foreground"
                         : "border-transparent font-medium text-muted-foreground hover:bg-secondary/60 hover:text-foreground"

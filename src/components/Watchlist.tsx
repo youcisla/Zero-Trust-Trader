@@ -7,7 +7,22 @@ import { Plus, X } from "lucide-react";
 import { useWatchlist } from "@/lib/watchlist";
 import { useUi } from "@/lib/store";
 import { api } from "@/lib/client";
-import type { QuotesResponse } from "@/lib/quotes";
+import type { Quote, QuotesResponse } from "@/lib/quotes";
+
+const healthLabel: Record<Quote["health"], string> = {
+  delayed: "Delayed",
+  older: "Older bar",
+  gaps: "Incomplete bars",
+  stale: "Over 7 days old",
+  future: "Future timestamp",
+  invalid: "Invalid price",
+  insufficient: "Too few bars",
+  unavailable: "No usable data",
+};
+
+function utc(value: string | null) {
+  return value ? value.slice(0, 19).replace("T", " ") : "—";
+}
 
 function Trend({ values }: { values: number[] }) {
   if (values.length < 2) return null;
@@ -60,7 +75,11 @@ export function Watchlist() {
             <button type="button" aria-pressed={symbol === ticker} onClick={() => select(symbol)}
               className="flex min-h-16 flex-1 items-center justify-between gap-2 border-l-2 border-transparent px-3 text-left hover:bg-secondary aria-pressed:border-accent aria-pressed:bg-accent/10">
               <span className="break-all font-mono text-sm font-semibold">{symbol}
-                <span className="block whitespace-nowrap font-sans text-xs font-normal text-muted-foreground">{quote?.asOf ? quote.asOf.slice(5,16).replace("T", " ") : (isFetching ? "Checking" : "Unavailable")}</span>
+                <span className="block font-sans text-xs font-normal text-muted-foreground">
+                  {isError ? "Refresh failed" : !quote ? (isFetching ? "Checking" : "Unavailable")
+                    : quote.health === "delayed" ? utc(quote.asOf).slice(5, 16)
+                    : <span className="text-warn">{healthLabel[quote.health]}</span>}
+                </span>
               </span>
               {quote && <Trend values={quote.series}/>}
               <span className="tnum text-right text-sm">{quote?.price == null ? "—" : quote.price.toLocaleString(undefined, { maximumSignificantDigits: 7 })} <small>{quote?.currency}</small>
@@ -79,6 +98,23 @@ export function Watchlist() {
         </button>
         {data && " · Checked " + new Date(data.asOf).toLocaleTimeString()}
         <p>{period === "1D" ? "Yahoo 5-minute bars (UTC). Change from the first close shown." : "Yahoo daily bars (UTC). Change from the previous close."} Checks every 30 seconds.</p>
+        {data && <details className="mt-2 border-t">
+          <summary className="min-h-11 cursor-pointer py-3 font-medium text-foreground">Price sources and timing</summary>
+          <p>{data.source} · {data.interval} · UTC. Yahoo supplies the bar time. The server records when it receives the data. Lookup time includes retries and shared requests.</p>
+          <p className="mt-1">Older bars are more than {period === "1D" ? "30 minutes" : "48 hours"} old. Markets may be closed. We hide prices after seven days and omit changes when bars are incomplete.</p>
+          {isError && <p className="text-warn">Showing the last successful check.</p>}
+          {data.quotes.map(q => <div key={q.symbol} className="mt-2 border-t pt-2">
+            <div className="flex justify-between gap-2 font-medium text-foreground">
+              <span>{q.symbol}</span><span>{healthLabel[q.health]}</span>
+            </div>
+            <dl className="tnum grid grid-cols-[auto_1fr] gap-x-2 [&_dd]:text-right">
+              <dt>Latest bar</dt><dd>{utc(q.asOf)}</dd>
+              <dt>Received</dt><dd>{utc(q.receivedAt)}</dd>
+              <dt>Lookup</dt><dd>{q.lookupMs} ms</dd>
+              <dt>Bars dropped</dt><dd>{q.gaps ?? "—"}</dd>
+            </dl>
+          </div>)}
+        </details>}
       </div>}
     </section>
   );

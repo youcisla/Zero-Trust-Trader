@@ -293,8 +293,8 @@ test("S7: decision route wires the gate into deterministicPass, dedupe and reche
   // blocks BUY and AI spend (tightening-only).
   assert.ok(route.indexOf('id: "risk_concentration"') < route.indexOf("const deterministicPass"));
   // Dedupe fingerprint and pre-BUY recheck both pin the paper book.
-  assert.match(route, /book:\$\{paperBookFingerprint\(state\.paperTrades\)\}/);
-  assert.match(route, /paperBookFingerprint\(state\.paperTrades\) !== bookFingerprintAtGate/);
+  assert.match(route, /book:\$\{paperBookFingerprint\(paperTrades\)\}/);
+  assert.match(route, /paperBookFingerprint\(currentBook\) !== bookFingerprintAtGate/);
   // Benchmark is the pinned symbol, fetched server-side.
   assert.match(route, /fetchCloses\(PINNED_BENCHMARK_SYMBOL\)/);
   // Response carries the aggregate summary only.

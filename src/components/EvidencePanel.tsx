@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, FlaskConical, RefreshCw, TriangleAlert } from "lucide-react";
 import { api } from "@/lib/client";
+import { BUY_SAMPLE_FLOOR, compareBuyCohorts } from "@/lib/cohort-comparison";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -212,7 +213,7 @@ export function EvidencePanel() {
       : ev.n_decisions === 0
         ? "Not proven. Nothing recorded yet."
         : ev.enough_evidence
-          ? "Enough data to compare. An edge is still unproven."
+          ? "Ledger minimum met. An edge is still unproven."
           : "Not proven yet.";
 
   const cohorts = ev?.ablation.resolved_21d.cohorts;
@@ -226,6 +227,9 @@ export function EvidencePanel() {
     : [];
   const buckets = ev?.jev.buckets ?? [];
   const hasCalibration = buckets.some((b) => b.n > 0);
+  const [arm, setArm] = useState(3);
+  const pair = [cohortRows[0], cohortRows[arm]];
+  const comparison = compareBuyCohorts(cohorts?.gates_only, pair[1]?.cohort, ev?.enough_evidence === true);
 
   return (
     <Card id="evidence">
@@ -284,6 +288,54 @@ export function EvidencePanel() {
             <p className="mt-1.5 text-xl font-semibold leading-tight tracking-tight">{verdict}</p>
             <p className="mt-2 max-w-prose leading-6 text-muted-foreground" role="status">
               {ev.claim}
+            </p>
+          </section>
+        )}
+
+        {ev && (
+          <section aria-labelledby="agent-comparison" className="space-y-4 border-y py-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 id="agent-comparison" className="text-base font-semibold">AI votes vs. checks alone</h3>
+              <div role="group" aria-label="Votes to compare" className="flex flex-wrap gap-1">
+                {["DeepSeek", "Jev", "Both votes"].map((label, index) => (
+                  <Button key={label} size="sm" className="min-h-11"
+                    variant={arm === index + 1 ? "default" : "outline"}
+                    aria-pressed={arm === index + 1} onClick={() => setArm(index + 1)}>
+                    {label}
+                  </Button>
+                ))}
+              </div>
+            </div>
+            <div aria-live="polite" className="space-y-3">
+              {pair.map((row, i) => {
+                const gap = i === 0 ? comparison.controlGap : comparison.candidateGap;
+                return (
+                  <div key={row.label} className="space-y-1">
+                    <div className="flex flex-wrap justify-between gap-x-3">
+                      <span className="font-medium">{row.label}</span>
+                      <span className="tnum text-muted-foreground">
+                        {row.cohort?.n ?? "—"} of {row.buys} BUY outcomes resolved at 21 days
+                        {gap != null && gap > 0 && ` · ${gap} more needed`}
+                      </span>
+                    </div>
+                    {row.cohort && (
+                      <progress aria-label={`${row.label} sample minimum`} className="block h-2 w-full accent-info"
+                        value={Math.min(row.cohort.n, BUY_SAMPLE_FLOOR)} max={BUY_SAMPLE_FLOOR} />
+                    )}
+                  </div>
+                );
+              })}
+              <p className="font-medium tnum">
+                {comparison.deltaPoints == null
+                  ? "Insufficient evidence to compare average net excess returns."
+                  : `Difference in average net excess return vs. checks alone: ${comparison.deltaPoints.toFixed(2)} percentage points.`}
+              </p>
+            </div>
+            <p className="max-w-prose leading-6 text-muted-foreground">
+              Bars track the minimum of {BUY_SAMPLE_FLOOR} resolved BUYs per group. The ledger also requires
+              50 resolved decisions that passed deterministic checks and 50 resolved Jev forecasts
+              ({ev.jev.n_resolved} so far). Groups can overlap. These averages cannot tell us how
+              much the votes helped or give a paired confidence interval.
             </p>
           </section>
         )}
@@ -404,9 +456,7 @@ export function EvidencePanel() {
                   <table className="w-full min-w-[30rem] border-collapse text-left">
                     <caption className="pb-2 pt-1 text-left leading-6 text-muted-foreground">
                       Resolved at 21 trading days, net of estimated costs, against the benchmark.
-                      {ev.enough_evidence
-                        ? ""
-                        : " Performance figures stay hidden until at least 50 decisions have resolved on each side of the threshold."}
+                      {" "}Figures require the ledger minimum and 50 resolved BUYs in that row.
                     </caption>
                     <thead>
                       <tr className="border-b text-xs text-muted-foreground">
@@ -422,10 +472,10 @@ export function EvidencePanel() {
                           <th scope="row" className="py-2.5 pr-3 font-normal leading-6">{row.label}</th>
                           <td className="whitespace-nowrap py-2.5 pr-3 leading-6 tnum">{row.cohort?.n ?? "—"}</td>
                           <td className="whitespace-nowrap py-2.5 pr-3 leading-6 tnum">
-                            {ev.enough_evidence ? pct(row.cohort?.hit_rate) : "—"}
+                            {ev.enough_evidence && row.cohort && row.cohort.n >= BUY_SAMPLE_FLOOR ? pct(row.cohort.hit_rate) : "—"}
                           </td>
                           <td className="whitespace-nowrap py-2.5 leading-6 tnum">
-                            {ev.enough_evidence ? signedPct(row.cohort?.mean_net_excess) : "—"}
+                            {ev.enough_evidence && row.cohort && row.cohort.n >= BUY_SAMPLE_FLOOR ? signedPct(row.cohort.mean_net_excess) : "—"}
                           </td>
                         </tr>
                       ))}
@@ -444,25 +494,12 @@ export function EvidencePanel() {
               <h3 id="evidence-calibration" className="text-sm font-semibold">
                 Jev forecast accuracy
               </h3>
-              {ev.jev.brier == null ? (
+              {!ev.enough_evidence || ev.jev.brier == null ? (
                 <div className="rounded-lg border border-dashed p-4">
                   <p className="max-w-prose leading-6 text-muted-foreground">
-                    No resolved Jev forecasts yet ({ev.jev.n_resolved} resolved). When forecasts
-                    resolve at 21 trading days, this section will show a Brier score (lower is
-                    better) against the base rate, with predicted-versus-actual bars by
-                    probability band.
+                    {ev.jev.n_resolved} Jev forecasts resolved. The Brier score and calibration
+                    chart require the ledger minimum and a recorded score.
                   </p>
-                  <div aria-hidden="true" className="mt-3 space-y-1.5">
-                    {["0–50%", "50–55%", "55–65%", "65–80%", "80–100%"].map((range) => (
-                      <div key={range} className="flex items-center gap-3">
-                        <span className="w-16 shrink-0 text-xs text-muted-foreground tnum">
-                          {range}
-                        </span>
-                        <span className="h-1.5 flex-1 rounded-full bg-muted" />
-                        <span className="text-xs text-muted-foreground tnum">n = 0</span>
-                      </div>
-                    ))}
-                  </div>
                 </div>
               ) : (
                 <>
@@ -479,7 +516,8 @@ export function EvidencePanel() {
                         </span>
                       </>
                     ) : null}
-                    .{ev.enough_evidence ? "" : " Too few resolved forecasts to claim calibration yet."}
+                    . The base rate comes from these same forecasts. Positive skill means lower
+                    squared error than that constant forecast on this sample.
                   </p>
                   {hasCalibration && (
                     <>

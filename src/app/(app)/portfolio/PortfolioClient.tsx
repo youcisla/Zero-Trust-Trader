@@ -85,7 +85,7 @@ export function PortfolioClient() {
       : "neutral";
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["paper-trades"],
-    queryFn: () => api<{ trades: PaperTrade[]; anonymous: boolean }>("/api/paper-trades"),
+    queryFn: () => api<{ trades: PaperTrade[]; anonymous: boolean; storage: "postgres" | "memory" }>("/api/paper-trades"),
     refetchInterval: 30_000,
   });
 
@@ -213,7 +213,11 @@ export function PortfolioClient() {
         <CardContent className="space-y-3 p-panel text-sm">
           <SectionHeader
             title="Paper trades (separate from eToro)"
-            description="Practice records kept by this app only. They are not eToro trades, no broker ever saw them, and they reset when the server restarts — they are not proof of anything yet."
+            description={data?.storage === "postgres"
+              ? data.anonymous ? "The persistent practice journal requires the configured operator account." : "PostgreSQL journal verified. These practice records never reach eToro."
+              : data?.storage === "memory"
+                ? "Practice records stay on this server instance and reset when it restarts. No broker receives them."
+                : "Practice records only. Storage status unavailable."}
           />
           {isLoading ? (
             <div role="status" aria-busy="true" className="space-y-2">
@@ -268,7 +272,7 @@ export function PortfolioClient() {
             </>
           ) : (
             <EmptyState title={data?.anonymous ? "Sign in to view session history" : "No paper trades yet"}>
-              Only practice records made during this signed-in session appear here. Guest records stay hidden.{" "}
+              {data?.storage === "postgres" ? "Only the configured operator can access stored practice records." : "Only practice records made during this signed-in session appear here. Guest records stay hidden."}{" "}
               <Link href={`/decide/${encodeURIComponent(ticker)}`} className="inline-flex min-h-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 Open the {ticker} decision page
               </Link>

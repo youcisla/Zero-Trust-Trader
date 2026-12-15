@@ -52,7 +52,7 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["paper-trades"],
-    queryFn: () => api<{ trades: PaperTrade[]; anonymous: boolean }>("/api/paper-trades"),
+    queryFn: () => api<{ trades: PaperTrade[]; anonymous: boolean; canWrite: boolean; storage: "memory" | "postgres" }>("/api/paper-trades"),
     refetchInterval: 30_000,
   });
   // Idempotency key is bound to the exact payload: a retry of the
@@ -103,7 +103,7 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
           : amt > MAX_EUR
             ? `Paper trades are capped at €${MAX_EUR} each. Lower the amount to record this one.`
             : null;
-  const canRecord = !amountError && confirm && !record.isPending;
+  const canRecord = data?.canWrite === true && !error && !amountError && confirm && !record.isPending;
   const editTicket = () => {
     setConfirm(false);
     setResult(null);
@@ -228,7 +228,7 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
           </Button>
           {!canRecord && !record.isPending && (
             <span className="text-data leading-5 text-muted-foreground">
-              {amountError ? "Fix the amount above to continue." : "Tick the box above to continue."}
+              {data?.canWrite === false ? "The persistent journal requires the configured operator account." : !data || error ? "Waiting for a verified practice journal." : amountError ? "Fix the amount above to continue." : "Tick the box above to continue."}
             </span>
           )}
         </div>
@@ -258,7 +258,7 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
         )}
         {data && data.trades.length === 0 && (
           <EmptyState title={data?.anonymous ? "Sign in to view session history" : "No paper trades yet"}>
-            History shows only practice records from this signed-in session. Guest records stay hidden.
+            {data?.storage === "postgres" ? "PostgreSQL practice history is restricted to the configured operator." : "History shows only practice records from this signed-in session. Guest records stay hidden."}
             Paper trades are practice records in this app only. They are not eToro trades, and a
             run of paper wins is not proof that a strategy works.
           </EmptyState>
