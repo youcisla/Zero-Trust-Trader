@@ -11,7 +11,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { readKeys } from "@/app/providers";
 import { useIsFetching, useQueryClient, useQuery } from "@tanstack/react-query";
-import { FlaskConical, RefreshCw, FileCheck2, Globe, Home, ListChecks, Moon, ShieldCheck, Sun, Wallet } from "lucide-react";
+import { PlayCircle, FlaskConical, RefreshCw, FileCheck2, Globe, Home, ListChecks, Moon, ShieldCheck, Sun, Wallet } from "lucide-react";
 import { api, type StatusResponse } from "@/lib/client";
 import { useUi } from "@/lib/store";
 import { Logo } from "./Logo";
@@ -254,13 +254,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     { label: "Markets", href: "/markets", match: (p) => p.startsWith("/markets"), icon: Globe },
     { label: "Research", href: `/research?ticker=${encodeURIComponent(ticker)}`, match: p => p === "/research", icon: FlaskConical },
     { label: "Decide", href: decideHref, match: (p) => p.startsWith("/decide"), icon: ListChecks },
+    { label: "Practice", href: `/practice?ticker=${encodeURIComponent(ticker)}`, match: p => p === "/practice", icon: PlayCircle },
     { label: "Portfolio", href: "/portfolio", match: (p) => p.startsWith("/portfolio"), icon: Wallet },
     { label: "Track record", href: "/evidence", match: (p) => p.startsWith("/evidence"), icon: FileCheck2 },
     { label: "Safety", href: "/risk", match: (p) => p.startsWith("/risk"), icon: ShieldCheck },
   ];
-  // Mobile bottom nav: five destinations; Risk stays reachable from the
-  // header link and the footer so the bar never crowds.
-  const mobileNav = nav.filter((item) => item.label !== "Track record" && item.label !== "Research");
+  // Keep the five research steps within thumb reach.
+  const mobileNav = nav.filter((item) => ["Today","Markets","Research","Decide","Practice"].includes(item.label));
 
   return (
     <div className="min-h-dvh">
@@ -271,7 +271,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         Skip to main content
       </a>
 
-      <aside className="hidden items-center gap-3 border-b bg-card px-3 py-2 lg:flex">
+      <aside className="hidden fixed inset-y-0 left-0 z-30 w-48 flex-col gap-8 overflow-y-auto border-r bg-card px-3 py-6 xl:flex">
         <Link
           href="/"
           aria-label="Zero-Trust Trader — Overview"
@@ -281,7 +281,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <span className="text-base font-semibold leading-tight tracking-tight">Zero-Trust Trader</span>
         </Link>
         <nav aria-label="Main" className="flex-1">
-          <ul className="flex items-center gap-1">
+          <ul className="space-y-1">
             {nav.map((item) => {
               const active = item.match(pathname);
               return (
@@ -289,9 +289,9 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <Link
                     href={item.href}
                     aria-current={active ? "page" : undefined}
-                    className={`flex min-h-11 items-center gap-1.5 rounded-md border-b-2 px-2 text-sm motion-safe:transition-colors motion-safe:duration-150 ${focusRing} ${
+                    className={`flex min-h-11 items-center gap-3 rounded-sm border-l-2 px-3 text-sm motion-safe:transition-colors motion-safe:duration-150 ${focusRing} ${
                       active
-                        ? "border-accent bg-secondary font-semibold text-foreground"
+                        ? "border-accent bg-accent/10 font-semibold text-accent"
                         : "border-transparent font-medium text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
                     }`}
                   >
@@ -309,9 +309,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         <p className="sr-only">
           Real account · read-only · Demo account · optional · Paper trading · no real orders
         </p>
+        <div className="border-t pt-4 text-xs text-muted-foreground"><span className="block font-mono text-lg text-foreground">{ticker}</span>Paper trading · no real orders</div>
       </aside>
 
-      <div className="flex min-h-dvh min-w-0 flex-col">
+      <div className="flex min-h-dvh min-w-0 flex-col xl:ml-48">
         <header className="sticky top-0 z-40 border-b border-border bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur-sm">
           <div className="flex flex-wrap items-start gap-2 sm:flex-nowrap sm:items-center">
             <div className="min-w-0 flex-1">
@@ -367,9 +368,17 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Button>
             </div>
           </div>
+          <nav aria-label="Account and safety" className="flex justify-around border-t text-sm xl:hidden">
+            {nav.filter(item => !mobileNav.includes(item)).map(item => (
+              <Link key={item.href} href={item.href} aria-current={item.match(pathname) ? "page" : undefined}
+                className="flex min-h-11 items-center gap-1 px-1 text-muted-foreground aria-[current=page]:text-accent">
+                <item.icon className="size-4" aria-hidden="true" />{item.label}
+              </Link>
+            ))}
+          </nav>
         </header>
 
-        <main id="main" className="mx-auto w-full max-w-[1600px] flex-1 space-y-4 px-4 py-4 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:pb-10"
+        <main id="main" className="mx-auto w-full max-w-[1600px] flex-1 space-y-4 px-4 py-4 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 xl:pb-10"
         >
           {connectMsg && (
             <div
@@ -430,7 +439,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
 
       <nav
-        className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] lg:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] xl:hidden"
         aria-label="Main"
       >
         <ul className="flex justify-around">

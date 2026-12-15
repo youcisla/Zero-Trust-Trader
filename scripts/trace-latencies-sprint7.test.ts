@@ -148,8 +148,9 @@ test("S7 TRACE: decision route wires measured latencies + sanitised request_id i
     "measureLeg(async () => {", // scan leg
     "measureLeg(() => getFundamentals(ticker, category))",
     "measureLeg(() => newsFor(ticker, 5))",
-    "measureLeg(() => deepseekVerdict(context",
-    "measureLeg(() => jevVerdict(context",
+    "const leg = await measureLeg(call)",
+    'observe("deepseek", () => deepseekVerdict(context',
+    'observe("jev", () => jevVerdict(context',
   ]) {
     assert.ok(route.includes(timed), `route times leg: ${timed}`);
   }

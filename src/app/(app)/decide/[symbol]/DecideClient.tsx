@@ -121,7 +121,8 @@ export function DecideClient({ symbol }: { symbol: string }) {
           onSelectSymbol={(t) => router.push(`/decide/${encodeURIComponent(t)}`)}
           onDecisionChange={setDecision}
         />
-        <aside className="space-y-4 rounded-lg border p-panel text-sm leading-6">
+        <aside className="space-y-4 border-y py-4 text-sm leading-6">
+          <Link className="inline-flex min-h-11 items-center text-accent underline underline-offset-4" href={`/practice?ticker=${encodeURIComponent(symbol)}`}>Practice with {symbol}</Link>
           <h2 className="font-semibold">Risk veto</h2>
           {risks.length ? risks.map((g) => (
             <details key={g.id} open={gateState(g) === "blocked"}>

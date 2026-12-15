@@ -14,7 +14,7 @@ test("research: Next.js pinned on 16.5.x security line (exact, no range)", () =>
 test("research: DeepSeek cohort split recorded, alias documented", () => {
   assert.equal(DEEPSEEK_MODEL, "deepseek-flash"); // deepseek-chat retired 2026-07-24
   assert.match(DEEPSEEK_COHORT, /1214/);
-  assert.match(DEEPSEEK_PROMPT_VERSION, /1214-cohort/);
+  assert.match(DEEPSEEK_PROMPT_VERSION, /^deepseek-prompt-(v5-1214-cohort|v6-evidence)$/);
 });
 
 test("research: no tool/computer-use in AI vote requests", () => {

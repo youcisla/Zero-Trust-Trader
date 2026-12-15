@@ -176,6 +176,14 @@ for (const journey of plan.filter((j) => j.run)) {
         if (!(await evaluate("document.body?.innerText.includes('Checking trading status')"))) break;
         await sleep(150);
       }
+      const ready = journey.id === "guest-research" ? '[aria-label="Simulation results"]'
+        : journey.id === "guest-practice" ? '[aria-label="Practice events"]' : null;
+      if (ready) {
+        for (let attempt = 0; attempt < 50; attempt++) {
+          if (await evaluate("!!document.querySelector(" + JSON.stringify(ready) + ")")) break;
+          await sleep(200);
+        }
+      }
       const text = await evaluate("document.body ? document.body.innerText : ''");
       fails.push(...checkPageText(journey, text));
       // a11y: real axe-core if supplied, else the labelled lite subset.
@@ -225,6 +233,13 @@ for (const journey of plan.filter((j) => j.run)) {
         }
       }
       if (journey.id === "guest-home") {
+        const watch = 'main details input[type="checkbox"]';
+        await evaluate("document.querySelector(" + JSON.stringify(watch) + ").click()");
+        await sleep(120);
+        if (await evaluate("!!document.querySelector('[aria-label=Watchlist]') || JSON.parse(localStorage.getItem('desk-layout-v1')).watch !== false"))
+          fails.push("Watchlist preference failed");
+        await evaluate("document.querySelector(" + JSON.stringify(watch) + ").click()");
+        await sleep(120);
         for (const period of [50, 200]) {
           const toggle = `[...document.querySelectorAll('#chart button')].find(b => b.textContent.trim() === 'EMA ${period}')`;
           await evaluate(toggle + "?.click()");
@@ -234,6 +249,25 @@ for (const journey of plan.filter((j) => j.run)) {
         }
         if (!(await evaluate(`document.querySelector('main a[href="/decide/AAPL"]') !== null`)))
           fails.push("Watchlist selection did not update the decision link");
+      }
+      if (journey.id === "guest-practice") {
+        for (const action of ["Buy", "Step one bar"]) {
+          await evaluate(`[...document.querySelectorAll("main button")].find(b => b.textContent.trim() === "${action}")?.click()`);
+          await sleep(120);
+        }
+        if (!(await evaluate(`document.querySelector('[aria-label="Practice events"]')?.innerText.includes('fee 1.00')`)))
+          fails.push("SPY simulated buy did not fill on next bar");
+      }
+      if (journey.id === "guest-research") {
+        if (!(await evaluate(`!!document.querySelector('[aria-label="Simulation results"]')`)))
+          fails.push("SPY replay failed");
+        await evaluate("document.querySelector('#research-symbol').select()");
+        await page("Input.insertText", {text: "Micros"});
+        await sleep(150);
+        for (const type of ["keyDown","keyUp"]) await page("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+        await sleep(750);
+        if (!(await evaluate("document.querySelector('#research-symbol').value === 'MSFT'")))
+          fails.push("Symbol completion failed");
       }
       if (journey.id === "guest-decide-aapl") {
         await evaluate(`[...document.querySelectorAll('#practice button')].find(b => b.textContent.includes('Open paper ticket for AAPL'))?.click()`);

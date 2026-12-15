@@ -17,11 +17,11 @@ export const metadata: Metadata = pageMetadata({
  *  people who already have. */
 export default function LoginPage() {
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center gap-6 px-4 py-8 sm:py-12">
-      <section aria-labelledby="login-value" className="space-y-2 text-center">
+    <main className="mx-auto flex min-h-dvh w-full max-w-6xl flex-col justify-center gap-6 lg:grid lg:grid-cols-2 lg:items-center lg:gap-12 px-4 py-8 sm:py-12">
+      <section aria-labelledby="login-value" className="space-y-5 lg:self-end">
         <h1
           id="login-value"
-          className="text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl"
+          className="text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-4xl lg:text-5xl"
         >
           Your eToro account, shown with the evidence. Nothing traded for you.
         </h1>
@@ -31,12 +31,12 @@ export default function LoginPage() {
         </p>
       </section>
 
-      <div>
+      <div className="lg:row-span-2">
         <ConnectErrorBanner />
         <LoginPortal />
       </div>
 
-      <section aria-labelledby="after-connecting" className="space-y-3">
+      <section aria-labelledby="after-connecting" className="space-y-3 lg:self-start">
         <h2 id="after-connecting" className="text-base font-semibold tracking-tight">
           What you will see after connecting
         </h2>
