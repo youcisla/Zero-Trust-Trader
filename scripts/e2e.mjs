@@ -171,6 +171,11 @@ for (const journey of plan.filter((j) => j.run)) {
       const nav = await page("Page.navigate", { url: `${base}${journey.path}` });
       if (nav.errorText) fails.push(`navigation: ${nav.errorText}`);
       await loaded; await sleep(1200); // settle: fonts, first data paint
+      // Wait for the first status response on cold starts, retaining all assertions.
+      for (let attempt = 0; attempt < 20; attempt++) {
+        if (!(await evaluate("document.body?.innerText.includes('Checking trading status')"))) break;
+        await sleep(150);
+      }
       const text = await evaluate("document.body ? document.body.innerText : ''");
       fails.push(...checkPageText(journey, text));
       // a11y: real axe-core if supplied, else the labelled lite subset.
@@ -218,6 +223,16 @@ for (const journey of plan.filter((j) => j.run)) {
         if (!(await evaluate(control + '?.getAttribute("aria-pressed") === "true"'))) {
           fails.push("Selection failed: " + label);
         }
+      }
+      if (journey.id === "guest-home") {
+        if (!(await evaluate(`document.querySelector('main a[href="/decide/AAPL"]') !== null`)))
+          fails.push("Watchlist selection did not update the decision link");
+      }
+      if (journey.id === "guest-decide-aapl") {
+        await evaluate(`[...document.querySelectorAll('#practice button')].find(b => b.textContent.includes('Open paper ticket for AAPL'))?.click()`);
+        await sleep(350);
+        if (!(await evaluate("Boolean(document.querySelector('#practice input'))")))
+          fails.push("Paper ticket did not open for AAPL");
       }
       for (const e of pageErrors) fails.push(`pageerror: ${String(e).slice(0, 200)}`);
       results.push({ journey: journey.id, state: journey.state, viewport: vp.id,

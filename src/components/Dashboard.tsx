@@ -18,6 +18,7 @@ import { PageHeader } from "./ui/page-header";
 import { SectionHeader } from "./ui/section-header";
 import { Stat } from "./ui/stat";
 import { StatusPill } from "./ui/status-pill";
+import { Watchlist } from "./Watchlist";
 import { HeroChart } from "./HeroChart";
 import { usePortfolio } from "./PortfolioPanel";
 import { AccountToggle } from "./AccountToggle";
@@ -44,7 +45,6 @@ export default function Dashboard() {
     refetchStatus,
   } = usePortfolio();
   const setAccount = useUi((s) => s.setAccount);
-  const setTicker = useUi((s) => s.setTicker);
   const ticker = useUi((s) => s.ticker);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -215,9 +215,9 @@ export default function Dashboard() {
     exceptions.push(`Status is stale${statusAt > 0 ? ` (last known from ${new Date(statusAt).toLocaleTimeString()})` : ""}, so connection, AI, emergency-stop and live-trading state on this page may be out of date.`);
   }
   if (scanError) {
-    exceptions.push("The market scan could not be loaded. Nothing below invents prices while it is unavailable.");
+    exceptions.push("The market scan is unavailable. Chart and watchlist prices load separately.");
   }
-  const attentionItems = [...criticalExceptions, ...exceptions];
+  const attentionItems = exceptions;
 
   const connected = Boolean(status?.connected) && !statusMismatch;
 
@@ -257,7 +257,7 @@ export default function Dashboard() {
     <div className="space-y-5">
       <PageHeader
         title="Today"
-        description="Review price history and risk before opening a paper ticket."
+        actions={<Link href={decideHref} className="inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-5 text-sm font-semibold text-accent-foreground">Review {ticker} &rarr;</Link>}
         meta={
           <span>
             Not financial advice. You can lose money.
@@ -266,6 +266,15 @@ export default function Dashboard() {
         }
       />
 
+      {criticalExceptions.length > 0 && (
+        <div role="alert" className="border-l-2 border-warn bg-warn/10 px-4 py-2 text-sm">
+          {criticalExceptions.map(message => <p key={message}>{message}</p>)}
+        </div>
+      )}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0 max-lg:order-last"><HeroChart /></div>
+        <Watchlist />
+      </div>
       <div className="grid gap-4 xl:grid-cols-2">
       <section aria-labelledby="home-answer">
         <SectionHeader id="home-answer" title="Right now" />
@@ -302,18 +311,6 @@ export default function Dashboard() {
 
       </div>
 
-      <nav aria-label="Chart shortcuts" className="flex flex-wrap items-center gap-1 border-y border-border py-1">
-        <span className="mr-3 text-sm font-medium">Quick chart</span>
-        {["SPY", "QQQ", "AAPL", "MSFT", "NVDA", "BTC-USD"].map((symbol) => (
-          <button key={symbol} type="button" aria-pressed={ticker === symbol}
-            onClick={() => setTicker(symbol)}
-            className="min-h-11 rounded px-3 font-mono text-sm hover:bg-secondary aria-pressed:bg-accent aria-pressed:text-accent-foreground">
-            {symbol}
-          </button>
-        ))}
-        <Link href="/markets" className="ml-auto inline-flex min-h-11 items-center px-2 text-sm underline underline-offset-4">All markets</Link>
-      </nav>
-
       <section aria-labelledby="home-market">
         <SectionHeader
           id="home-market"
@@ -327,12 +324,9 @@ export default function Dashboard() {
             ) : null
           }
         />
-        <div className="grid gap-4 lg:grid-cols-4">
-          <div className="space-y-3 lg:col-span-3">
-            <HeroChart />
-          </div>
+        <div>
           <Card className="lg:col-span-1">
-            <CardContent className="space-y-5 p-panel">
+            <CardContent className="grid gap-4 p-panel sm:grid-cols-2 lg:grid-cols-4">
               <Stat label="Available" value={countLabel(available)} hint={scan ? "markets priced in the latest scan" : "coverage, not a live price for every symbol"} />
               <Stat label="Unavailable" value={countLabel(unavailable)} />
               <Stat label="Scanned" value={countLabel(scanned)} />

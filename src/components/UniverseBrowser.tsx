@@ -1,18 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useWatchlist } from "@/lib/watchlist";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDownRight, ArrowUpRight, Search, TriangleAlert, X } from "lucide-react";
-import { api } from "@/lib/client";
+import { Star, ChartLine, ArrowDownRight, ArrowUpRight, Search, TriangleAlert, X } from "lucide-react";
+import { api, type HistoryResponse } from "@/lib/client";
 import type { ScanRow } from "@/lib/types";
 import { useUi } from "@/lib/store";
 import { fmtPct } from "@/lib/utils";
 import { Card } from "./ui/card";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
-import { SectionHeader } from "./ui/section-header";
 import { friendlyError } from "./format";
 import { EmptyState, ErrorBanner, LoadingState } from "./ui/states";
 import { Skeleton } from "./ui/skeleton";
@@ -57,8 +56,42 @@ function SignedPct({ value, arrow = false }: { value: number | null | undefined;
   );
 }
 
+function MarketPreview({ ticker }: { ticker: string }) {
+  const { data, error, refetch } = useQuery({
+    queryKey: ["history", ticker, "1Y"],
+    queryFn: () => api<HistoryResponse>(`/api/history?ticker=${encodeURIComponent(ticker)}&timeframe=1Y`),
+    staleTime: 60_000,
+  });
+  const bars = data?.candles ?? [];
+  const closes = bars.map(bar => bar.close);
+  const low = Math.min(...closes);
+  const high = Math.max(...closes);
+  const date = (time: number) => new Date(time * 1000).toISOString().slice(0, 10);
+  return (
+    <div className="sticky left-2 w-[min(70vw,42rem)] space-y-2 py-3 text-xs">
+      <strong>{ticker} · 1Y · Delayed closes ({data?.currency ?? "—"})</strong>
+      {error ? <ErrorBanner message="Price history unavailable." onRetry={() => refetch()} /> :
+        !data ? <LoadingState label="Fetching price history"><Skeleton className="h-28 w-full" /></LoadingState> :
+        bars.length < 2 ? <p>Too few closes to chart.</p> : (
+          <>
+            <svg viewBox="0 0 600 100" preserveAspectRatio="none" className="h-28 w-full border-y" role="img"
+              aria-label={`Closes by trading bar from ${closes[0]} to ${closes.at(-1)}`}>
+              <polyline stroke="currentColor" fill="none" strokeWidth="1.5" vectorEffect="non-scaling-stroke"
+                points={closes.map((c, i) => `${600*i/(bars.length-1)},${high === low ? 50 : 96-92*(c-low)/(high-low)}`).join(" ")} />
+            </svg>
+            <p className="tnum flex flex-wrap justify-between gap-2">
+              <span>{date(bars[0].time)} to {date(bars[bars.length-1].time)}</span>
+              <span>{bars.length} bars · Low {low} · High {high}</span>
+            </p>
+          </>
+        )}
+    </div>
+  );
+}
+
 export function UniverseBrowser() {
-  const router = useRouter();
+  const { symbols, toggle } = useWatchlist();
+  const [preview, setPreview] = useState<string | null>(null);
   const setTicker = useUi((s) => s.setTicker);
   const ticker = useUi((s) => s.ticker);
   const [q, setQ] = useState("");
@@ -97,10 +130,7 @@ export function UniverseBrowser() {
     refetchInterval: 60_000,
   });
 
-  const pick = (symbol: string) => {
-    setTicker(symbol);
-    router.push(`/decide/${encodeURIComponent(symbol)}`);
-  };
+  const pick = (symbol: string) => setPreview(current => current === symbol ? null : symbol);
 
   const clearSearch = () => {
     setQ("");
@@ -144,21 +174,25 @@ export function UniverseBrowser() {
   }
 
   return (
-    <Card id="universe" className="space-y-4 p-panel">
-      <SectionHeader
-        title="Market screener"
-        description="Search by name or ticker. Open a symbol to review its chart, risk checks and paper ticket."
-      />
+    <Card id="universe" className="space-y-2 p-3 sm:p-4">
+      <div className="flex flex-wrap items-center gap-2 border-b pb-2">
+        <h2 className="mr-auto text-base font-semibold">Market screener</h2>
+        <span className="tnum text-xs text-muted-foreground">Watchlist {symbols.length}/10</span>
+        {symbols.map(symbol => (
+          <Link className="rounded border px-2 py-1 font-mono text-xs hover:bg-secondary" key={symbol}
+            href={"/decide/"+encodeURIComponent(symbol)}>{symbol}</Link>
+        ))}
+      </div>
       {data && (
         <p className="flex flex-wrap gap-x-3 gap-y-1 text-caption leading-relaxed text-muted-foreground">
           <span><span className="tnum font-medium text-foreground">{data.universe_total.toLocaleString()}</span> symbols catalogued</span>
-          <span>Prices: Yahoo Finance delayed closes, refreshed every 60s</span>
+          <span>Delayed Yahoo closes. Checked every minute, cached for up to 5 minutes.</span>
           <span className={data.available < data.scanned ? "text-warn" : ""}>Prices available for <span className="tnum">{data.available} of {data.scanned}</span> on this page</span>
           <span>Fetched <time dateTime={data.as_of}>{new Date(data.as_of).toLocaleString()}</time></span>
           <span aria-live="polite">{isFetching && !isLoading ? "Refreshing…" : ""}</span>
         </p>
       )}
-      <div className="space-y-4">
+      <div className="space-y-2">
         <form
           className="flex flex-wrap items-end gap-2"
           role="search"
@@ -214,7 +248,7 @@ export function UniverseBrowser() {
             </select>
           </div>
         </form>
-        <p id="universe-q-hint" className="hidden text-xs text-muted-foreground sm:block">
+        <p id="universe-q-hint" className="sr-only">
           Press / to focus search, Enter to search and Escape to clear.
         </p>
 
@@ -226,7 +260,7 @@ export function UniverseBrowser() {
               size="sm"
               className="min-h-11 px-3 text-[13px] transition-[background-color,color,box-shadow] motion-reduce:transition-none"
               aria-pressed={category === id}
-              variant={category === id ? "default" : "outline"}
+              variant={category === id ? "default" : "ghost"}
               onClick={() => { setCategory(id); setPage(1); }}
               onKeyDown={(e) => onTabKeyDown(e, index)}
             >
@@ -309,7 +343,7 @@ export function UniverseBrowser() {
             aria-label="Market universe table"
             aria-busy={isFetching}
           >
-            <table className="data-table w-full min-w-[44rem]">
+            <table className="data-table w-full min-w-[44rem] [&_td]:py-1 [&_td]:px-2 [&_th]:px-2">
               <caption className="sr-only">
                 Market symbols, page {data.page} of {data.pages}, {data.total.toLocaleString()} matching symbols.
                 Prices are delayed closes from Yahoo Finance. Activate a symbol to open its decision page.
@@ -329,13 +363,25 @@ export function UniverseBrowser() {
               <tbody>
                 {visible.map((r) => {
                   const selected = ticker === r.ticker;
+                  const watched = symbols.includes(r.ticker);
+                  const expanded = preview === r.ticker;
                   return (
+                    <Fragment key={r.ticker}>
                     <tr
-                      key={r.ticker}
                       onClick={() => pick(r.ticker)}
                       className={`cursor-pointer motion-safe:transition-colors hover:bg-secondary/50 focus-within:bg-secondary/50 ${selected ? "bg-secondary/80" : ""}`}
                     >
-                      <td className={`sticky left-0 max-w-36 border-r ${selected ? "bg-secondary shadow-[inset_3px_0_0_var(--accent)]" : "bg-card"}`}>
+                      <td className={`sticky left-0 whitespace-nowrap border-r ${selected ? "bg-secondary shadow-[inset_3px_0_0_var(--accent)]" : "bg-card"}`}>
+                        <button className="inline-flex size-9 items-center justify-center rounded hover:bg-secondary disabled:opacity-40"
+                          disabled={!watched && symbols.length >= 10}
+                          aria-label={"Watch "+r.ticker} aria-pressed={watched}
+                          onClick={e => { e.stopPropagation(); toggle(r.ticker); }}>
+                          <Star aria-hidden="true" className={watched ? "size-4 fill-current text-warn" : "size-4 text-muted-foreground"} />
+                        </button>
+                        <button aria-label={"Preview "+r.ticker+" history"} aria-expanded={expanded}
+                          className="mr-1 inline-flex size-9 items-center justify-center rounded hover:bg-secondary aria-expanded:bg-secondary">
+                          <ChartLine aria-hidden="true" className="size-4" />
+                        </button>
                         <Link
                           href={`/decide/${encodeURIComponent(r.ticker)}`}
                           onClick={(e) => { e.stopPropagation(); setTicker(r.ticker); }}
@@ -385,6 +431,10 @@ export function UniverseBrowser() {
                         </td>
                       )}
                     </tr>
+                    {expanded && <tr><td colSpan={8} className="bg-muted/40">
+                      <MarketPreview ticker={r.ticker} />
+                    </td></tr>}
+                    </Fragment>
                   );
                 })}
               </tbody>

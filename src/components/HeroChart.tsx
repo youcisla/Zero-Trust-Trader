@@ -6,8 +6,7 @@
 // the user's zoom/pan survives the 60s poll (fitContent only on symbol or
 // timeframe change).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { api, type HistoryResponse } from "@/lib/client";
+import { useHistory } from "@/lib/use-history";
 import { useUi, type Timeframe } from "@/lib/store";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
@@ -83,14 +82,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
     else setSymbolInput(ticker);
   };
 
-  const { data, isLoading, error, refetch, isFetching } = useQuery({
-    queryKey: ["history", ticker, timeframe],
-    queryFn: () => api<HistoryResponse>(`/api/history?ticker=${encodeURIComponent(ticker)}&timeframe=${timeframe}`),
-    // MAX/5Y are decades of daily/weekly bars that change once a day —
-    // do not refetch them every minute.
-    refetchInterval: timeframe === "1D" || timeframe === "1W" ? 30_000 : timeframe === "MAX" || timeframe === "5Y" ? false : 60_000,
-    staleTime: timeframe === "MAX" || timeframe === "5Y" ? 10 * 60_000 : 30_000,
-  });
+  const { data, isLoading, error, refetch, isFetching } = useHistory(ticker, timeframe);
   const candles = useMemo(() => data?.candles ?? [], [data]);
   const renderCandles = useMemo(() => downsampleForRender(candles), [candles]);
   const risk = useMemo(() => windowRisk(candles), [candles]);

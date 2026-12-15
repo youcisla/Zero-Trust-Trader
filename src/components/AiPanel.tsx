@@ -57,6 +57,7 @@ export function AiPanel({ symbol, onSelectSymbol, onDecisionChange }: { symbol?:
     setDecision((d) => (d && d.ticker !== ticker ? null : d));
   }
   const ask = useMutation({
+    onMutate: () => setDecision(null),
     mutationFn: (t: string) => api<Decision>(`/api/decision?ticker=${encodeURIComponent(t)}`),
     // Only the verdict for the ticker that was actually asked about is
     // stored; a mismatched payload is dropped, never relabelled.
@@ -161,7 +162,7 @@ export function AiPanel({ symbol, onSelectSymbol, onDecisionChange }: { symbol?:
         )}
         {ask.isPending && (
           <p className="text-sm leading-6 text-muted-foreground" role="status">
-            Running the safety checks and collecting both AI votes for {ask.variables ?? ticker}…
+            Checking {ask.variables ?? ticker}… AI votes run only if the initial checks pass.
           </p>
         )}
 
