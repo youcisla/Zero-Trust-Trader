@@ -8,6 +8,7 @@ const eslintConfig = [
     // Next 16.5 / react-hooks v7 new rules: warn (not error) until the
     // flagged effects/refs are refactored with browser verification;
     // tracked as Sprint 6 follow-up, not silently disabled.
+    files: ["**/*.{js,jsx,ts,tsx,mjs,mts,cts}"],
     rules: {
       "react-hooks/set-state-in-effect": "warn",
       "react-hooks/immutability": "warn",
@@ -16,8 +17,14 @@ const eslintConfig = [
     },
   },
   {
+    // The legacy dashboard test runs directly in Node's CommonJS loader.
+    files: ["dashboard/tests/**/*.cjs"],
+    rules: { "@typescript-eslint/no-require-imports": "off" },
+  },
+  {
     ignores: [
       "node_modules/**",
+      "dashboard/web/vendor/*.min.js",
       ".next/**",
       "out/**",
       "build/**",

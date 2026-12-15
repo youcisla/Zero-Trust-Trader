@@ -217,5 +217,5 @@ export const AXE_CORE_SOURCE = `window.axe.run(document, {
   runOnly: { type: "tag", values: ["wcag2a","wcag2aa","wcag21a","wcag21aa","wcag22aa"] },
   resultTypes: ["violations"],
 }).then(r => r.violations.map(v => ({
-  rule: v.id, impact: v.impact, detail: v.help + " (" + v.nodes.length + " node(s))",
+  rule: v.id, impact: v.impact, detail: v.help + " (" + v.nodes.length + " node(s)) " + v.nodes[0]?.target.join(" "),
 })))`;
