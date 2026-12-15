@@ -9,7 +9,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint",
+    "lint": "eslint --max-warnings=0",
     "typecheck": "tsc --noEmit",
     "test": "node --import ./scripts/test-register.mjs --test scripts/*.test.ts && node --import ./scripts/test-register.mjs scripts/test-callback.ts",
     "smoke": "node scripts/smoke.mjs",

@@ -9,7 +9,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { readKeys } from "@/app/providers";
+import { readKeys, useHydrated } from "@/app/providers";
 import { useIsFetching, useQueryClient, useQuery } from "@tanstack/react-query";
 import { PlayCircle, FlaskConical, RefreshCw, FileCheck2, Globe, Home, ListChecks, Moon, ShieldCheck, Sun, Wallet } from "lucide-react";
 import { api, type StatusResponse } from "@/lib/client";
@@ -32,8 +32,7 @@ const focusRing =
 export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/";
   const router = useRouter();
-  const [connectMsg, setConnectMsg] = useState<string | null>(null);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useHydrated();
   const [now, setNow] = useState(() => Date.now());
   const hydrateAccount = useUi((s) => s.hydrateAccount);
   const seedAccountFromSession = useUi((s) => s.seedAccountFromSession);
@@ -41,7 +40,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const setTheme = useUi((s) => s.setTheme);
   const ticker = useUi((s) => s.ticker);
   const account = useUi((s) => s.account);
-  const setAccount = useUi((s) => s.setAccount);
 
   const { data: status, error: statusError, dataUpdatedAt: statusAt } = useQuery({
     queryKey: ["status"],
@@ -139,7 +137,6 @@ export function AppShell({ children }: { children: ReactNode }) {
     });
 
   useEffect(() => {
-    setMounted(true);
     hydrateAccount();
   }, [hydrateAccount]);
 
@@ -204,46 +201,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       }
       return;
     }
-    if (q.get("connected") === "1") {
-      // The URL alone proves nothing: a crafted link must not fake a
-      // connection or flip the persisted account. Wait for a fresh
-      // server status poll, and only confirm when its one validated
-      // account agrees. A stale read waits for the next poll instead
-      // of confirming from last-known state.
-      if (!status || statusStale) return;
-      const landed = q.get("account");
-      if (statusMismatch) {
-        setConnectMsg(
-          "Account mismatch: the status check did not return one consistent Real or Demo account, so the connection could not be confirmed and no account label was guessed. Sign in again if this persists.",
-        );
-        window.history.replaceState(null, "", window.location.pathname + window.location.hash);
-        return;
-      }
-      const confirmed =
-        status.connected &&
-        (landed === "real" || landed === "demo") &&
-        connectionAccount === landed;
-      if (!confirmed) {
-        window.history.replaceState(null, "", window.location.pathname + window.location.hash);
-        return;
-      }
-      setAccount(landed);
-      setConnectMsg(
-        landed === "demo"
-          ? "Connected to eToro. You are viewing your optional Demo account. Real is the default view in the toggle."
-          : "Connected to eToro. Your Real balance and trades are on the Portfolio page, read-only. Demo is optional there.",
-      );
-    } else if (q.get("error")) {
-      // Same detail line as /login, sanitised the same way. The whole
-      // query string is stripped below, provider text included.
-      const detail = providerErrorLine(q.get("provider_error"), q.get("provider_detail"));
-      const base = CONNECT_ERRORS[q.get("error") ?? ""] ?? "Connecting to eToro failed. Please try again.";
-      setConnectMsg(detail ? `${base} ${detail}` : base);
-    } else {
-      return;
-    }
-    window.history.replaceState(null, "", window.location.pathname + window.location.hash);
-  }, [pathname, router, setAccount, status, statusStale, statusMismatch, connectionAccount]);
+  }, [pathname, router]);
 
   const client = useQueryClient();
   const reads = { predicate: (q: { queryKey: readonly unknown[] }) => readKeys.has(String(q.queryKey[0])) };
@@ -381,21 +339,8 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <main id="main" className="mx-auto w-full max-w-[1600px] flex-1 space-y-4 px-4 py-4 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 xl:pb-10"
         >
-          {connectMsg && (
-            <div
-              role="status"
-              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border bg-card px-4 py-2 text-sm"
-            >
-              <p className="min-w-0 py-1.5 leading-relaxed">{connectMsg}</p>
-              <button
-                type="button"
-                className={`min-h-11 shrink-0 rounded-md px-3 font-medium underline underline-offset-4 hover:no-underline ${focusRing}`}
-                onClick={() => setConnectMsg(null)}
-              >
-                Dismiss
-              </button>
-            </div>
-          )}
+          {mounted && <ConnectionNotice key={pathname} fresh={fresh} connected={status?.connected === true}
+            mismatch={statusMismatch} account={connectionAccount} />}
           {children}
           <footer className="space-y-3 border-t border-border pt-4 text-center text-xs text-muted-foreground">
             <nav aria-label="Footer" className="flex flex-wrap justify-center gap-x-2 gap-y-1">
@@ -465,6 +410,58 @@ export function AppShell({ children }: { children: ReactNode }) {
           })}
         </ul>
       </nav>
+    </div>
+  );
+}
+
+function ConnectionNotice({ fresh, connected, mismatch, account }: {
+  fresh: boolean; connected: boolean; mismatch: boolean; account: string | null;
+}) {
+  const [landing] = useState(() => {
+    const q = new URLSearchParams(window.location.search);
+    const error = q.get("error");
+    const detail = providerErrorLine(q.get("provider_error"), q.get("provider_detail"));
+    const base = error ? CONNECT_ERRORS[error] ?? "Connecting to eToro failed. Please try again." : null;
+    return {
+      success: q.get("connected") === "1", requested: q.get("account"),
+      failure: base && detail ? `${base} ${detail}` : base,
+    };
+  });
+  const [dismissed, dismiss] = useState(false);
+  const selected = useUi(s => s.account);
+  const landed = landing.requested;
+  const confirmed = fresh && connected && !mismatch &&
+    (landed === "real" || landed === "demo") && landed === account;
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (landing.success) {
+      if (!fresh || q.get("connected") !== "1") return;
+      if (confirmed) useUi.getState().setAccount(landed);
+    } else if (!q.get("error")) return;
+    window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+  }, [landing.success, fresh, confirmed, landed]);
+
+  if (dismissed) return null;
+  const connectMsg = !landing.success ? landing.failure : !fresh ? null :
+    mismatch ? "Account mismatch: the status check did not return one consistent Real or Demo account, so the connection could not be confirmed and no account label was guessed. Sign in again if this persists." :
+    !confirmed || selected !== landed ? null :
+      landed === "demo"
+        ? "Connected to eToro. You are viewing your optional Demo account. Real is the default view in the toggle."
+        : "Connected to eToro. Your Real balance and trades are on the Portfolio page, read-only. Demo is optional there.";
+  if (!connectMsg) return null;
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border bg-card px-4 py-2 text-sm"
+    >
+      <p className="min-w-0 py-1.5 leading-relaxed">{connectMsg}</p>
+      <button
+        type="button"
+        className={`min-h-11 shrink-0 rounded-md px-3 font-medium underline underline-offset-4 hover:no-underline ${focusRing}`}
+        onClick={() => dismiss(true)}
+      >
+        Dismiss
+      </button>
     </div>
   );
 }

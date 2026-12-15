@@ -7,20 +7,15 @@
 import Link from "next/link";
 import { useEffect, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Check, Globe, ListChecks, Lock, ShieldCheck, TriangleAlert, X } from "lucide-react";
+import { Check, Lock, ShieldCheck, TriangleAlert, X } from "lucide-react";
 import {
-  AUTH_STEPS,
   CONNECT_CAN,
   CONNECT_CANNOT,
-  authReceipt,
-  firstRunChecklist,
   type AuthReceipt,
 } from "@/lib/auth-journey";
 import { api, type StatusResponse } from "@/lib/client";
 import type { Account } from "@/lib/store";
 import { Button } from "./ui/button";
-import { Card, CardContent } from "./ui/card";
-import { Skeleton } from "./ui/skeleton";
 // No circular import: JourneyBar imports only lib/* and ui/button,
 // never AuthJourney, LoginPortal or PortfolioClient.
 import { validatedConnectionAccount } from "@/lib/connection-account";
@@ -33,7 +28,7 @@ export const CONSENT_SCOPE =
 /** Shared status freshness/paper derivation for the auth surfaces.
  *  Fresh means a recent successful read; a failed refetch makes the
  *  retained status last-known/stale at once, not at the 90s mark. */
-function useAuthStatus() {
+export function useAuthStatus() {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 10_000);

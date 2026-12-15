@@ -1,19 +1,52 @@
 import { deepseekVerdict, jevVerdict, DEEPSEEK_PROMPT_VERSION, JEV_PROMPT_VERSION } from "./ai";
+import { completedDailyBars } from "./backtest";
+import { ohlcvFor, priceIsStale } from "./yahoo";
+
+// Only completed daily bars. Allow up to four calendar days for weekends
+// and holidays, both within the sample and after the last observation.
+export async function diagnosticSample(load = ohlcvFor, clock = () => new Date()) {
+  const history = await load("SPY", "1Y").catch(() => null);
+  if (!history || history.error || history.currency !== "USD" || history.coverage?.interval !== "1d"
+    || history.coverage.gaps_dropped !== 0 || !Array.isArray(history.candles)) return null;
+  const now = clock();
+  if (!Number.isFinite(now.getTime()) || history.candles.some(bar =>
+    !Number.isSafeInteger(bar?.time) || bar.time * 1000 > now.getTime())) return null;
+  const checked = now.toISOString();
+  const bars = completedDailyBars(history.candles, checked)?.slice(-21);
+  if (!bars || bars.length !== 21 || bars.some((bar, i) => {
+    const gap = i ? bar.time - bars[i - 1].time : 86400;
+    return !Number.isSafeInteger(bar.time) || bar.time <= 0 || gap < 23 * 3600 || gap > 97 * 3600
+      || ![bar.open, bar.close].every(n => Number.isFinite(n) && n > 0);
+  })) return null;
+  const last = bars[bars.length - 1];
+  const observed = new Date(last.time * 1000).toISOString();
+  if (priceIsStale(observed, now, 4)) return null;
+  const change = 100 * (last.close / bars[0].close - 1);
+  if (!Number.isFinite(change)) return null;
+  return {
+    ticker: "SPY", category: "etfs", diagnostic: "Provider validation only. No investment decision.",
+    scan: {
+      source: "Yahoo Finance", currency: "USD", interval: "1d", bars: bars.length,
+      first: new Date(bars[0].time * 1000).toISOString(), observed, checked,
+      age_hours: (now.getTime() / 1000 - last.time) / 3600,
+      close: last.close, price_change_20_bars_pct: change,
+      high: Math.max(...bars.map(b => b.high)), low: Math.min(...bars.map(b => b.low)),
+    },
+  };
+}
+
+type Sample = NonNullable<Awaited<ReturnType<typeof diagnosticSample>>>;
+export type DiagnosticScan = Sample["scan"];
 
 // No caller-controlled context, order path, evidence storage or retries.
-const sample = {
-  ticker: "TEST", category: "etfs", diagnostic: "Synthetic fixture. No investment decision.",
-  scan: { close: 100, ema50: 101, ema200: 98, momentum_pct: -1 },
-  news_total: 0, news_headlines_untrusted: [], base_rate: "not in context",
-  cost_estimate: { round_trip_bps_at_measurement: 20 },
-};
-
-export function providerCheck(deepseek = deepseekVerdict, jev = jevVerdict) {
+export function providerCheck(sample: Sample,
+  deepseek = deepseekVerdict, jev = jevVerdict) {
   let cancelled = false;
   const encoder = new TextEncoder();
   return new ReadableStream({
     cancel() { cancelled = true; },
     async start(controller) {
+      controller.enqueue(encoder.encode(JSON.stringify({ name: "SPY", scan: sample.scan }) + "\n"));
       const probe = async (name: string, version: string, call: typeof deepseekVerdict) => {
         const start = Date.now();
         let state = "Connection failed";

@@ -21,7 +21,7 @@
    "verified_utc_date": "2026-11-09"
   },
   {
-   "file": "htm.umd.js",
+   "file": "htm.umd.min.js",
    "package": "htm",
    "version": "3.1.1",
    "source": "https://registry.npmjs.org/htm/-/htm-3.1.1.tgz",
