@@ -57,6 +57,18 @@ class TestAcquire(_LockFileTestCase):
         self.assertFalse(process_lock.acquire(self.path, 0))
         self.assertTrue(self.lock_is_held())
 
+    def test_first_contender_sees_modern_marker_before_lock(self):
+        lock = process_lock._lock
+
+        def inspect(fd, unlock=False):
+            if not unlock:
+                self.assertEqual(json.loads(self.path.read_bytes())["process_lock"], 1)
+            lock(fd, unlock)
+
+        with mock.patch.object(process_lock, "_lock", side_effect=inspect):
+            self.assertTrue(process_lock.acquire(self.path, 3600))
+        self.assertEqual(list(self.path.parent.iterdir()), [self.path])
+
     def test_release_then_reacquire(self):
         self.assertTrue(process_lock.acquire(self.path, 0))
         process_lock.release(self.path)
