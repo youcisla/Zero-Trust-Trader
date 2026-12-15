@@ -206,7 +206,7 @@ performance/Vercel) and agreed a Round-2 fix list. Summary:
 
 ## Durable risk controls
 
-Apply `db/001_practice.sql`, `db/002_supabase_practice.sql` and `db/003_supabase_risk.sql` once, in order, as the Supabase database owner. Verify the numeric limits before migration. Risk and practice share `ZTT_PRACTICE_DATABASE_URL` and verified TLS. Production requires PostgreSQL for risk, independent of the decision ledger. The migration starts stopped. A missing row or unavailable database blocks trading. Never reseed a missing row to clear a stop. Recover the verified row from a backup.
+Apply `db/001_practice.sql`, `db/002_supabase_practice.sql` and `db/003_supabase_risk.sql` once, in order, as the Supabase database owner. Verify the numeric limits before migration. For the restricted server role, apply `db/004_supabase_risk_role.sql` after provisioning `ztt_practice_app`. Risk and practice share `ZTT_PRACTICE_DATABASE_URL` and verified TLS. Production requires PostgreSQL for risk, independent of the decision ledger. The migration starts stopped. A missing row or unavailable database blocks trading. Never reseed a missing row to clear a stop. Recover the verified row from a backup.
 
 Check `GET /api/risk` for durability, revision and limits. Only the configured eToro owner may change them. Safety sends the revision on release. Other API clients must include the current `X-Risk-Revision` on all changes except an emergency stop. A stale release requires a fresh read and confirmation.
 
