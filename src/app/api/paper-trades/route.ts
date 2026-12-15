@@ -11,7 +11,8 @@ import { findInstrument } from "@/lib/universe";
 import { estimateCosts } from "@/lib/costs";
 import { fetchCloses } from "@/lib/yahoo";
 import type { PaperTrade } from "@/lib/types";
-import { randomBytes } from "node:crypto";
+import { appendPractice, sessionHistory } from "@/lib/paper-book";
+import { createHash, randomBytes } from "node:crypto";
 
 export const dynamic = "force-dynamic";
 
@@ -37,13 +38,14 @@ export async function GET() {
       { headers: NO_STORE },
     );
   }
+  const trades = sessionHistory(state.paperTrades, createHash("sha256").update(session.t).digest("hex"));
   return NextResponse.json(
     {
       mode: "paper-only",
       anonymous: false,
-      count: state.paperTrades.length,
+      count: trades.length,
       note: "No real money. On Vercel the in-memory list resets between deployments/cold starts; it is not a durable ledger. A paper sell is a record only — it does not close a tracked position (no position ledger exists).",
-      trades: state.paperTrades,
+      trades,
     },
     { headers: NO_STORE },
   );
@@ -68,20 +70,17 @@ export async function POST(req: Request) {
   };
   try {
     body = (await req.json()) as typeof body;
+    if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("bad_json");
   } catch {
     return NextResponse.json({ error: "bad_json" }, { status: 400, headers: NO_STORE });
   }
   const jar = await cookies();
   const session = readSession(assembleSessionCookie(jar.getAll()));
-  const idemKey = (req.headers.get("idempotency-key") ?? body.idempotency_key ?? "").trim().slice(0, 128);
-  if (idemKey) {
-    const existing = state.paperTrades.find((t) => t.idempotencyKey === idemKey);
-    if (existing)
-      return NextResponse.json(
-        { status: "duplicate", duplicate: true, trade: existing, message: "Duplicate paper record ignored (idempotency key already recorded). No real money moved." },
-        { headers: NO_STORE },
-      );
-  }
+  const rawKey = req.headers.get("idempotency-key") ?? body.idempotency_key ?? "";
+  if (typeof rawKey !== "string" || rawKey.length > 128)
+    return NextResponse.json({ error: "bad_idempotency_key" }, { status: 400, headers: NO_STORE });
+  const idemKey = rawKey.trim();
+  const owner = session ? createHash("sha256").update(session.t).digest("hex") : null;
   const riskLoad = await loadRiskState();
   if (riskLoad.durability === "unavailable" || riskLoad.risk.killSwitch)
     return NextResponse.json(
@@ -90,11 +89,6 @@ export async function POST(req: Request) {
         message: `Trading is disabled by the kill-switch: ${riskLoad.risk.killSwitchReason || "manual stop"}. Turn it off in Risk before trading.`,
       },
       { status: 403, headers: NO_STORE },
-    );
-  if (state.paperTrades.length >= MAX_PAPER_TRADES)
-    return NextResponse.json(
-      { error: "paper_ledger_full", message: `In-memory paper ledger is capped at ${MAX_PAPER_TRADES} trades per instance. It resets on redeploy/cold start.` },
-      { status: 429, headers: NO_STORE },
     );
   const ticker = String(body.ticker ?? "").trim().toUpperCase();
   const side = String(body.side ?? "buy").toLowerCase();
@@ -119,15 +113,6 @@ export async function POST(req: Request) {
       { status: 400, headers: NO_STORE },
     );
   const aggregateCap = session ? PAPER_AGGREGATE_CAP_SESSION_EUR : PAPER_AGGREGATE_CAP_ANON_EUR;
-  const grossBuys = state.paperTrades.filter((t) => t.side === "buy").reduce((s, t) => s + t.amountEur, 0);
-  if (side === "buy" && grossBuys + amount > aggregateCap)
-    return NextResponse.json(
-      {
-        error: "paper_aggregate_cap",
-        message: `Aggregate paper buy cap reached (€${aggregateCap} ${session ? "with a session" : "anonymous — sign in for a higher cap"}; €${grossBuys.toFixed(2)} already recorded on this instance).`,
-      },
-      { status: 429, headers: NO_STORE },
-    );
   // Cost from the labelled cost model, with the instrument currency
   // from the price source — never a flat 1% guess (EXE-02). Unknown
   // currency/category => cost null and labelled incomplete.
@@ -162,15 +147,24 @@ export async function POST(req: Request) {
     note: String(body.note ?? "").slice(0, MAX_NOTE_CHARS),
   };
   // P2 TOCTOU: kill-switch flipped during price fetch must veto.
-  if (side === "buy") {
+  {
     const fresh = await loadRiskState();
+    if (fresh.durability === "unavailable") return NextResponse.json({ error: "risk_unavailable" }, { status: 503, headers: NO_STORE });
     // Paper buys do not require durable risk state (existing policy);
     // veto only on kill-switch / lowered limit, via buyAllowed=true shim.
     const recheck = riskRecheckVeto(amount, { ...fresh, buyAllowed: true });
     if (recheck.vetoed)
       return NextResponse.json({ error: "kill_switch_on", message: recheck.detail }, { status: 403, headers: NO_STORE });
   }
-  state.paperTrades.push(trade);
+  const outcome = appendPractice(state.paperTrades, trade, owner, MAX_PAPER_TRADES, aggregateCap, body.price);
+  if (outcome === "duplicate")
+    return NextResponse.json({ status: "duplicate", duplicate: true, message: "Already recorded. No new paper trade was added." }, { headers: NO_STORE });
+  if (outcome !== "recorded")
+    return NextResponse.json({
+      error: outcome,
+      message: outcome === "conflict" ? "This retry key belongs to a different ticket." :
+        outcome === "paper_ledger_full" ? "The practice ledger is full." : "The aggregate paper buy limit would be exceeded.",
+    }, { status: outcome === "conflict" ? 409 : 429, headers: NO_STORE });
   logActivity("paper_trade", `PAPER ${side.toUpperCase()} ${ticker} €${amount.toFixed(2)}`, {
     id: trade.id, ticker, side, amount_eur: trade.amountEur, anonymous: !session,
   });

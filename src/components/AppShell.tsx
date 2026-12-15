@@ -9,8 +9,9 @@
 import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useQuery } from "@tanstack/react-query";
-import { FileCheck2, Globe, Home, ListChecks, Moon, ShieldCheck, Sun, Wallet } from "lucide-react";
+import { readKeys } from "@/app/providers";
+import { useIsFetching, useQueryClient, useQuery } from "@tanstack/react-query";
+import { RefreshCw, FileCheck2, Globe, Home, ListChecks, Moon, ShieldCheck, Sun, Wallet } from "lucide-react";
 import { api, type StatusResponse } from "@/lib/client";
 import { useUi } from "@/lib/store";
 import { Logo } from "./Logo";
@@ -244,6 +245,9 @@ export function AppShell({ children }: { children: ReactNode }) {
     window.history.replaceState(null, "", window.location.pathname + window.location.hash);
   }, [pathname, router, setAccount, status, statusStale, statusMismatch, connectionAccount]);
 
+  const client = useQueryClient();
+  const reads = { predicate: (q: { queryKey: readonly unknown[] }) => readKeys.has(String(q.queryKey[0])) };
+  const refreshing = useIsFetching(reads) > 0;
   const decideHref = `/decide/${encodeURIComponent(ticker)}`;
   const nav: NavItem[] = [
     { label: "Today", href: "/", match: (p) => p === "/", icon: Home },
@@ -266,7 +270,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         Skip to main content
       </a>
 
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-56 flex-col border-r border-border bg-background px-3 py-5 lg:flex">
+      <aside className="hidden items-center gap-8 border-b bg-card px-6 py-2 lg:flex">
         <Link
           href="/"
           aria-label="Zero-Trust Trader — Overview"
@@ -275,8 +279,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           <Logo decorative className="size-8 shrink-0" />
           <span className="text-base font-semibold leading-tight tracking-tight">Zero-Trust Trader</span>
         </Link>
-        <nav aria-label="Main" className="mt-8">
-          <ul className="space-y-1">
+        <nav aria-label="Main" className="flex-1">
+          <ul className="flex items-center gap-1">
             {nav.map((item) => {
               const active = item.match(pathname);
               return (
@@ -284,7 +288,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <Link
                     href={item.href}
                     aria-current={active ? "page" : undefined}
-                    className={`flex min-h-11 items-center gap-2.5 rounded-md border-l-2 px-3 text-sm motion-safe:transition-colors motion-safe:duration-150 ${focusRing} ${
+                    className={`flex min-h-11 items-center gap-2.5 rounded-md border-b-2 px-3 text-sm motion-safe:transition-colors motion-safe:duration-150 ${focusRing} ${
                       active
                         ? "border-accent bg-secondary font-semibold text-foreground"
                         : "border-transparent font-medium text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
@@ -298,7 +302,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             })}
           </ul>
         </nav>
-        <p className="mt-auto border-t border-border px-2 pt-4 text-caption leading-5 text-muted-foreground">
+        <p className="sr-only">
           Real account read-only. Demo account optional. Paper trading, no real orders.
         </p>
         <p className="sr-only">
@@ -306,7 +310,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </p>
       </aside>
 
-      <div className="flex min-h-dvh min-w-0 flex-col lg:pl-56">
+      <div className="flex min-h-dvh min-w-0 flex-col">
         <header className="sticky top-0 z-40 border-b border-border bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur-sm">
           <div className="flex flex-wrap items-start gap-2 sm:flex-nowrap sm:items-center">
             <div className="min-w-0 flex-1">
@@ -346,6 +350,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </Link>
                 </Button>
               )}
+              <Button size="icon" variant="outline" aria-label="Refresh page data" title="Refresh page data"
+                className="min-h-11 min-w-11" aria-busy={refreshing}
+                onClick={() => client.refetchQueries({ ...reads, type: "active" }, { cancelRefetch: false })}>
+                <RefreshCw className={refreshing ? "motion-safe:animate-spin" : ""} />
+              </Button>
               <Button
                 size="icon"
                 variant="outline"
@@ -359,7 +368,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           </div>
         </header>
 
-        <main id="main" className="mx-auto w-full max-w-[1320px] flex-1 space-y-6 px-4 py-6 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:pb-10"
+        <main id="main" className="mx-auto w-full max-w-[1600px] flex-1 space-y-4 px-4 py-4 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:pb-10"
         >
           {connectMsg && (
             <div

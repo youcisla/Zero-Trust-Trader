@@ -18,6 +18,7 @@ import { PageHeader } from "./ui/page-header";
 import { SectionHeader } from "./ui/section-header";
 import { Stat } from "./ui/stat";
 import { StatusPill } from "./ui/status-pill";
+import { Watchlist } from "./Watchlist";
 import { HeroChart } from "./HeroChart";
 import { usePortfolio } from "./PortfolioPanel";
 import { AccountToggle } from "./AccountToggle";
@@ -214,9 +215,9 @@ export default function Dashboard() {
     exceptions.push(`Status is stale${statusAt > 0 ? ` (last known from ${new Date(statusAt).toLocaleTimeString()})` : ""}, so connection, AI, emergency-stop and live-trading state on this page may be out of date.`);
   }
   if (scanError) {
-    exceptions.push("The market scan could not be loaded. Nothing below invents prices while it is unavailable.");
+    exceptions.push("The market scan is unavailable. Chart and watchlist prices load separately.");
   }
-  const attentionItems = [...criticalExceptions, ...exceptions];
+  const attentionItems = exceptions;
 
   const connected = Boolean(status?.connected) && !statusMismatch;
 
@@ -250,13 +251,13 @@ export default function Dashboard() {
   const capability =
     liveTrading === true
       ? "Do not place trades; check the Risk page."
-      : "You can explore markets, read evidence and paper-ticket only; this app cannot place real orders.";
+      : "Explore markets and review evidence. This app cannot place real orders.";
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-5">
       <PageHeader
         title="Today"
-        description="What you can do right now, what needs attention, your accounts, and the market pulse."
+        actions={<Link href={decideHref} className="inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-5 text-sm font-semibold text-accent-foreground">Review {ticker} &rarr;</Link>}
         meta={
           <span>
             Not financial advice. You can lose money.
@@ -265,9 +266,19 @@ export default function Dashboard() {
         }
       />
 
+      {criticalExceptions.length > 0 && (
+        <div role="alert" className="border-l-2 border-warn bg-warn/10 px-4 py-2 text-sm">
+          {criticalExceptions.map(message => <p key={message}>{message}</p>)}
+        </div>
+      )}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0 max-lg:order-last"><HeroChart /></div>
+        <Watchlist />
+      </div>
+      <div className="grid gap-4 xl:grid-cols-2">
       <section aria-labelledby="home-answer">
         <SectionHeader id="home-answer" title="Right now" />
-        <div className="flex flex-col gap-2 rounded-lg border bg-card p-4 text-sm leading-6 sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="space-y-3 border-l-2 border-accent bg-card p-4 text-sm leading-6">
           <div className="flex flex-wrap items-center gap-2">
             <StatusPill tone={liveTrading === true ? "warn" : paperConfirmed ? "info" : "neutral"}>
               {paperLabel}
@@ -285,7 +296,7 @@ export default function Dashboard() {
       {attentionItems.length > 0 && (
         <section aria-labelledby="home-attention">
           <SectionHeader id="home-attention" title="Needs attention" />
-          <div role="alert" className="rounded-lg border border-warn/40 bg-warn/5 p-4">
+          <div role="alert" className="border-l-2 border-warn bg-warn/5 p-4">
             <ul className="list-disc space-y-1.5 pl-4 text-sm leading-relaxed marker:text-warn">
               {attentionItems.map((e) => (
                 <li key={e}>{e}</li>
@@ -297,6 +308,52 @@ export default function Dashboard() {
           </div>
         </section>
       )}
+
+      </div>
+
+      <section aria-labelledby="home-market">
+        <SectionHeader
+          id="home-market"
+          title="Market pulse"
+          meta={
+            scan ? (
+              <span className="tnum">
+                {scanStale ? "Stale — last scan " : scanFetching ? "Refreshing — scan as of " : "Scan as of "}
+                <time dateTime={scan.as_of}>{new Date(scan.as_of).toLocaleTimeString()}</time>
+              </span>
+            ) : null
+          }
+        />
+        <div>
+          <Card className="lg:col-span-1">
+            <CardContent className="grid gap-4 p-panel sm:grid-cols-2 lg:grid-cols-4">
+              <Stat label="Available" value={countLabel(available)} hint={scan ? "markets priced in the latest scan" : "coverage, not a live price for every symbol"} />
+              <Stat label="Unavailable" value={countLabel(unavailable)} />
+              <Stat label="Scanned" value={countLabel(scanned)} />
+              <Stat label="Universe total" value={countLabel(universeTotal)} />
+              {scanLoading && (
+                <LoadingState label="Scanning markets…" className="space-y-1.5">
+                  <Skeleton className="h-4 w-full" />
+                  <Skeleton className="h-4 w-2/3" />
+                </LoadingState>
+              )}
+              <p className="text-sm">
+                <Link href={decideHref} className="inline-flex min-h-11 items-center rounded font-medium underline decoration-muted-foreground/50 underline-offset-4 transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  Open the {ticker} decision page — safety checks, AI votes and{" "}
+                  {paperConfirmed ? "paper ticket" : "ticket"} →
+                </Link>
+              </p>
+            </CardContent>
+          </Card>
+        </div>
+        {scanError && (
+          <ErrorBanner
+            className="mt-3"
+            message={`Market scan unavailable: ${friendlyError(scanError, "the market scan could not be loaded. It retries automatically.")}${scan ? ` Figures below are from the last scan at ${new Date(scan.as_of).toLocaleTimeString()} and may be stale.` : ""}`}
+            onRetry={() => refetchScan()}
+          />
+        )}
+      </section>
 
       <section aria-labelledby="home-accounts">
         <SectionHeader
@@ -458,53 +515,6 @@ export default function Dashboard() {
             )}
           </CardContent>
         </Card>
-      </section>
-
-      <section aria-labelledby="home-market">
-        <SectionHeader
-          id="home-market"
-          title="Market pulse"
-          meta={
-            scan ? (
-              <span className="tnum">
-                {scanStale ? "Stale — last scan " : scanFetching ? "Refreshing — scan as of " : "Scan as of "}
-                <time dateTime={scan.as_of}>{new Date(scan.as_of).toLocaleTimeString()}</time>
-              </span>
-            ) : null
-          }
-        />
-        <div className="grid gap-4 lg:grid-cols-4">
-          <div className="space-y-3 lg:col-span-3">
-            <HeroChart />
-          </div>
-          <Card className="lg:col-span-1">
-            <CardContent className="space-y-5 p-panel">
-              <Stat label="Available" value={countLabel(available)} hint={scan ? "markets priced in the latest scan" : "coverage, not a live price for every symbol"} />
-              <Stat label="Unavailable" value={countLabel(unavailable)} />
-              <Stat label="Scanned" value={countLabel(scanned)} />
-              <Stat label="Universe total" value={countLabel(universeTotal)} />
-              {scanLoading && (
-                <LoadingState label="Scanning markets…" className="space-y-1.5">
-                  <Skeleton className="h-4 w-full" />
-                  <Skeleton className="h-4 w-2/3" />
-                </LoadingState>
-              )}
-              <p className="text-sm">
-                <Link href={decideHref} className="inline-flex min-h-11 items-center rounded font-medium underline decoration-muted-foreground/50 underline-offset-4 transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                  Open the {ticker} decision page — safety checks, AI votes and{" "}
-                  {paperConfirmed ? "paper ticket" : "ticket"} →
-                </Link>
-              </p>
-            </CardContent>
-          </Card>
-        </div>
-        {scanError && (
-          <ErrorBanner
-            className="mt-3"
-            message={`Market scan unavailable: ${friendlyError(scanError, "the market scan could not be loaded. It retries automatically.")}${scan ? ` Figures below are from the last scan at ${new Date(scan.as_of).toLocaleTimeString()} and may be stale.` : ""}`}
-            onRetry={() => refetchScan()}
-          />
-        )}
       </section>
 
       <section aria-labelledby="home-decisions">

@@ -19,14 +19,14 @@ function srcFiles(dir: string): string[] {
   return out;
 }
 
-test("tokens: warm ink neutrals, cobalt accent, no teal accent left", () => {
+test("tokens: warm light and slate dark neutrals, cobalt accent, no teal accent left", () => {
   const css = read("src/app/globals.css");
   const accentHues = [...css.matchAll(/--accent:\s*oklch\([^)]*\s(\d+)\)/g)].map((m) => m[1]);
   assert.ok(accentHues.length >= 2, "accent defined in light and dark");
   assert.ok(accentHues.every((h) => h === "255"), "accent hue is cobalt 255");
   assert.ok(!/--accent:\s*oklch\([^)]*\s175\)/.test(css), "no teal accent remains");
   assert.match(css, /--background:\s*oklch\([^)]*\s85\)/);
-  assert.match(css, /--background:\s*oklch\([^)]*\s80\)/);
+  assert.match(css, /--background:\s*oklch\([^)]*\s255\)/);
   for (const token of ["--background", "--foreground", "--surface", "--surface-raised", "--border-strong", "--accent"]) {
     assert.ok(css.includes(`${token}:`), `token ${token} exists`);
   }

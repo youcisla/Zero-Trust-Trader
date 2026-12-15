@@ -1,7 +1,6 @@
 "use client";
 
-// Markets: prove coverage (the full catalogue) and pick a symbol.
-// Row click navigates to /decide/[symbol] (see UniverseBrowser).
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type ScanResponse } from "@/lib/client";
 import { UniverseBrowser } from "@/components/UniverseBrowser";
@@ -14,7 +13,9 @@ import { SectionHeader } from "@/components/ui/section-header";
 import { friendlyError } from "@/components/format";
 
 export function MarketsClient() {
+  const [expanded, setExpanded] = useState(false);
   const { data: scan, isLoading, error, refetch } = useQuery({
+    enabled: expanded,
     queryKey: ["scan"],
     queryFn: () => api<ScanResponse>("/api/scan"),
     refetchInterval: 60_000,
@@ -24,10 +25,12 @@ export function MarketsClient() {
     <>
       <PageHeader
         title="Markets"
-        description="Forex, crypto, companies, ETFs, indices, commodities and bonds in one catalogue. A listing is not a recommendation. Search or pick a category, then open a symbol to see its decision page."
+        description="Select a row to preview its history. Open the ticker for the full decision page." className="pb-3"
       />
       <UniverseBrowser />
-      <section className="space-y-4">
+      <details onToggle={event => setExpanded(event.currentTarget.open)}>
+        <summary className="cursor-pointer py-3 font-medium">Momentum scan and strategy comparison</summary>
+        {expanded && <section className="space-y-4">
         <SectionHeader
           title="Momentum and strategies"
           description="See the strongest and weakest momentum in the latest scan, or pick a strategy and check what it favours. Open a symbol to verify it before acting."
@@ -65,7 +68,8 @@ export function MarketsClient() {
           )}
           <StrategyChooser />
         </div>
-      </section>
+      </section>}
+      </details>
     </>
   );
 }

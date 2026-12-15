@@ -85,7 +85,7 @@ export function PortfolioClient() {
       : "neutral";
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["paper-trades"],
-    queryFn: () => api<{ trades: PaperTrade[] }>("/api/paper-trades"),
+    queryFn: () => api<{ trades: PaperTrade[]; anonymous: boolean }>("/api/paper-trades"),
     refetchInterval: 30_000,
   });
 
@@ -228,6 +228,25 @@ export function PortfolioClient() {
             />
           ) : data && data.trades.length > 0 ? (
             <>
+              <details className="rounded-md border px-3">
+                <summary className="cursor-pointer py-3 font-medium">Review practice records and estimated costs</summary>
+                <div className="overflow-x-auto" role="region" tabIndex={0} aria-label="Paper trade history">
+                  <table className="w-full whitespace-nowrap text-left text-sm tabular-nums">
+                    <caption className="pb-2 text-left text-xs text-muted-foreground">Paper trading only. Estimated round-trip costs may be unavailable.</caption>
+                    <thead><tr>{["Recorded", "Symbol", "Side", "Amount (EUR)", "Est. cost (EUR)"].map(label =>
+                      <th key={label} scope="col" className="py-2 pr-4">{label}</th>)}</tr></thead>
+                    <tbody>{[...data.trades].reverse().map(trade => (
+                      <tr key={trade.id} className="border-t">
+                        <td className="pr-4"><time dateTime={trade.ts}>{new Date(trade.ts).toLocaleString()}</time></td>
+                        <td className="pr-4"><Link className="inline-flex min-h-11 items-center underline" href={"/decide/" + encodeURIComponent(trade.ticker)}>{trade.ticker}</Link></td>
+                        <td className="pr-4">{trade.side}</td>
+                        <td className="pr-4">{trade.amountEur.toFixed(2)}</td>
+                        <td>{trade.estimatedRoundTripCostEur?.toFixed(2) ?? "\u2014"}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              </details>
               <p>
                 <strong className="tnum">{data.trades.length}</strong>{" "}
                 {data.trades.length === 1 ? "paper trade" : "paper trades"} recorded.
@@ -248,9 +267,8 @@ export function PortfolioClient() {
               </p>
             </>
           ) : (
-            <EmptyState title="No paper trades yet">
-              Start with one practice trade. Record it from a symbol&apos;s decision page and it
-              will appear here and in the activity log, ready to be measured.{" "}
+            <EmptyState title={data?.anonymous ? "Sign in to view session history" : "No paper trades yet"}>
+              Only practice records made during this signed-in session appear here. Guest records stay hidden.{" "}
               <Link href={`/decide/${encodeURIComponent(ticker)}`} className="inline-flex min-h-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 Open the {ticker} decision page
               </Link>

@@ -6,12 +6,12 @@
 // the user's zoom/pan survives the 60s poll (fitContent only on symbol or
 // timeframe change).
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { api, type HistoryResponse } from "@/lib/client";
+import { useHistory } from "@/lib/use-history";
 import { useUi, type Timeframe } from "@/lib/store";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
 import { fmtPct } from "@/lib/utils";
+import { windowRisk } from "@/lib/window-risk";
 import { formatPrice, friendlyError } from "./format";
 import { EmptyState, ErrorBanner, LoadingState } from "./ui/states";
 import { Skeleton } from "./ui/skeleton";
@@ -82,16 +82,10 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
     else setSymbolInput(ticker);
   };
 
-  const { data, isLoading, error, refetch, isFetching } = useQuery({
-    queryKey: ["history", ticker, timeframe],
-    queryFn: () => api<HistoryResponse>(`/api/history?ticker=${encodeURIComponent(ticker)}&timeframe=${timeframe}`),
-    // MAX/5Y are decades of daily/weekly bars that change once a day —
-    // do not refetch them every minute.
-    refetchInterval: timeframe === "1D" || timeframe === "1W" ? 30_000 : timeframe === "MAX" || timeframe === "5Y" ? false : 60_000,
-    staleTime: timeframe === "MAX" || timeframe === "5Y" ? 10 * 60_000 : 30_000,
-  });
+  const { data, isLoading, error, refetch, isFetching } = useHistory(ticker, timeframe);
   const candles = useMemo(() => data?.candles ?? [], [data]);
   const renderCandles = useMemo(() => downsampleForRender(candles), [candles]);
+  const risk = useMemo(() => windowRisk(candles), [candles]);
   const last = candles.length ? candles[candles.length - 1] : undefined;
   // Unknown change stays null (rendered "—"/omitted), never a false 0.0% "up".
   const change = candles.length >= 2 && last && candles[0].close !== 0
@@ -355,7 +349,8 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
               : "relative h-[380px] w-full overflow-hidden rounded-lg border border-border/80 bg-background/40 shadow-inner"
           }
         >
-          <div ref={hostRef} className="h-full w-full" role="img"
+          <div ref={hostRef} className="h-full w-full" />
+          <div className="sr-only" role="img"
             aria-label={`${displaySymbol(ticker)} candlestick chart, ${timeframe}${last ? `, last ${formatPrice(ticker, last.close, digits)}` : ", no data"}${change != null ? `, ${change > 0 ? "up" : change < 0 ? "down" : "unchanged"} ${fmtPct(change)}` : ""}`} />
           {isLoading && (
             <LoadingState label={`Loading ${displaySymbol(ticker)} chart…`} className="absolute inset-0">
@@ -363,6 +358,26 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
             </LoadingState>
           )}
         </div>
+        {risk && (
+          <div className="border-b py-3">
+            <p className="mb-2 text-xs text-muted-foreground">
+              {timeframe} · All {candles.length.toLocaleString()} reported closes, including bars outside the zoomed view.
+              {stale && " Data may be stale."}
+            </p>
+            <dl className="grid grid-cols-3 gap-2 text-xs text-muted-foreground">
+              {([
+                ["Max drawdown", risk.maxDrawdown],
+                ["Worst close-to-close change", risk.worstChange],
+                ["Last close vs peak", risk.underwater],
+              ] as const).map(([label, value]) => (
+                <div key={label} className="flex flex-col justify-between gap-1">
+                  <dt>{label}</dt>
+                  <dd className="tnum text-base font-semibold text-foreground">{value === 0 ? "0.00%" : fmtPct(value, 2)}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        )}
         <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
           TradingView Lightweight Charts library; price history is Yahoo Finance, not
           TradingView data. MAX is daily history from the earliest date Yahoo returns for this symbol

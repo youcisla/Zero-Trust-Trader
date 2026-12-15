@@ -27,7 +27,7 @@ import { logActivity, selectedStrategyId, state } from "@/lib/state";
 import { loadRiskState, riskRecheckVeto } from "@/lib/risk-store";
 import {
   aiSpendAllowed, claimDecision, decisionDedupeKey, getCachedDecision,
-  parseAiDailyCallCap, putCachedDecision, recordAiSpend,
+  juryConfigured, parseAiDailyCallCap, putCachedDecision, recordAiSpend,
 } from "@/lib/guards";
 import { rateLimit, NO_STORE } from "@/lib/ratelimit";
 import { validTicker } from "@/lib/utils";
@@ -99,7 +99,7 @@ export async function GET(req: Request) {
   // (risk/investability/cost) and legs that never run stay null.
   const { value: riskLoad, latency_ms: riskLoadLatencyMs } =
     await measureLeg(() => loadRiskState());
-  const riskState = riskLoad.risk;
+  const riskState = { ...riskLoad.risk };
   const amountParam = params.get("amount_eur");
   const amountEur =
     amountParam == null ? Math.min(50, riskState.maxPositionEur) : Number(amountParam);
@@ -437,6 +437,10 @@ export async function GET(req: Request) {
     const reason = `deterministic gate(s) failed (${failedNames.join("; ")}) — AI vote not spent`;
     deepseek = { model: DEEPSEEK_MODEL, verdict: "not_run", reason };
     jev = { model: JEV_MODEL, verdict: "not_run", reason };
+  } else if (!juryConfigured(process.env)) {
+    const reason = "Both AI providers must be configured. Neither vote was requested.";
+    deepseek = { model: DEEPSEEK_MODEL, verdict: "not_run", reason };
+    jev = { model: JEV_MODEL, verdict: "not_run", reason };
   } else if (!aiSpendAllowed(process.env, new Date(), 2)) { // headroom for DeepSeek + Jev
     const cap = parseAiDailyCallCap();
     const reason = !cap.ok
@@ -499,7 +503,7 @@ export async function GET(req: Request) {
     const freshRiskLeg = await measureLeg(() => loadRiskState());
     const freshRisk = freshRiskLeg.value;
     riskRecheckLatencyMs = freshRiskLeg.latency_ms;
-    const recheck = riskRecheckVeto(amountEur, freshRisk);
+    const recheck = riskRecheckVeto(amountEur, freshRisk, riskState);
     if (paperBookFingerprint(state.paperTrades) !== bookFingerprintAtGate) {
       // Paper book changed during provider/AI calls: the
       // concentration assessment no longer describes the book.

@@ -2,7 +2,7 @@
 // nothing is invented on the client. Errors are surfaced, not hidden.
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init);
+  const res = await fetch(path, { cache: "no-store", ...init });
   // A proxy/platform error page is HTML, not JSON — res.json() throwing
   // here would mask the real HTTP status behind a parse error.
   const json = (await res.json().catch(() => ({}))) as T & {

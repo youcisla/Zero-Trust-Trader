@@ -204,10 +204,14 @@ export function RiskPanel() {
 export function ActivityFeed() {
   const { data, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["activity"],
-    queryFn: () => api<{ activity: ActivityEntry[]; count: number }>("/api/activity"),
+    queryFn: () => api<{ activity: ActivityEntry[]; count: number; note?: string }>("/api/activity"),
     refetchInterval: 30_000,
   });
-  const shown = data?.activity.slice(0, 12) ?? [];
+  const [search, setSearch] = useState("");
+  const [limit, setLimit] = useState(12);
+  const term = search.trim().toLowerCase();
+  const matches = data?.activity.filter(a => !term || (a.kind + " " + a.message).toLowerCase().includes(term)) ?? [];
+  const shown = matches.slice(0, limit);
   const total = data?.count ?? data?.activity.length ?? 0;
   return (
     <Card id="activity">
@@ -217,8 +221,7 @@ export function ActivityFeed() {
           title="Activity — audit log"
           description={
             <>
-              Every scan, decision, trade and risk change, newest first. A decision can be replayed
-              from this log alone.{isFetching && !isLoading ? " Refreshing…" : ""}
+              Recent events on this server instance, newest first. Details require the configured operator account.{isFetching && !isLoading ? " Refreshing…" : ""}
             </>
           }
         />
@@ -228,11 +231,20 @@ export function ActivityFeed() {
             message={`Activity unavailable: ${friendlyError(error, "the activity log could not be loaded. It retries automatically.")}${data ? " Entries below are the last loaded log and may be stale." : ""}`}
             onRetry={() => refetch()} />
         )}
-        {data?.activity.length === 0 && (
+        {data?.note && <p className="text-muted-foreground">{data.note}</p>}
+        {!data?.note && data?.activity.length === 0 && (
           <EmptyState title="No activity yet">
             Ask the AI about a ticker or record a paper trade and it will appear here, with the
             reason behind it.
           </EmptyState>
+        )}
+        {!data?.note && total > 0 && (
+          <label className="block space-y-1">
+            <span>Search activity</span>
+            <input type="search" className="block min-h-11 w-full rounded-md border bg-background px-3"
+              value={search} onChange={event => { setSearch(event.target.value); setLimit(12); }} />
+            <span role="status" className="text-xs text-muted-foreground">{matches.length} of {total} entries match</span>
+          </label>
         )}
         {shown.length > 0 && (
           <>
@@ -248,9 +260,10 @@ export function ActivityFeed() {
                 </li>
               ))}
             </ol>
-            {total > shown.length && (
+            {matches.length > shown.length && (
               <p className="tnum text-data leading-5 text-muted-foreground">
-                Showing the newest {shown.length} of {total} entries.
+                Showing the newest {shown.length} of {matches.length} entries.{" "}
+                <button className="min-h-11 underline" onClick={() => setLimit(limit + 12)}>Show more</button>
               </p>
             )}
           </>

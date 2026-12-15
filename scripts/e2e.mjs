@@ -39,6 +39,7 @@ const guard = guardRun({ base, hasCookies: Boolean(cookiesFile), allowAiEndpoint
 if (guard) { console.error(`e2e: ${guard}`); process.exit(2); }
 
 const chromePath = [args.chrome, process.env.CHROME_PATH,
+  "C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
   "/opt/meta-chromium/chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser",
   "/usr/bin/google-chrome", "/usr/bin/google-chrome-stable",
 ].find((p) => p && existsSync(String(p)));
@@ -82,7 +83,7 @@ const wsUrl = await new Promise((resolve, reject) => {
   });
 }).catch((e) => {
   console.error(`e2e: SKIP — ${e.message}`);
-  rmSync(profile, { recursive: true, force: true });
+  rmSync(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
   process.exit(2);
 });
 
@@ -170,6 +171,11 @@ for (const journey of plan.filter((j) => j.run)) {
       const nav = await page("Page.navigate", { url: `${base}${journey.path}` });
       if (nav.errorText) fails.push(`navigation: ${nav.errorText}`);
       await loaded; await sleep(1200); // settle: fonts, first data paint
+      // Wait for the first status response on cold starts, retaining all assertions.
+      for (let attempt = 0; attempt < 20; attempt++) {
+        if (!(await evaluate("document.body?.innerText.includes('Checking trading status')"))) break;
+        await sleep(150);
+      }
       const text = await evaluate("document.body ? document.body.innerText : ''");
       fails.push(...checkPageText(journey, text));
       // a11y: real axe-core if supplied, else the labelled lite subset.
@@ -207,6 +213,27 @@ for (const journey of plan.filter((j) => j.run)) {
       if (!info) fails.push("screenshot is not a valid PNG");
       writeFileSync(join(outDir, name), buf);
       manifest[name] = { sha256: createHash("sha256").update(buf).digest("hex"), ...info };
+      // Exercise local controls after capturing the default view.
+      if (journey.id === "guest-home" || journey.id === "guest-markets") {
+        const label = journey.id === "guest-home" ? "AAPL" : "Down 1m";
+        const selector = 'button[aria-pressed]';
+        const control = `[...document.querySelectorAll("${selector}")].find(b => b.textContent.trim().startsWith("${label}"))`;
+        await evaluate(control + "?.click()");
+        await sleep(250);
+        if (!(await evaluate(control + '?.getAttribute("aria-pressed") === "true"'))) {
+          fails.push("Selection failed: " + label);
+        }
+      }
+      if (journey.id === "guest-home") {
+        if (!(await evaluate(`document.querySelector('main a[href="/decide/AAPL"]') !== null`)))
+          fails.push("Watchlist selection did not update the decision link");
+      }
+      if (journey.id === "guest-decide-aapl") {
+        await evaluate(`[...document.querySelectorAll('#practice button')].find(b => b.textContent.includes('Open paper ticket for AAPL'))?.click()`);
+        await sleep(350);
+        if (!(await evaluate("Boolean(document.querySelector('#practice input'))")))
+          fails.push("Paper ticket did not open for AAPL");
+      }
       for (const e of pageErrors) fails.push(`pageerror: ${String(e).slice(0, 200)}`);
       results.push({ journey: journey.id, state: journey.state, viewport: vp.id,
         screenshot: name, violations, focusTrail,
@@ -248,6 +275,9 @@ writeFileSync(join(outDir, "report.json"), JSON.stringify({
 console.log(failures === 0
   ? `\ne2e: all run journeys passed (${results.length} shots in ${outDir}/). Skipped states are listed above, not passed.`
   : `\ne2e: ${failures} failure(s). Shots + report.json in ${outDir}/`);
-ws.close(); chrome.kill();
-rmSync(profile, { recursive: true, force: true });
+ws.close();
+if (chrome.exitCode === null && !chrome.signalCode) {
+  await new Promise((resolve) => { chrome.once("exit", resolve); chrome.kill(); });
+}
+rmSync(profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
 process.exit(failures === 0 ? 0 : 1);

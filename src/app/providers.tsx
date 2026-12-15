@@ -4,13 +4,28 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useUi } from "@/lib/store";
 
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: false },
-  },
-});
+export const readKeys = new Set(["history", "quotes", "status", "portfolio", "universe", "scan", "news", "risk", "activity", "paper-trades", "ledger-evidence"]);
+
+function createClient() {
+  const client = new QueryClient({
+    defaultOptions: {
+      queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: false },
+    },
+  });
+
+  // Revalidate active read models on entry, focus and network recovery.
+  // Never replay decisions, tickets or other commands on lifecycle events.
+  for (const key of readKeys) {
+    client.setQueryDefaults([key], {
+      refetchOnMount: "always", refetchOnWindowFocus: "always", refetchOnReconnect: "always",
+      refetchIntervalInBackground: false,
+    });
+  }
+  return client;
+}
 
 export function Providers({ children }: { children: React.ReactNode }) {
+  const [queryClient] = useState(createClient);
   const [mounted, setMounted] = useState(false);
   const theme = useUi((s) => s.theme);
   useEffect(() => {
