@@ -257,7 +257,7 @@ export default function Dashboard() {
     <div className="space-y-5">
       <PageHeader
         title="Today"
-        actions={<Link href={decideHref} className="inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-5 text-sm font-semibold text-accent-foreground">Review {ticker} &rarr;</Link>}
+        actions={<div className="flex items-center gap-3"><Link className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={`/research?ticker=${encodeURIComponent(ticker)}`}>Test strategy</Link><Link href={decideHref} className="inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-5 text-sm font-semibold text-accent-foreground">Review {ticker} &rarr;</Link></div>}
         meta={
           <span>
             Not financial advice. You can lose money.
