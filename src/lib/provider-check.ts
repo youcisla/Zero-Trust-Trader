@@ -54,7 +54,12 @@ export function providerCheck(sample: Sample,
         let model: string | null = null;
         let tokens: number | null = null;
         try {
-          const answer = await call(sample, { authorizeRetry: () => false, timeoutMs: 18000 });
+          // Share the measurements, never another provider's formatting contract.
+          const context = name === "DeepSeek" ? sample : {
+            ...sample, base_rate: "not in context",
+            diagnostic: "Provider validation only. No investment decision. Return compact JSON. Limit reason to one sentence of at most 120 characters. Copy base_rate exactly.",
+          };
+          const answer = await call(context, { authorizeRetry: () => false, timeoutMs: 18000 });
           const usage = answer.usage as { total_tokens?: number; model_returned?: string; attempts?: number } | undefined;
           const returned = usage?.model_returned;
           if (returned && /^[a-z0-9._/-]{1,90}$/i.test(returned)) model = returned;
@@ -63,6 +68,10 @@ export function providerCheck(sample: Sample,
           state = valid
             ? "Validated" : usage?.attempts === 0 || answer.verdict === "not_run" ? "Skipped"
             : String(answer.reason).includes("pinned model") ? "Unapproved model"
+            : /non-JSON|invalid JSON/i.test(String(answer.reason)) ? "Rejected: malformed JSON"
+            : /base_rate/.test(String(answer.reason)) ? "Rejected: unsupported base rate"
+            : /citations|cited a field/.test(String(answer.reason)) ? "Rejected: citations"
+            : /number not in context/.test(String(answer.reason)) ? "Rejected: unsupported number"
             : usage?.model_returned ? "Response rejected" : String(answer.reason).match(/HTTP \d{3}/)?.[0] ?? "No valid response";
         } catch { /* never expose raw provider errors */ }
         if (!cancelled) controller.enqueue(encoder.encode(JSON.stringify({ name, version, state, model, tokens, ms: Date.now() - start }) + "\n"));
