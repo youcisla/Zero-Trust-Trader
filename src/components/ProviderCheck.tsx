@@ -37,7 +37,7 @@ export function ProviderCheck() {
   }
   return <section aria-labelledby="provider-check" className="space-y-3 border-y py-4 text-sm">
     <h2 id="provider-check" className="text-lg font-semibold">Agent diagnostics</h2>
-    <p>Owner only. Reserves two calls from this server instance's daily budget. Each provider receives the same synthetic case. No portfolio data, trades or recorded votes.</p>
+    <p>Owner only. Reserves two calls against the daily limit on this server instance. Each provider receives the same synthetic case. No portfolio data, trades or recorded votes.</p>
     <div role="status">{["DeepSeek", "Jev"].map(name => <p key={name} className="flex flex-wrap justify-between gap-2 border-t py-2">
       <strong>{name}</strong><span>{results[name] ?? (pending ? "Checking…" : "Not checked")}</span>
     </p>)}{error && <p className="text-warn">{error}</p>}</div>
