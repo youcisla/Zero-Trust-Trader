@@ -13,7 +13,7 @@ import { Card } from "./ui/card";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { SectionHeader } from "./ui/section-header";
-import { friendlyError, formatPrice } from "./format";
+import { friendlyError } from "./format";
 import { EmptyState, ErrorBanner, LoadingState } from "./ui/states";
 import { Skeleton } from "./ui/skeleton";
 
@@ -26,8 +26,9 @@ const TABS = [
 const PAGE_SIZE = 25;
 
 type UniverseResponse = {
-  total: number; page: number; pages: number; scanned: number; scanned_of: number;
-  universe_total: number; counts: Record<string, number>; items: ScanRow[];
+  total: number; page: number; pages: number; scanned: number; available: number;
+  universe_total: number; counts: Record<string, number>;
+  items: (ScanRow & { currency: string | null; price_as_of: string | null; momentum_excluded: boolean })[];
   as_of: string; source: string; note: string;
 };
 
@@ -65,6 +66,7 @@ export function UniverseBrowser() {
   const [category, setCategory] = useState<string>("all");
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState("catalogue");
+  const [filter, setFilter] = useState("All rows");
   const inputRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   useEffect(() => {
@@ -88,9 +90,9 @@ export function UniverseBrowser() {
   }, []);
 
   const { data, isLoading, error, refetch, isFetching } = useQuery({
-    queryKey: ["universe", q, category, page, sort],
+    queryKey: ["universe", q, category, page],
     queryFn: () => api<UniverseResponse>(
-      `/api/universe?q=${encodeURIComponent(q)}&category=${category}&page=${page}&pageSize=${PAGE_SIZE}&withPrices=1&sort=${sort}`),
+      `/api/universe?q=${encodeURIComponent(q)}&category=${category}&page=${page}&pageSize=${PAGE_SIZE}&withPrices=1`),
     staleTime: 30_000,
     refetchInterval: 60_000,
   });
@@ -125,18 +127,33 @@ export function UniverseBrowser() {
 
   const rangeStart = data && data.items.length > 0 ? (data.page - 1) * PAGE_SIZE + 1 : 0;
   const rangeEnd = data ? rangeStart + data.items.length - 1 : 0;
+  const rows = data?.items ?? [];
+  const groups = new Map([
+    ["All rows", rows],
+    ["Up 1m", rows.filter(r => r.available && (r.ret1mPct ?? 0) > 0)],
+    ["Down 1m", rows.filter(r => r.available && (r.ret1mPct ?? 0) < 0)],
+    ["Above 200d", rows.filter(r => r.available && r.above200d)],
+    ["Missing price", rows.filter(r => !r.available)],
+  ]);
+  const visible = [...(groups.get(filter) ?? rows)];
+  const metric = (r: UniverseResponse["items"][number]) =>
+    sort === "price" ? r.price : sort === "month" ? r.ret1mPct :
+      r.momentum_excluded ? null : r.momentumPct;
+  if (sort !== "catalogue") {
+    visible.sort((a, b) => (metric(b) ?? -Infinity) - (metric(a) ?? -Infinity));
+  }
 
   return (
     <Card id="universe" className="space-y-4 p-panel">
       <SectionHeader
-        title="Search the catalogue"
-        description="Forex, crypto, companies, ETFs, indices, commodities and bonds, by name or ticker. Open a symbol for its chart, safety checks, AI votes and paper ticket. A listing is not a recommendation."
+        title="Market screener"
+        description="Search by name or ticker. Open a symbol to review its chart, risk checks and paper ticket."
       />
       {data && (
         <p className="flex flex-wrap gap-x-3 gap-y-1 text-caption leading-relaxed text-muted-foreground">
           <span><span className="tnum font-medium text-foreground">{data.universe_total.toLocaleString()}</span> symbols catalogued</span>
           <span>Prices: Yahoo Finance delayed closes, refreshed every 60s</span>
-          <span>This page priced <span className="tnum">{data.scanned} of {data.scanned_of}</span> shown</span>
+          <span className={data.available < data.scanned ? "text-warn" : ""}>Prices available for <span className="tnum">{data.available} of {data.scanned}</span> on this page</span>
           <span>Fetched <time dateTime={data.as_of}>{new Date(data.as_of).toLocaleString()}</time></span>
           <span aria-live="polite">{isFetching && !isLoading ? "Refreshing…" : ""}</span>
         </p>
@@ -173,10 +190,6 @@ export function UniverseBrowser() {
                 /
               </kbd>
             </div>
-            <p id="universe-q-hint" className="mt-1 text-xs text-muted-foreground">
-              Press <span className="sr-only">slash</span><span aria-hidden="true">/</span> to jump here.
-              Enter runs the search, Escape clears it.
-            </p>
           </div>
           <Button type="submit" className="min-h-11">Search</Button>
           {q && (
@@ -196,10 +209,14 @@ export function UniverseBrowser() {
             >
               <option value="catalogue">Catalogue order</option>
               <option value="momentum">Momentum</option>
+              <option value="month">1-month return</option>
               <option value="price">Price (mixes currencies)</option>
             </select>
           </div>
         </form>
+        <p id="universe-q-hint" className="hidden text-xs text-muted-foreground sm:block">
+          Press / to focus search, Enter to search and Escape to clear.
+        </p>
 
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Market category">
           {TABS.map(([id, label], index) => (
@@ -241,6 +258,20 @@ export function UniverseBrowser() {
             : null}
         </p>
 
+        {data && rows.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1 border-y py-2" role="group" aria-label="Filter this page">
+            <span className="mr-2 text-xs font-medium text-muted-foreground">On this page</span>
+            {Array.from(groups, ([label, matches]) => (
+              <Button key={label} size="sm" className="min-h-11" variant={filter === label ? "secondary" : "ghost"}
+                aria-pressed={filter === label} onClick={() => setFilter(label)}>
+                {label} <span className="tnum text-muted-foreground">{matches.length}</span>
+              </Button>
+            ))}
+            <span role="status" className={visible.length ? "sr-only" : "w-full py-2 text-sm"}>
+              {visible.length ? `${visible.length} rows shown` : "No rows match this filter. Choose All rows or try another page."}
+            </span>
+          </div>
+        )}
         {isLoading && (
           <LoadingState label="Fetching prices for this page (batched, cached)…">
             {Array.from({ length: 6 }, (_, i) => (
@@ -270,7 +301,7 @@ export function UniverseBrowser() {
             Try a ticker (AAPL, AI.PA, BTC-USD, EURUSD=X) or a company name.
           </EmptyState>
         )}
-        {data && data.items.length > 0 && (
+        {data && visible.length > 0 && (
           <div
             className="max-h-[70dvh] overflow-auto rounded-lg border shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             tabIndex={0}
@@ -285,10 +316,10 @@ export function UniverseBrowser() {
               </caption>
               <thead className="sticky top-0 z-10 bg-card">
                 <tr>
-                  <th scope="col">Symbol</th>
+                  <th scope="col" className="sticky left-0 bg-card">Symbol</th>
                   <th scope="col">Name</th>
                   <th scope="col">Category</th>
-                  <th scope="col" className="num">Price</th>
+                  <th scope="col" className="num">Price · date (UTC)</th>
                   <th scope="col" className="num">12m</th>
                   <th scope="col" className="num">1m</th>
                   <th scope="col" className="num">Momentum</th>
@@ -296,7 +327,7 @@ export function UniverseBrowser() {
                 </tr>
               </thead>
               <tbody>
-                {data.items.map((r) => {
+                {visible.map((r) => {
                   const selected = ticker === r.ticker;
                   return (
                     <tr
@@ -304,7 +335,7 @@ export function UniverseBrowser() {
                       onClick={() => pick(r.ticker)}
                       className={`cursor-pointer motion-safe:transition-colors hover:bg-secondary/50 focus-within:bg-secondary/50 ${selected ? "bg-secondary/80" : ""}`}
                     >
-                      <td className={selected ? "shadow-[inset_3px_0_0_var(--accent)]" : ""}>
+                      <td className={`sticky left-0 max-w-36 border-r ${selected ? "bg-secondary shadow-[inset_3px_0_0_var(--accent)]" : "bg-card"}`}>
                         <Link
                           href={`/decide/${encodeURIComponent(r.ticker)}`}
                           onClick={(e) => { e.stopPropagation(); setTicker(r.ticker); }}
@@ -314,7 +345,7 @@ export function UniverseBrowser() {
                         >
                           {r.ticker}
                         </Link>
-                        {r.risk && <Badge variant="warn" className="ml-1.5 align-middle">meme · high risk</Badge>}
+                        {r.risk && <Badge variant="warn" className="block w-fit">meme · high risk</Badge>}
                       </td>
                       <td className="max-w-64">
                         <span className="block truncate leading-snug" title={r.label}>{r.label}</span>
@@ -329,24 +360,28 @@ export function UniverseBrowser() {
                         <td className="num whitespace-nowrap font-semibold tracking-tight">
                           {r.price === null || r.price === undefined
                             ? <span className="text-muted-foreground">—</span>
-                            : formatPrice(r.ticker, r.price, r.price < 1 ? 4 : 2)}
+                            : r.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: r.price < 1 ? 8 : 4 })}
+                          {" "}{r.currency ?? "—"}
+                          <span className="block text-xs font-normal text-muted-foreground">
+                            <span className="sr-only">Bar date UTC </span>{r.price_as_of?.slice(0, 10) ?? "—"}
+                          </span>
                         </td>
                         <td className="num whitespace-nowrap"><SignedPct value={r.ret12mPct} /></td>
                         <td className="num whitespace-nowrap"><SignedPct value={r.ret1mPct} /></td>
-                        <td className="num whitespace-nowrap font-semibold tracking-tight"><SignedPct value={r.momentumPct} arrow /></td>
+                        <td className="num whitespace-nowrap font-semibold tracking-tight">{r.momentum_excluded ? "Excluded" : <SignedPct value={r.momentumPct} arrow />}</td>
                         <td className="whitespace-nowrap text-xs">
                           {r.above200d === null || r.above200d === undefined ? (
                             <span className="text-muted-foreground">No 200-day average yet</span>
                           ) : (
                             <span className="inline-flex items-center gap-1.5">
                               <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${r.above200d ? "bg-up" : "bg-down"}`} />
-                              {r.above200d ? "Above 200d" : "Below 200d"}
+                              {r.above200d ? "Above 200d" : "At or below 200d"}
                             </span>
                           )}
                         </td>
                       </>) : (
                         <td colSpan={5} className="text-muted-foreground">
-                          Unavailable from Yahoo right now{r.error ? ` (${r.error})` : ""} — no price invented.
+                          Yahoo price unavailable{r.error ? ` (${r.error})` : ""}.
                         </td>
                       )}
                     </tr>
