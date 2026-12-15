@@ -33,9 +33,35 @@ test("watchlist bounds concurrency, orders daily closes and isolates unusable qu
   assert.deepEqual(result.quotes[0], {
     symbol: "AAPL", currency: "USD", price: 125, changePct: 25,
     series: [90, 100, 125], asOf: new Date(now).toISOString(),
+    receivedAt: new Date(now).toISOString(), lookupMs: 0, health: "delayed", gaps: 0,
   });
+  assert.deepEqual(result.quotes.map(q => q.health), ["delayed", "stale", "future", "invalid", "gaps", "delayed"]);
+  assert.equal(result.quotes[1].asOf, new Date(now - 864000000).toISOString());
+  assert.equal(result.quotes[4].gaps, 1);
   assert.deepEqual(result.quotes.map(q => q.price), [125, null, null, null, 125, 125]);
   assert.equal(result.quotes[4].changePct, null);
+});
+
+test("intraday lookup records receipt separately from an older bar", async () => {
+  let time = 1800000000000;
+  const bar = time / 1000 - 3600;
+  const prices = [100, 110];
+  const result = await watchQuotes(["SPY"], {
+    now: () => time,
+    fetchFn: async () => {
+      time += 73;
+      return Response.json({ chart: { result: [{
+        timestamp: [bar - 300, bar],
+        indicators: { quote: [{ open: prices, high: prices, low: prices, close: prices }] },
+      }] } });
+    },
+  }, "1D");
+  assert.equal(result.interval, "5m");
+  const [q] = result.quotes;
+  assert.equal(q.lookupMs, 73);
+  assert.equal(q.health, "older");
+  assert.equal(q.receivedAt, new Date(time).toISOString());
+  assert.equal(q.asOf, new Date(bar * 1000).toISOString());
 });
 
 test("intraday change uses the first reported close, not the previous five-minute bar", async () => {
