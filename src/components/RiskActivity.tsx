@@ -24,11 +24,12 @@ export function RiskPanel() {
   const qc = useQueryClient();
   const { data, error: riskError, refetch, isFetching } = useQuery({
     queryKey: ["risk"],
-    queryFn: () => api<{ risk: RiskState }>("/api/risk"),
+    queryFn: () => api<{ risk: RiskState; revision?: string; durability?: string; note?: string }>("/api/risk"),
     refetchInterval: 30_000,
   });
   // Turning the kill-switch ON is the safe direction, so it happens at
   // once. Turning it OFF lets paper trading run again, so that asks first.
+  const [confirmedRevision, setConfirmedRevision] = useState<string>();
   const [confirmingOff, setConfirmingOff] = useState(false);
   // The confirm panel replaces the trigger button, so closing it must
   // hand focus back to that button instead of dropping it on <body>.
@@ -48,7 +49,7 @@ export function RiskPanel() {
     mutationFn: (on: boolean) =>
       api("/api/risk", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(!on && confirmedRevision ? { "X-Risk-Revision": confirmedRevision } : {}) },
         body: JSON.stringify({ kill_switch: on, reason: on ? "Manual stop from the dashboard" : "" }),
       }),
     onSuccess: () => {
@@ -64,7 +65,7 @@ export function RiskPanel() {
   const risk = riskError ? undefined : data?.risk;
   // If the switch is turned off elsewhere, a stale confirmation panel
   // must not reappear the next time it is turned on.
-  if (!risk?.killSwitch && confirmingOff) setConfirmingOff(false);
+  if ((!risk?.killSwitch || confirmedRevision !== data?.revision) && confirmingOff) setConfirmingOff(false);
   return (
     <div id="risk" className="grid scroll-mt-24 gap-6 py-3 lg:grid-cols-2">
         <section aria-labelledby="kill-switch-heading" className="space-y-4">
@@ -148,9 +149,14 @@ export function RiskPanel() {
                 variant={risk.killSwitch ? "outline" : "destructive"}
                 size="sm"
                 className="min-h-11"
-                disabled={toggle.isPending || !risk}
+                disabled={toggle.isPending || !risk || data?.durability === "unavailable"}
                 aria-describedby="kill-switch-note"
-                onClick={() => (risk.killSwitch ? setConfirmingOff(true) : toggle.mutate(true))}
+                onClick={() => {
+                  if (risk.killSwitch) {
+                    setConfirmedRevision(data?.revision);
+                    setConfirmingOff(true);
+                  } else toggle.mutate(true);
+                }}
               >
                 <OctagonX aria-hidden="true" />{" "}
                 {toggle.isPending
@@ -160,8 +166,9 @@ export function RiskPanel() {
                     : "Turn kill-switch ON"}
               </Button>
             )}
+            <p className="text-sm text-muted-foreground">Risk storage {data?.durability ?? "unknown"}{data?.revision && " / revision " + data.revision}</p>
             <p id="kill-switch-note" className="text-data leading-5 text-muted-foreground">
-              {risk.killSwitch
+              {data?.durability === "unavailable" ? "Risk storage unavailable. Changes are blocked." : risk.killSwitch
                 ? "Turning it off asks for confirmation first."
                 : "Turning it on stops paper trading straight away. You can turn it back off here."}
             </p>

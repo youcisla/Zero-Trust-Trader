@@ -9,7 +9,7 @@ are recorded in `dashboard/web/vendor/PROVENANCE.json` and tested locally.
 | --- | --- | --- |
 | `react.production.min.js` | [react 18.3.1](https://registry.npmjs.org/react/-/react-18.3.1.tgz) | `LICENSE.react.txt` — MIT |
 | `react-dom.production.min.js` | [react-dom 18.3.1](https://registry.npmjs.org/react-dom/-/react-dom-18.3.1.tgz) | `LICENSE.react-dom.txt` — MIT |
-| `htm.umd.js` | [htm 3.1.1](https://registry.npmjs.org/htm/-/htm-3.1.1.tgz) | `LICENSE.htm.txt` — Apache 2.0 |
+| `htm.umd.min.js` | [htm 3.1.1](https://registry.npmjs.org/htm/-/htm-3.1.1.tgz) | `LICENSE.htm.txt` — Apache 2.0 |
 | `echarts.min.js` | [echarts 5.6.0](https://registry.npmjs.org/echarts/-/echarts-5.6.0.tgz) | `LICENSE.echarts.txt` — Apache 2.0 |
 
 The React DOM embedded version text includes a prerelease build identifier; byte

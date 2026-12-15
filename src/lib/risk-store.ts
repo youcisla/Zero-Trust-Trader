@@ -1,16 +1,7 @@
-// Durable risk state (RISK-01 / SEC-02 / REL-02).
-//
-// The kill-switch and limits used to live only in per-instance memory:
-// a cold start silently reset the kill-switch to OFF. Now, when the
-// Upstash/KV pair that powers the durable ledger is configured, risk
-// state is stored there (key ztt:risk:v1) and loaded on every
-// decision / paper / risk request. If durable storage is configured
-// but unreachable, risk fails CLOSED (synthetic kill-switch ON).
-// Without durable storage the state is explicitly non-durable and a
-// BUY verdict is blocked (gate risk_state_durability) unless the
-// owner explicitly opts into ephemeral paper research with
-// ALLOW_EPHEMERAL_PAPER_RESEARCH=1 — paper research keeps working,
-// but nobody mistakes a resettable kill-switch for a safety control.
+// Production always uses PostgreSQL. Redis is a legacy development option
+// only when PostgreSQL is absent. Never seed a missing SQL row.
+import { database } from "./database";
+import type { PoolClient } from "pg";
 import { resolveLedgerStoreConfig } from "./ledger";
 import { state } from "./state";
 import type { RiskState } from "./types";
@@ -18,6 +9,7 @@ import type { RiskState } from "./types";
 export const RISK_KEY = "ztt:risk:v1";
 
 export type RiskLoad = {
+  revision?: string;
   risk: RiskState;
   durability: "durable" | "ephemeral" | "unavailable";
   /** True when a BUY may be issued on this risk state. */
@@ -86,11 +78,36 @@ export function riskRecheckVeto(
   return { vetoed: false, detail: "Risk recheck passed." };
 }
 
+function stopped(): RiskLoad {
+  return {
+    risk: { ...state.risk, killSwitch: true, killSwitchReason: "Risk storage unavailable" },
+    durability: "unavailable", buyAllowed: false,
+    note: "Could not verify risk settings. Trading is blocked until storage recovers.",
+  };
+}
+
 export async function loadRiskState(
   env: NodeJS.ProcessEnv = process.env,
   fetchFn: FetchFn = fetch,
+  transaction?: PoolClient,
 ): Promise<RiskLoad> {
   const config = resolveLedgerStoreConfig(env);
+  if (env.ZTT_PRACTICE_DATABASE_URL) {
+    try {
+      // Hold the shared row lock through the practice journal commit.
+      const sql = `SELECT revision::text, daily_loss_limit_pct::float8 AS "dailyLossLimitPct",
+        max_position_eur::float8 AS "maxPositionEur", max_position_pct::float8 AS "maxPositionPct",
+        kill_switch AS "killSwitch", reason AS "killSwitchReason"
+        FROM public.ztt_risk_state WHERE singleton` + (transaction ? " FOR SHARE" : "");
+      const { rows } = await (transaction ?? database()).query(sql);
+      const risk = validateRiskState(rows[0]);
+      if (rows.length !== 1 || !risk || typeof rows[0].killSwitchReason !== "string" ||
+          !/^[1-9][0-9]*$/.test(rows[0].revision)) return stopped();
+      return { risk, revision: rows[0].revision, durability: "durable", buyAllowed: true,
+        note: "Risk settings verified in PostgreSQL. The kill-switch persists across restarts." };
+    } catch { return stopped(); }
+  }
+  if (env.VERCEL_ENV === "production" || (config.kind === "ephemeral" && config.config_error)) return stopped();
   if (config.kind !== "durable") {
     const allowed = ephemeralResearchAllowed(env);
     return {
@@ -140,8 +157,24 @@ export async function saveRiskState(
   risk: RiskState,
   env: NodeJS.ProcessEnv = process.env,
   fetchFn: FetchFn = fetch,
+  revision?: string,
 ): Promise<{ durability: "durable" | "ephemeral"; ok: boolean; error?: string }> {
   const config = resolveLedgerStoreConfig(env);
+  if (env.ZTT_PRACTICE_DATABASE_URL) {
+    const failure = { durability: "durable" as const, ok: false };
+    if (!revision || !validateRiskState(risk)) return failure;
+    try {
+      const result = await database().query(`UPDATE public.ztt_risk_state SET
+        daily_loss_limit_pct=$1, max_position_eur=$2, max_position_pct=$3,
+        kill_switch=$4, reason=$5, revision=revision+1, updated_at=now()
+        WHERE singleton AND revision=$6`,
+        [risk.dailyLossLimitPct, risk.maxPositionEur, risk.maxPositionPct,
+          risk.killSwitch, risk.killSwitchReason, revision]);
+      return { durability: "durable", ok: result.rowCount === 1 };
+    } catch { return failure; }
+  }
+  if (env.VERCEL_ENV === "production" || (config.kind === "ephemeral" && config.config_error))
+    return { durability: "durable", ok: false };
   if (config.kind !== "durable") {
     state.risk = risk; // ephemeral: memory IS the store
     return { durability: "ephemeral", ok: true };

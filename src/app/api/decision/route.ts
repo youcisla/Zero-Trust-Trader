@@ -139,7 +139,7 @@ async function decide(req: Request, ticker: string, params: URLSearchParams, not
   const dedupeKey = decisionDedupeKey({
     clientKey: req.headers.get("idempotency-key"),
     ticker, amountEur,
-    riskFingerprint: `${riskState.killSwitch}|${riskState.maxPositionEur}|${riskState.maxPositionPct}|${riskState.dailyLossLimitPct}|${riskLoad.durability}|${selectedStrategyId()}|book:${paperBookFingerprint(paperTrades)}`,
+    riskFingerprint: `${riskState.killSwitch}|${riskState.maxPositionEur}|${riskState.maxPositionPct}|${riskState.dailyLossLimitPct}|${riskLoad.durability}|${riskLoad.revision ?? ""}|${selectedStrategyId()}|book:${paperBookFingerprint(paperTrades)}`,
   });
   // Only RECORDED verdicts are cached (see putCachedDecision below),
   // so this note is truthful. Concurrent duplicates wait on the

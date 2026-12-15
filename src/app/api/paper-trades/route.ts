@@ -169,10 +169,10 @@ export async function POST(req: Request) {
     idempotencyKey: idemKey || undefined,
     note: String(body.note ?? "").slice(0, MAX_NOTE_CHARS),
   };
-  const outcome = await savePractice(trade, owner, aggregateCap, body.price, async () => {
-    const fresh = await loadRiskState();
+  const outcome = await savePractice(trade, owner, aggregateCap, body.price, async (client) => {
+    const fresh = await loadRiskState(process.env, fetch, client);
     return fresh.durability !== "unavailable" &&
-      !riskRecheckVeto(amount, { ...fresh, buyAllowed: true }).vetoed;
+      !riskRecheckVeto(amount, { ...fresh, buyAllowed: true }, riskLoad.risk).vetoed;
   }).catch(() => null);
   if (!outcome) return unavailable();
   if (outcome === "risk_changed")

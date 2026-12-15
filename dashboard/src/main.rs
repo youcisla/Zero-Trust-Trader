@@ -873,7 +873,7 @@ async fn js(which: &str) -> impl IntoResponse {
     let body = match which {
         "react" => include_str!("../web/vendor/react.production.min.js"),
         "react-dom" => include_str!("../web/vendor/react-dom.production.min.js"),
-        _ => include_str!("../web/vendor/htm.umd.js"),
+        _ => include_str!("../web/vendor/htm.umd.min.js"),
     };
     (
         [(axum::http::header::CONTENT_TYPE, "application/javascript")],

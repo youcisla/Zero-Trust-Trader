@@ -176,7 +176,7 @@ test("TEST-02: kill-switch UX names every state and the veto (Risk panel)", () =
   // The toggle is a real button, disabled while pending or state unknown —
   // a keyboard/AT user must never be offered a blind flip.
   const risk = read("src/components/RiskActivity.tsx");
-  assert.match(risk, /<Button[^>]*disabled=\{toggle\.isPending \|\| !risk\}/s);
+  assert.match(risk, /<Button[^>]*disabled=\{toggle\.isPending \|\| !risk \|\| data\?\.durability === "unavailable"\}/s);
   assert.match(risk, /className="min-h-11"/, "kill-switch button keeps a ≥44px target");
 });
 

@@ -2,18 +2,16 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, Lock, LogOut, ShieldCheck } from "lucide-react";
-import { api, type StatusResponse } from "@/lib/client";
+import { api } from "@/lib/client";
 import { useUi } from "@/lib/store";
 import { Badge } from "./ui/badge";
 import { ErrorBanner } from "./ui/states";
 import { Button } from "./ui/button";
 import { friendlyError } from "./format";
-import { AuthReceiptPanel, CONSENT_SCOPE, CanCannot } from "./AuthJourney";
-// No circular import: JourneyBar imports only lib/* and ui/button,
-// never LoginPortal, AuthJourney or PortfolioClient.
-import { validatedConnectionAccount } from "@/lib/connection-account";
+import { AuthReceiptPanel, CONSENT_SCOPE, CanCannot, useAuthStatus } from "./AuthJourney";
+import { useHydrated } from "@/app/providers";
 import {
   SIGN_IN_ATTEMPT_KEY,
   authReceipt,
@@ -23,16 +21,7 @@ import {
 
 export function useEtoroConnect(returnTo = "/portfolio") {
   const qc = useQueryClient();
-  const {
-    data: status,
-    error: statusError,
-    refetch: refetchStatus,
-    dataUpdatedAt: statusAt,
-  } = useQuery({
-    queryKey: ["status"], queryFn: () => api<StatusResponse>("/api/status"), refetchInterval: 30_000,
-  });
-  const { account: connectionAccount, mismatch: statusMismatch } =
-    validatedConnectionAccount(status);
+  const auth = useAuthStatus();
   const connect = useMutation({
     mutationFn: async () => {
       // Pass the chosen account so the server knows which portfolio to read
@@ -65,15 +54,10 @@ export function useEtoroConnect(returnTo = "/portfolio") {
   // Tri-state: undefined while checking or on an account mismatch —
   // never claim "not connected" early and never guess Real/Demo.
   return {
-    status,
-    statusError,
-    refetchStatus,
-    statusAt,
-    connectionAccount,
-    statusMismatch,
+    ...auth,
     connect,
     disconnect,
-    connected: status && !statusMismatch ? status.connected : undefined,
+    connected: auth.status && !auth.statusMismatch ? auth.status.connected : undefined,
   };
 }
 
@@ -85,41 +69,24 @@ export function LoginPortal() {
   const account = useUi((s) => s.account);
   const setAccount = useUi((s) => s.setAccount);
   const hydrateAccount = useUi((s) => s.hydrateAccount);
-  const [returnTo, setReturnTo] = useState("/portfolio");
+  const returnTo = useHydrated() ? validateReturnTo(new URLSearchParams(window.location.search).get("returnTo")) : "/portfolio";
   useEffect(() => {
     hydrateAccount();
     const q = new URLSearchParams(window.location.search);
     const wanted = q.get("account");
     if (wanted === "real" || wanted === "demo") setAccount(wanted);
-    setReturnTo(validateReturnTo(q.get("returnTo")));
   }, [hydrateAccount, setAccount]);
   const {
     status,
     statusError,
     refetchStatus,
-    statusAt,
+    statusStale, stalePrefix, paperConfirmed,
     connectionAccount,
     statusMismatch,
     connect,
     disconnect,
     connected,
   } = useEtoroConnect(returnTo);
-  const [now, setNow] = useState(() => Date.now());
-  // Tick so the status can go stale honestly between polls.
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 10_000);
-    return () => clearInterval(id);
-  }, []);
-  // Fresh means a recent successful read. A failed refetch makes the
-  // retained status last-known/stale at once, not at the 90s mark.
-  const statusFresh =
-    Boolean(status) && !statusError && statusAt > 0 && now - statusAt < 90_000;
-  const statusStale = Boolean(status) && !statusFresh;
-  const stalePrefix = statusStale ? "Last known (stale): " : "";
-  const paperConfirmed =
-    typeof status?.live_trading_enabled === "boolean" &&
-    status.live_trading_enabled === false &&
-    status.trading_mode === "paper-only";
   const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
   const needsSetup: boolean | undefined = status
     ? !status.configured?.etoro_client || !status.configured?.app_secret
