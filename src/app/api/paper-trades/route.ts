@@ -1,50 +1,70 @@
 import { NextResponse } from "next/server";
 import { assembleSessionCookie } from "@/lib/session-cookie";
 import { cookies } from "next/headers";
-import { state, logActivity } from "@/lib/state";
+import { logActivity } from "@/lib/state";
 import { loadRiskState, riskRecheckVeto } from "@/lib/risk-store";
 import { originAllowed } from "@/lib/guards";
-import { readSession } from "@/lib/crypto";
+import { readSession, type SessionPayload } from "@/lib/crypto";
 import { rateLimit, NO_STORE } from "@/lib/ratelimit";
 import { validTicker } from "@/lib/utils";
 import { findInstrument } from "@/lib/universe";
 import { estimateCosts } from "@/lib/costs";
 import { fetchCloses } from "@/lib/yahoo";
 import type { PaperTrade } from "@/lib/types";
-import { appendPractice, sessionHistory } from "@/lib/paper-book";
+import { practiceStorage, readPractice, savePractice } from "@/lib/practice-store";
+import { sessionHistory } from "@/lib/paper-book";
 import { createHash, randomBytes } from "node:crypto";
 
 export const dynamic = "force-dynamic";
 
-const MAX_PAPER_TRADES = 500;
+function unavailable() {
+  return NextResponse.json({ error: "practice_unavailable", message: "Practice journal unavailable. Retry with the same ticket key." },
+    { status: 503, headers: NO_STORE });
+}
 const MAX_NOTE_CHARS = 200;
 /** Aggregate paper exposure caps (EXE-02): anonymous practice is
  *  allowed but bounded; a connected session gets a higher cap. */
 const PAPER_AGGREGATE_CAP_ANON_EUR = 200;
 const PAPER_AGGREGATE_CAP_SESSION_EUR = 500;
 
+function practiceOwner(session: SessionPayload | null) {
+  if (!session) return null;
+  if (practiceStorage === "postgres") {
+    const operator = process.env.OWNER_ETORO_SUB?.trim();
+    if (!operator || session.u !== operator) return null;
+    return createHash("sha256").update("operator:" + operator).digest("hex");
+  }
+  return createHash("sha256").update(session.t).digest("hex");
+}
+
 export async function GET() {
   const jar = await cookies();
   const session = readSession(assembleSessionCookie(jar.getAll()));
-  if (!session) {
+  const owner = practiceOwner(session);
+  if (practiceStorage === "postgres" && !owner)
+    return NextResponse.json({ mode: "paper-only", storage: practiceStorage, anonymous: true, canWrite: false,
+      count: 0, trades: [], note: "The PostgreSQL practice journal requires the configured operator account." }, { headers: NO_STORE });
+  const book = await readPractice().catch(() => null);
+  if (!book) return unavailable();
+  if (!owner) {
     return NextResponse.json(
       {
         mode: "paper-only",
         anonymous: true,
-        count: state.paperTrades.length,
+        storage: practiceStorage, canWrite: true, count: book.length,
         trades: [],
-        note: "Paper records are practice only, in-memory per instance (reset on cold start). Details require a connected session; anonymous recording is capped.",
+        note: "Guest details are hidden. Practice records only.",
       },
       { headers: NO_STORE },
     );
   }
-  const trades = sessionHistory(state.paperTrades, createHash("sha256").update(session.t).digest("hex"));
+  const trades = sessionHistory(book, owner);
   return NextResponse.json(
     {
       mode: "paper-only",
       anonymous: false,
-      count: trades.length,
-      note: "No real money. On Vercel the in-memory list resets between deployments/cold starts; it is not a durable ledger. A paper sell is a record only — it does not close a tracked position (no position ledger exists).",
+      storage: practiceStorage, canWrite: true, count: trades.length,
+      note: "Practice records only. Paper sells do not close positions.",
       trades,
     },
     { headers: NO_STORE },
@@ -80,7 +100,10 @@ export async function POST(req: Request) {
   if (typeof rawKey !== "string" || rawKey.length > 128)
     return NextResponse.json({ error: "bad_idempotency_key" }, { status: 400, headers: NO_STORE });
   const idemKey = rawKey.trim();
-  const owner = session ? createHash("sha256").update(session.t).digest("hex") : null;
+  if (!idemKey) return NextResponse.json({ error: "missing_idempotency_key" }, { status: 400, headers: NO_STORE });
+  const owner = practiceOwner(session);
+  if (practiceStorage === "postgres" && !owner)
+    return NextResponse.json({ error: "operator_required", message: "Only the configured operator can write to the persistent practice journal." }, { status: 403, headers: NO_STORE });
   const riskLoad = await loadRiskState();
   if (riskLoad.durability === "unavailable" || riskLoad.risk.killSwitch)
     return NextResponse.json(
@@ -131,7 +154,7 @@ export async function POST(req: Request) {
     symbol: ticker, currency, amountEur: amount,
   });
   const trade: PaperTrade = {
-    id: `paper-${String(state.paperTrades.length + 1).padStart(4, "0")}-${randomBytes(3).toString("hex")}`,
+    id: `paper-${randomBytes(16).toString("hex")}`,
     ts: new Date().toISOString(),
     mode: "paper",
     ticker,
@@ -146,17 +169,14 @@ export async function POST(req: Request) {
     idempotencyKey: idemKey || undefined,
     note: String(body.note ?? "").slice(0, MAX_NOTE_CHARS),
   };
-  // P2 TOCTOU: kill-switch flipped during price fetch must veto.
-  {
+  const outcome = await savePractice(trade, owner, aggregateCap, body.price, async () => {
     const fresh = await loadRiskState();
-    if (fresh.durability === "unavailable") return NextResponse.json({ error: "risk_unavailable" }, { status: 503, headers: NO_STORE });
-    // Paper buys do not require durable risk state (existing policy);
-    // veto only on kill-switch / lowered limit, via buyAllowed=true shim.
-    const recheck = riskRecheckVeto(amount, { ...fresh, buyAllowed: true });
-    if (recheck.vetoed)
-      return NextResponse.json({ error: "kill_switch_on", message: recheck.detail }, { status: 403, headers: NO_STORE });
-  }
-  const outcome = appendPractice(state.paperTrades, trade, owner, MAX_PAPER_TRADES, aggregateCap, body.price);
+    return fresh.durability !== "unavailable" &&
+      !riskRecheckVeto(amount, { ...fresh, buyAllowed: true }).vetoed;
+  }).catch(() => null);
+  if (!outcome) return unavailable();
+  if (outcome === "risk_changed")
+    return NextResponse.json({ error: "kill_switch_on", message: "Risk limits or the emergency stop blocked this record." }, { status: 403, headers: NO_STORE });
   if (outcome === "duplicate")
     return NextResponse.json({ status: "duplicate", duplicate: true, message: "Already recorded. No new paper trade was added." }, { headers: NO_STORE });
   if (outcome !== "recorded")

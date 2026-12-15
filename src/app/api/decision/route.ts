@@ -23,7 +23,8 @@ import {
   paperBookFingerprint,
   PINNED_BENCHMARK_SYMBOL, type DatedCloses,
 } from "@/lib/risk-decision-gate";
-import { logActivity, selectedStrategyId, state } from "@/lib/state";
+import { readPractice } from "@/lib/practice-store";
+import { logActivity, selectedStrategyId } from "@/lib/state";
 import { loadRiskState, riskRecheckVeto } from "@/lib/risk-store";
 import {
   aiSpendAllowed, claimDecision, decisionDedupeKey, getCachedDecision,
@@ -118,6 +119,9 @@ export async function GET(req: Request) {
     );
   }
 
+  const paperTrades = await readPractice().catch(() => null);
+  if (!paperTrades) return NextResponse.json({ error: "practice_unavailable", decision: "NO_TRADE" }, { status: 503, headers: NO_STORE });
+
   // Idempotency/dedupe (ARCH-02/SEC-04): a duplicate request inside
   // the window returns the recorded verdict without re-spending AI
   // budget or appending a second ledger row. The risk fingerprint in
@@ -125,7 +129,7 @@ export async function GET(req: Request) {
   const dedupeKey = decisionDedupeKey({
     clientKey: req.headers.get("idempotency-key"),
     ticker, amountEur,
-    riskFingerprint: `${riskState.killSwitch}|${riskState.maxPositionEur}|${riskState.maxPositionPct}|${riskState.dailyLossLimitPct}|${riskLoad.durability}|${selectedStrategyId()}|book:${paperBookFingerprint(state.paperTrades)}`,
+    riskFingerprint: `${riskState.killSwitch}|${riskState.maxPositionEur}|${riskState.maxPositionPct}|${riskState.dailyLossLimitPct}|${riskLoad.durability}|${selectedStrategyId()}|book:${paperBookFingerprint(paperTrades)}`,
   });
   // Only RECORDED verdicts are cached (see putCachedDecision below),
   // so this note is truthful. Concurrent duplicates wait on the
@@ -162,9 +166,9 @@ export async function GET(req: Request) {
   // and passed into orchestrate (no duplicate fetch).
   // Concentration gate inputs, all server-pinned (RISK-06): held
   // symbols come from the instance paper book, never the request.
-  const bookFingerprintAtGate = paperBookFingerprint(state.paperTrades);
+  const bookFingerprintAtGate = paperBookFingerprint(paperTrades);
   const heldSymbols = [...new Set(
-    state.paperTrades.filter((t) => t.side === "buy").map((t) => t.ticker.trim().toUpperCase()),
+    paperTrades.filter((t) => t.side === "buy").map((t) => t.ticker.trim().toUpperCase()),
   )];
   const [
     { value: scanLeg, latency_ms: scanLatencyMs },
@@ -332,7 +336,7 @@ export async function GET(req: Request) {
         return evaluateConcentrationGate({
           candidateSymbol: ticker,
           amountEur,
-          paperTrades: state.paperTrades,
+          paperTrades,
           maxPositionPct: riskState.maxPositionPct,
           asOf: new Date().toISOString().slice(0, 10),
           closesBySymbol: {
@@ -345,7 +349,7 @@ export async function GET(req: Request) {
     : evaluateConcentrationGate({
         candidateSymbol: ticker,
         amountEur,
-        paperTrades: state.paperTrades,
+        paperTrades,
         maxPositionPct: riskState.maxPositionPct,
         asOf: new Date().toISOString().slice(0, 10),
         closesBySymbol: {},
@@ -504,7 +508,8 @@ export async function GET(req: Request) {
     const freshRisk = freshRiskLeg.value;
     riskRecheckLatencyMs = freshRiskLeg.latency_ms;
     const recheck = riskRecheckVeto(amountEur, freshRisk, riskState);
-    if (paperBookFingerprint(state.paperTrades) !== bookFingerprintAtGate) {
+    const currentBook = await readPractice().catch(() => null);
+    if (!currentBook || paperBookFingerprint(currentBook) !== bookFingerprintAtGate) {
       // Paper book changed during provider/AI calls: the
       // concentration assessment no longer describes the book.
       verdict = "NO_TRADE";
