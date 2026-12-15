@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { pageMetadata } from "@/lib/page-metadata";
+import { PageHeader } from "@/components/ui/page-header";
 export const metadata: Metadata = pageMetadata({
   title: "Terms — Zero-Trust Trader",
   description:
@@ -11,9 +12,9 @@ export const metadata: Metadata = pageMetadata({
 // or compliance claim is made on this page.
 export default function TermsPage() {
   return (
-    <article className="mx-auto max-w-prose space-y-4 pb-4 text-sm leading-6">
-      <h1 className="text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl">Terms of use</h1>
-      <p className="rounded-lg border border-warn/40 p-4 leading-6">
+    <article className="mx-auto max-w-prose space-y-5 pb-4 text-sm leading-6">
+      <PageHeader title="Terms of use" />
+      <p className="rounded-lg border border-warn/40 bg-warn/5 p-4 leading-6">
         Draft for legal review. These are not yet final terms. Whether public BUY/NO_TRADE verdicts are a
         regulated advice/recommendation service is unresolved (REG-01) and blocks wider use
         until reviewed. A &quot;not financial advice&quot; label does not settle that question.

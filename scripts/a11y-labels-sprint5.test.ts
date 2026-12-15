@@ -181,9 +181,10 @@ test("TEST-02: kill-switch UX names every state and the veto (Risk panel)", () =
 });
 
 test("TEST-02: kill-switch state is visible app-wide, not only on /risk", () => {
-  assertContains("src/components/AppShell.tsx", [
-    'Emergency stop (kill-switch): {!status ? (statusError ? "Unknown" : "Checking…") : status.risk.killSwitch ? "ON" : "OFF"}',
+  assertContains("src/components/StatusStrip.tsx", [
+    'Emergency stop (kill-switch):{" "}\n                  {!status ? (statusError ? "Unknown" : "Checking…") : status.risk.killSwitch ? "ON" : "OFF"}',
   ]);
+  assertContains("src/components/AppShell.tsx", ["<StatusStrip"]);
   assertContains("src/components/Dashboard.tsx", [
     "Emergency stop (kill-switch) is ON",
     "until it is turned off on the Risk page.",

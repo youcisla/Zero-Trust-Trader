@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink, Newspaper } from "lucide-react";
 import { api, type NewsResponse } from "@/lib/client";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
+import { Card } from "./ui/card";
 import { Button } from "./ui/button";
+import { SectionHeader } from "./ui/section-header";
 import { Skeleton } from "./ui/skeleton";
 import { EmptyState, ErrorBanner } from "./ui/states";
 import { friendlyError } from "./format";
@@ -66,32 +67,30 @@ export function NewsFeed({ symbol }: { symbol?: string } = {}) {
     : [];
 
   return (
-    <Card id="news">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 tracking-tight">
-          <Newspaper className="size-5 text-muted-foreground" aria-hidden="true" /> News{symbol ? ` for ${symbol}` : ""} — with sources
-        </CardTitle>
-        <CardDescription className="max-w-3xl leading-relaxed">
-          Headlines from Google News and Yahoo Finance RSS. Every headline names where it came
-          from and when. Sentiment is a crude keyword count, so treat it as a rough mood
-          reading, not a fact about {symbol ?? "the market"}.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+    <Card id="news" className="space-y-4 p-panel">
+      <div className="flex items-start gap-2">
+        <Newspaper className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+        <SectionHeader
+          className="mb-0 min-w-0 flex-1"
+          title={`News${symbol ? ` for ${symbol}` : ""} — with sources`}
+          description={`Headlines from Google News and Yahoo Finance RSS. Every headline names where it came from and when. Sentiment is a crude keyword count, so treat it as a rough mood reading, not a fact about ${symbol ?? "the market"}.`}
+        />
+      </div>
+      <div className="space-y-4">
         {data && (
           <div className="space-y-1.5 text-xs leading-relaxed text-muted-foreground">
             <p>
-              <span className="font-medium text-foreground tnum">{data.total}</span> fresh
+              <span className="font-mono font-medium text-foreground tnum">{data.total}</span> fresh
               headline{data.total === 1 ? "" : "s"}
               {data.max_headline_age_hours ? ` from the last ${data.max_headline_age_hours}h` : ""} ·{" "}
-              {freshnessLabel(data.as_of, nowMs)}
+              <span className="tnum">{freshnessLabel(data.as_of, nowMs)}</span>
               {isFetching && !isLoading ? " · updating…" : ""}
               {excluded.length > 0 ? ` · left out: ${excluded.join(", ")}` : ""}
             </p>
             <p>
               Keyword sentiment{" "}
-              <span className="tnum font-medium text-foreground">{data.sentimentScore ?? data.sentiment_score ?? "unknown"}</span>{" "}
-              ({data.pos} positive words, {data.neg} negative). Headlines are evidence for the
+              <span className="tnum font-mono font-medium text-foreground">{data.sentimentScore ?? data.sentiment_score ?? "unknown"}</span>{" "}
+              (<span className="tnum">{data.pos}</span> positive words, <span className="tnum">{data.neg}</span> negative). Headlines are evidence for the
               news safety check; sentiment on its own never approves a trade.
             </p>
             {data.sources.length > 0 && (
@@ -177,7 +176,7 @@ export function NewsFeed({ symbol }: { symbol?: string } = {}) {
           </ul>
         )}
         {data && <p className="border-t pt-3 text-xs leading-relaxed text-muted-foreground">{data.note}</p>}
-      </CardContent>
+      </div>
     </Card>
   );
 }

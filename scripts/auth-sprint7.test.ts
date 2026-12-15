@@ -166,9 +166,13 @@ test("portal: receipt drives badge/action; disconnect needs confirm", () => {
   assert.ok(portal.includes("useUi.getState().account"));
 });
 
-test("checklist surface: server account authoritative, expiry gets recovery", () => {
-  assert.ok(journey.includes("validatedConnectionAccount(status)")); assert.ok(!journey.includes("connection_account ?? status.account"));
-  assert.ok(journey.includes("firstRunChecklist(authoritative"));
+test("status surface: server account authoritative, expiry gets recovery", () => {
+  const statusLib = readFileSync(new URL("src/lib/connection-account.ts", root), "utf8");
+  assert.ok(journey.includes("validatedConnectionAccount(status)"));
+  assert.ok(!statusLib.includes("connection_account ?? status.account"));
+  // Journey checklist UI was removed in the Evidence Desk redesign; the
+  // receipt still surfaces expired sessions with a reconnect recovery.
   assert.ok(journey.includes('receipt.state === "expired"'));
   assert.ok(journey.includes("Session ended — reconnect"));
+  assert.ok(portal.includes('receipt.state === "expired"'));
 });

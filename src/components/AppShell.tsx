@@ -10,14 +10,14 @@ import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, FileCheck2, Globe, Home, ListChecks, Moon, Radio, ShieldCheck, Sun, TriangleAlert, Wallet } from "lucide-react";
+import { FileCheck2, Globe, Home, ListChecks, Moon, ShieldCheck, Sun, Wallet } from "lucide-react";
 import { api, type StatusResponse } from "@/lib/client";
 import { useUi } from "@/lib/store";
 import { Logo } from "./Logo";
-import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { CONNECT_ERRORS } from "./connect-errors";
-import { JourneyBar, validatedConnectionAccount } from "./JourneyBar";
+import { validatedConnectionAccount } from "@/lib/connection-account";
+import { StatusStrip } from "./StatusStrip";
 import { EXPIRING_SOON_MS, SIGN_IN_ATTEMPT_KEY } from "@/lib/auth-journey";
 import { providerErrorLine } from "@/lib/provider-error";
 
@@ -48,7 +48,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     refetchInterval: 30_000,
   });
 
-  // One validated source for the connection account (see JourneyBar):
+  // One validated source for the connection account (src/lib/connection-account):
   // a mismatch is an error state and no Real/Demo label is guessed.
   const { account: connectionAccount, mismatch: statusMismatch } =
     validatedConnectionAccount(status);
@@ -255,7 +255,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   ];
   // Mobile bottom nav: five destinations; Risk stays reachable from the
   // header link and the footer so the bar never crowds.
-  const mobileNav = nav.slice(0, 5);
+  const mobileNav = nav.filter((item) => item.label !== "Track record");
 
   return (
     <div className="min-h-dvh">
@@ -265,229 +265,18 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         Skip to main content
       </a>
-      <header className="sticky top-0 z-40 border-b bg-background pt-[env(safe-area-inset-top)]">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
-          {/* The status pill sits outside the logo link (stretched-link
-              pattern): the link keeps its short accessible name and the
-              pill text stays readable by assistive tech instead of being
-              hidden behind the link's aria-label. */}
-          <div className="relative grid min-w-0 max-w-full grid-cols-[2.25rem_minmax(0,auto)] items-center gap-x-3 pr-2">
-            <Link
-              href="/"
-              className={`absolute inset-0 rounded-lg ${focusRing}`}
-              aria-label="Zero-Trust Trader — Overview"
-            />
-            <Logo decorative className="pointer-events-none relative row-span-2 size-9 self-center" />
-            <span className="pointer-events-none relative block text-lg font-semibold leading-tight tracking-tight">Zero-Trust Trader</span>
-            <span
-              className={`pointer-events-none relative mt-1 inline-flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 justify-self-start rounded-full border px-2.5 py-0.5 text-xs font-medium leading-snug ${
-                  liveTrading === true || killSwitch === true
-                    ? "border-down/40 bg-down/10 text-down"
-                    : headerWarnings.length > 0
-                      ? "border-warn/40 bg-warn/10 text-warn"
-                      : "border-transparent bg-secondary text-muted-foreground"
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`size-1.5 shrink-0 rounded-full ${
-                    status?.connected && !statusMismatch && headerWarnings.length === 0
-                      ? "bg-up"
-                      : "bg-muted-foreground"
-                  }`}
-                />
-                {statusMismatch
-                  ? "Account unknown — no label guessed"
-                  : status && !status.connected
-                    ? "Guest"
-                    : !status
-                      ? statusError
-                        ? "Connection unknown"
-                        : "Checking connection…"
-                      : !mounted
-                        ? "Checking account view"
-                        : account === "real"
-                          ? "Viewing: Real account read-only"
-                          : "Viewing: Demo account optional"}{" "}
-                ·{" "}
-                {paperConfirmed
-                  ? `${stalePrefix}Paper trading, no real orders`
-                  : liveTrading === true
-                    ? `${stalePrefix}Live trading reported ON — do not trade`
-                    : !status
-                      ? statusError
-                        ? "Paper trading: unknown — status unavailable"
-                        : "Checking trading status…"
-                      : `${stalePrefix}Paper trading: unknown — status did not confirm it`}
-            </span>
-          </div>
-          <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
-            {/* Full status, one click away instead of six badges
-                competing with the page. Every badge still pairs its dot
-                with words, so state never rests on colour alone. */}
-            <details className="group relative">
-              <summary
-                className={`flex min-h-11 cursor-pointer list-none items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground motion-safe:transition-colors hover:bg-secondary hover:text-foreground [&::-webkit-details-marker]:hidden ${focusRing} ${headerWarnings.length > 0 ? "text-warn hover:text-warn" : ""}`}
-              >
-                <ShieldCheck className="size-4" aria-hidden="true" />
-                <span>Full status</span>
-                {headerWarnings.length > 0 && (
-                  <TriangleAlert className="size-4" aria-hidden="true" />
-                )}
-                <ChevronDown
-                  className="size-4 motion-safe:transition-transform motion-safe:duration-150 group-open:rotate-180"
-                  aria-hidden="true"
-                />
-              </summary>
-              <div className="fixed inset-x-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-50 flex max-h-[min(70dvh,calc(100dvh-10rem))] flex-wrap items-center gap-1.5 overflow-y-auto overscroll-contain rounded-xl border bg-card p-3 shadow-lg [&>*]:max-w-full sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-[calc(100%+0.5rem)] sm:max-h-[calc(100dvh-8rem)] sm:w-[min(92vw,24rem)]">
-                <p className="w-full text-xs leading-relaxed text-muted-foreground">
-                  Checked every 30 seconds. If anything is wrong, it shows in the header
-                  without opening this.
-                </p>
-              {/* View choice is local and always known once hydrated;
-                  before that no Real/Demo label is guessed. */}
-              <Badge variant="secondary" className="tnum gap-1.5">
-                <span aria-hidden="true" className={`size-1.5 rounded-full ${mounted && account === "real" ? "bg-accent" : "bg-muted-foreground"}`} />
-                {!mounted
-                  ? "Account view: checking…"
-                  : account === "real"
-                    ? "Viewing: Real account · read-only"
-                    : "Viewing: Demo account · optional"}
-              </Badge>
-              {/* Status-derived badges: fresh state plainly, retained
-                  state as last known (stale), no state as unknown. */}
-              <Badge variant="secondary" className="tnum gap-1.5">
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-muted-foreground" />
-                {!status
-                  ? statusError
-                    ? "Paper trading: unknown — status unavailable"
-                    : "Paper trading: checking…"
-                  : liveTrading === true
-                    ? `${stalePrefix}Live trading reported ON — do not trade`
-                    : liveTrading === false && status.trading_mode === "paper-only"
-                      ? `${stalePrefix}Paper trading · no real orders`
-                      : `${stalePrefix}Paper trading: unknown — status did not confirm it`}
-              </Badge>
-              <Badge variant={liveTrading === true ? "down" : "secondary"} className="tnum gap-1.5">
-                <span aria-hidden="true" className={`size-1.5 rounded-full ${liveTrading === true ? "bg-down" : "bg-muted-foreground"}`} />
-                {!status
-                  ? statusError
-                    ? "Live trading: unknown"
-                    : "Live trading: checking…"
-                  : liveTrading === null
-                    ? `${stalePrefix}Live trading: unknown`
-                    : `${stalePrefix}Live trading: ${liveTrading ? "reported ON — do not trade" : "OFF"}`}
-              </Badge>
-              <Badge variant={!status || statusMismatch ? "secondary" : status.connected ? "up" : "secondary"} className="tnum gap-1.5">
-                <span aria-hidden="true" className={`size-1.5 rounded-full ${status?.connected && !statusMismatch ? "bg-up" : "bg-muted-foreground"}`} />
-                {!status
-                  ? statusError
-                    ? "Connection unknown"
-                    : "Checking…"
-                  : statusMismatch
-                    ? `${stalePrefix}Connection account mismatch — unknown, no label guessed`
-                    : status.connected
-                      ? `${stalePrefix}Connected · ${connectionAccount === "demo" ? "Demo account · optional" : connectionAccount === "real" ? "Real account · read-only" : "account unknown"}${sessionExpired ? " · session expired" : sessionExpiringSoon ? ` · session expiring soon, ends in about ${sessionMinutesLeft} minute${sessionMinutesLeft === 1 ? "" : "s"}` : Number.isFinite(sessionExpiresMs) ? ` · until ${new Date(sessionExpiresMs).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" })}` : ""}`
-                      : `${stalePrefix}Not connected`}
-              </Badge>
-              <Badge variant={aiDeepseek === false || aiJev === false ? "warn" : "secondary"} className="tnum gap-1.5 rounded-2xl text-left">
-                <span aria-hidden="true" className={`size-1.5 rounded-full ${aiDeepseek && aiJev ? "bg-up" : "bg-muted-foreground"}`} />
-                {!status
-                  ? statusError
-                    ? "AI checkers: unknown — status unavailable"
-                    : "AI checkers: checking…"
-                  : aiDeepseek === null || aiJev === null
-                    ? `${stalePrefix}AI checkers: unknown — status did not report both`
-                    : aiDeepseek && aiJev
-                      ? `${stalePrefix}AI checkers: Ready — both AIs`
-                      : `${stalePrefix}AI not configured — ${!aiDeepseek && !aiJev ? "DeepSeek and Jev are" : !aiDeepseek ? "DeepSeek is" : "Jev is"} not set up, so AI decisions say NO_TRADE`}
-              </Badge>
-              <Badge variant={setupIncomplete ? "warn" : "secondary"} className="tnum gap-1.5 rounded-2xl text-left">
-                <span aria-hidden="true" className={`size-1.5 rounded-full ${setupReady ? "bg-up" : "bg-muted-foreground"}`} />
-                {!status
-                  ? statusError
-                    ? "Setup: unknown — status unavailable"
-                    : "Setup: checking…"
-                  : setupIncomplete
-                    ? `${stalePrefix}Setup incomplete — eToro sign-in is not configured yet`
-                    : setupReady
-                      ? `${stalePrefix}eToro sign-in setup: Ready`
-                      : `${stalePrefix}Setup: unknown — status did not report it`}
-              </Badge>
-              <Badge variant={killSwitch ? "down" : "secondary"} className="tnum gap-1.5">
-                <span aria-hidden="true" className={`size-1.5 rounded-full ${killSwitch ? "bg-down" : "bg-muted-foreground"}`} />
-                {status && killSwitch === null ? (
-                  "Emergency stop (kill-switch): Unknown"
-                ) : (
-                  <>
-                    {stalePrefix}Emergency stop (kill-switch): {!status ? (statusError ? "Unknown" : "Checking…") : status.risk.killSwitch ? "ON" : "OFF"}
-                  </>
-                )}
-              </Badge>
-              <Badge variant="outline" className="tnum gap-1.5" title="Status refreshes by polling every 30 seconds">
-                <Radio className={`size-3 ${fresh ? "text-up" : "text-warn"}`} aria-hidden="true" />
-                {statusAt === 0
-                  ? statusError
-                    ? "Status unavailable"
-                    : "Checking…"
-                  : fresh
-                    ? `Updated · ${new Date(statusAt).toLocaleTimeString()}`
-                    : `Stale · last known ${new Date(statusAt).toLocaleTimeString()}${statusError ? " · status check failed" : ""}`}
-              </Badge>
-              </div>
-            </details>
-            <Link
-              href="/risk"
-              aria-current={pathname.startsWith("/risk") ? "page" : undefined}
-              className={`flex min-h-11 items-center gap-1.5 rounded-md px-3 text-sm font-medium underline-offset-4 hover:underline md:hidden ${focusRing} ${
-                pathname.startsWith("/risk") ? "bg-secondary font-semibold" : ""
-              }`}
-            >
-              <ShieldCheck className="size-4" aria-hidden="true" />
-              Safety
-            </Link>
-            {status?.connected && !statusMismatch ? (
-              <Button size="sm" className="min-h-11 px-4 text-sm font-semibold" asChild>
-                <Link href="/portfolio">My balance &amp; trades</Link>
-              </Button>
-            ) : (
-              <Button size="sm" className="min-h-11 px-4 text-sm font-semibold" asChild>
-                <Link href={`/login?returnTo=${encodeURIComponent(pathname)}`}>
-                  {statusMismatch ? "Sign in again" : "Sign in with eToro"}
-                </Link>
-              </Button>
-            )}
-            <Button
-              size="icon"
-              variant="outline"
-              className="min-h-11 min-w-11"
-              aria-label={mounted && theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
-              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            >
-              {mounted && theme === "light" ? <Moon /> : <Sun />}
-            </Button>
-          </div>
-        </div>
-        {headerWarnings.length > 0 && (
-          <div className="mx-auto flex max-w-7xl flex-wrap gap-1.5 px-4 pb-2 sm:px-6">
-            {headerWarnings.map((warning) => (
-              <span
-                key={warning.text}
-                role={warning.severe ? "alert" : "status"}
-                className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs font-semibold leading-snug ${
-                  warning.severe
-                    ? "border-down/40 bg-down/10 text-down"
-                    : "border-warn/40 bg-warn/10 text-warn"
-                }`}
-              >
-                <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
-                {warning.text}
-              </span>
-            ))}
-          </div>
-        )}
-        <nav aria-label="Main" className="hidden border-t border-border/60 md:block">
-          <ul className="mx-auto flex max-w-7xl flex-wrap gap-1 px-4 sm:px-6">
+
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-56 flex-col border-r border-border bg-background px-3 py-5 lg:flex">
+        <Link
+          href="/"
+          aria-label="Zero-Trust Trader — Overview"
+          className={`flex items-center gap-2.5 rounded-md px-2 py-1 ${focusRing}`}
+        >
+          <Logo decorative className="size-8 shrink-0" />
+          <span className="text-base font-semibold leading-tight tracking-tight">Zero-Trust Trader</span>
+        </Link>
+        <nav aria-label="Main" className="mt-8">
+          <ul className="space-y-1">
             {nav.map((item) => {
               const active = item.match(pathname);
               return (
@@ -495,13 +284,13 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <Link
                     href={item.href}
                     aria-current={active ? "page" : undefined}
-                    className={`flex min-h-11 items-center gap-2 rounded-t-lg border-b-2 px-3.5 text-sm motion-safe:transition-colors motion-safe:duration-150 ${focusRing} ${
+                    className={`flex min-h-11 items-center gap-2.5 rounded-md border-l-2 px-3 text-sm motion-safe:transition-colors motion-safe:duration-150 ${focusRing} ${
                       active
                         ? "border-accent bg-secondary font-semibold text-foreground"
                         : "border-transparent font-medium text-muted-foreground hover:bg-secondary/60 hover:text-foreground"
                     }`}
                   >
-                    <item.icon className={`size-[18px] ${active ? "text-accent" : ""}`} aria-hidden="true" />
+                    <item.icon className={`size-[18px] shrink-0 ${active ? "text-accent" : ""}`} aria-hidden="true" />
                     {item.label}
                   </Link>
                 </li>
@@ -509,73 +298,129 @@ export function AppShell({ children }: { children: ReactNode }) {
             })}
           </ul>
         </nav>
-      </header>
+        <p className="mt-auto border-t border-border px-2 pt-4 text-caption leading-5 text-muted-foreground">
+          Real account read-only. Demo account optional. Paper trading, no real orders.
+        </p>
+        <p className="sr-only">
+          Real account · read-only · Demo account · optional · Paper trading · no real orders
+        </p>
+      </aside>
 
-      <main id="main" className="mx-auto max-w-7xl space-y-4 px-4 py-4 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-6 md:pb-10">
-        {connectMsg && (
-          <div
-            role="status"
-            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border bg-card px-4 py-2 text-sm"
-          >
-            <p className="min-w-0 py-1.5 leading-relaxed">{connectMsg}</p>
-            <button
-              type="button"
-              className={`min-h-11 shrink-0 rounded-md px-3 font-medium underline underline-offset-4 hover:no-underline ${focusRing}`}
-              onClick={() => setConnectMsg(null)}
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-        <JourneyBar />
-        {children}
-        <footer className="space-y-3 border-t pt-4 text-center text-xs text-muted-foreground">
-          <nav aria-label="Footer" className="flex flex-wrap justify-center gap-x-2 gap-y-1">
-            {nav.map((item) => (
-              <Link
-                key={item.label}
-                href={item.href}
-                aria-current={item.match(pathname) ? "page" : undefined}
-                className={`flex min-h-11 items-center rounded-md px-2.5 font-medium underline-offset-4 hover:text-foreground hover:underline ${focusRing} ${
-                  item.match(pathname) ? "text-foreground" : ""
-                }`}
+      <div className="flex min-h-dvh min-w-0 flex-col lg:pl-56">
+        <header className="sticky top-0 z-40 border-b border-border bg-background/95 pt-[env(safe-area-inset-top)] backdrop-blur-sm">
+          <div className="flex flex-wrap items-start gap-2 sm:flex-nowrap sm:items-center">
+            <div className="min-w-0 flex-1">
+              <StatusStrip
+                status={status}
+                statusError={Boolean(statusError)}
+                statusAt={statusAt}
+                fresh={fresh}
+                stalePrefix={stalePrefix}
+                mounted={mounted}
+                account={account}
+                connectionAccount={connectionAccount}
+                statusMismatch={statusMismatch}
+                killSwitch={killSwitch}
+                liveTrading={liveTrading}
+                paperConfirmed={paperConfirmed}
+                aiDeepseek={aiDeepseek}
+                aiJev={aiJev}
+                setupIncomplete={setupIncomplete}
+                setupReady={setupReady}
+                sessionExpiresMs={sessionExpiresMs}
+                sessionExpired={sessionExpired}
+                sessionExpiringSoon={sessionExpiringSoon}
+                sessionMinutesLeft={sessionMinutesLeft}
+                warnings={headerWarnings}
+              />
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5 px-3 py-1.5 sm:px-0 sm:pr-6 lg:pr-8">
+              {status?.connected && !statusMismatch ? (
+                <Button size="sm" className="min-h-11 px-3 text-sm font-semibold" asChild>
+                  <Link href="/portfolio">My balance &amp; trades</Link>
+                </Button>
+              ) : (
+                <Button size="sm" className="min-h-11 px-3 text-sm font-semibold" asChild>
+                  <Link href={`/login?returnTo=${encodeURIComponent(pathname)}`}>
+                    {statusMismatch ? "Sign in again" : "Sign in"}
+                  </Link>
+                </Button>
+              )}
+              <Button
+                size="icon"
+                variant="outline"
+                className="min-h-11 min-w-11"
+                aria-label={mounted && theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
+                onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
               >
-                {item.label}
-              </Link>
-            ))}
-            <Link href="/login" className={`flex min-h-11 items-center rounded-md px-2.5 font-medium underline-offset-4 hover:text-foreground hover:underline ${focusRing}`}>
-              Sign in
-            </Link>
-            <Link href="/privacy" className={`flex min-h-11 items-center rounded-md px-2.5 font-medium underline-offset-4 hover:text-foreground hover:underline ${focusRing}`}>Privacy</Link>
-            <Link href="/terms" className={`flex min-h-11 items-center rounded-md px-2.5 font-medium underline-offset-4 hover:text-foreground hover:underline ${focusRing}`}>Terms</Link>
-            <Link href="/mentions-legales" className={`flex min-h-11 items-center rounded-md px-2.5 font-medium underline-offset-4 hover:text-foreground hover:underline ${focusRing}`}>Mentions légales</Link>
-          </nav>
-          <p className="tnum mx-auto max-w-3xl leading-relaxed">
-            Not financial advice. Past momentum is not a prediction. You can lose money. No profit is
-            promised anywhere in this app.{" "}
-            {fresh && paperConfirmed
-              ? "Your Real account is read-only by default, Demo is optional, paper trading places no real orders, and live trading is OFF."
-              : status && paperConfirmed
-                ? "Your Real account is read-only by default, Demo is optional, paper trading places no real orders, and live trading was OFF at the last known status check (stale — the current state is unknown)."
-                : fresh && liveTrading === false
-                  ? "Your Real account is read-only by default, Demo is optional, and live trading is OFF, but paper trading is unknown — the status check did not confirm it."
-                  : status && liveTrading === false
-                    ? "Your Real account is read-only by default, Demo is optional, and live trading was OFF at the last known status check (stale — the current state is unknown); paper trading is unknown — the status check did not confirm it."
-                    : liveTrading === true
-                  ? `${stalePrefix}Live trading is reported ON by the status check, which this app must never do. Do not trade; check the Risk page.`
-                  : "Your Real account is read-only by default, Demo is optional, and the live trading status is unknown right now — it is not assumed OFF."}{" "}
-            Research note: Wang et al. arXiv 2611.19530 — 0 of 91 LLM trading-agent runs had
-            significant 4-factor alpha.
-          </p>
-        </footer>
-      </main>
+                {mounted && theme === "light" ? <Moon /> : <Sun />}
+              </Button>
+            </div>
+          </div>
+        </header>
 
-      {/* Mobile bottom nav: every destination is a full-height target
-          (56px, above the 44px minimum) with the safe-area inset kept
-          clear of the home indicator. Active = accent bar + filled
-          surface + semibold label, never colour alone. */}
+        <main id="main" className="mx-auto w-full max-w-[1320px] flex-1 space-y-6 px-4 py-6 pb-[calc(7rem+env(safe-area-inset-bottom))] sm:px-6 lg:px-8 lg:pb-10"
+        >
+          {connectMsg && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-lg border bg-card px-4 py-2 text-sm"
+            >
+              <p className="min-w-0 py-1.5 leading-relaxed">{connectMsg}</p>
+              <button
+                type="button"
+                className={`min-h-11 shrink-0 rounded-md px-3 font-medium underline underline-offset-4 hover:no-underline ${focusRing}`}
+                onClick={() => setConnectMsg(null)}
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+          {children}
+          <footer className="space-y-3 border-t border-border pt-4 text-center text-xs text-muted-foreground">
+            <nav aria-label="Footer" className="flex flex-wrap justify-center gap-x-2 gap-y-1">
+              {nav.map((item) => (
+                <Link
+                  key={item.label}
+                  href={item.href}
+                  aria-current={item.match(pathname) ? "page" : undefined}
+                  className={`flex min-h-11 items-center rounded-md px-2.5 font-medium underline-offset-4 hover:text-foreground hover:underline ${focusRing} ${
+                    item.match(pathname) ? "text-foreground" : ""
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              ))}
+              <Link href="/login" className={`flex min-h-11 items-center rounded-md px-2.5 font-medium underline-offset-4 hover:text-foreground hover:underline ${focusRing}`}>
+                Sign in
+              </Link>
+              <Link href="/privacy" className={`flex min-h-11 items-center rounded-md px-2.5 font-medium underline-offset-4 hover:text-foreground hover:underline ${focusRing}`}>Privacy</Link>
+              <Link href="/terms" className={`flex min-h-11 items-center rounded-md px-2.5 font-medium underline-offset-4 hover:text-foreground hover:underline ${focusRing}`}>Terms</Link>
+              <Link href="/mentions-legales" className={`flex min-h-11 items-center rounded-md px-2.5 font-medium underline-offset-4 hover:text-foreground hover:underline ${focusRing}`}>Mentions légales</Link>
+            </nav>
+            <p className="tnum mx-auto max-w-3xl leading-relaxed">
+              Not financial advice. Past momentum is not a prediction. You can lose money. No profit is
+              promised anywhere in this app.{" "}
+              {fresh && paperConfirmed
+                ? "Your Real account is read-only by default, Demo is optional, paper trading places no real orders, and live trading is OFF."
+                : status && paperConfirmed
+                  ? "Your Real account is read-only by default, Demo is optional, paper trading places no real orders, and live trading was OFF at the last known status check (stale — the current state is unknown)."
+                  : fresh && liveTrading === false
+                    ? "Your Real account is read-only by default, Demo is optional, and live trading is OFF, but paper trading is unknown — the status check did not confirm it."
+                    : status && liveTrading === false
+                      ? "Your Real account is read-only by default, Demo is optional, and live trading was OFF at the last known status check (stale — the current state is unknown); paper trading is unknown — the status check did not confirm it."
+                      : liveTrading === true
+                        ? `${stalePrefix}Live trading is reported ON by the status check, which this app must never do. Do not trade; check the Risk page.`
+                        : "Your Real account is read-only by default, Demo is optional, and the live trading status is unknown right now — it is not assumed OFF."}{" "}
+              Research note: Wang et al. arXiv 2611.19530 — 0 of 91 LLM trading-agent runs had
+              significant 4-factor alpha.
+            </p>
+          </footer>
+        </main>
+      </div>
+
       <nav
-        className="fixed bottom-0 left-0 right-0 z-40 border-t bg-background pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] md:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 border-t border-border bg-background pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] lg:hidden"
         aria-label="Main"
       >
         <ul className="flex justify-around">

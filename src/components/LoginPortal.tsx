@@ -14,7 +14,7 @@ import { friendlyError } from "./format";
 import { AuthReceiptPanel, CONSENT_SCOPE, CanCannot } from "./AuthJourney";
 // No circular import: JourneyBar imports only lib/* and ui/button,
 // never LoginPortal, AuthJourney or PortfolioClient.
-import { validatedConnectionAccount } from "./JourneyBar";
+import { validatedConnectionAccount } from "@/lib/connection-account";
 import {
   SIGN_IN_ATTEMPT_KEY,
   authReceipt,
@@ -267,10 +267,10 @@ export function LoginPortal() {
           : "Paper trading: unknown — checking status";
 
   return (
-    <section aria-labelledby="login-portal-title" className="mx-auto w-full space-y-5 rounded-xl border bg-card p-5 shadow-sm sm:p-8">
-      {/* Value first, in one column: what you get, which account, why it
-          is safe, then the one big action. Everything else is below it. */}
-      <div className="space-y-3">
+    <section aria-labelledby="login-portal-title" className="mx-auto w-full space-y-6 rounded-lg border bg-card p-panel shadow-card sm:p-8">
+      {/* One purpose, one column: current state and account labels, what
+          connecting does, then the single primary action. */}
+      <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <Logo />
           <Badge
@@ -281,14 +281,14 @@ export function LoginPortal() {
             {statusBadge}
           </Badge>
         </div>
-        <div className="space-y-2">
-          <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
+        <div className="mx-auto max-w-prose space-y-2 text-center">
+          <p className="text-caption font-medium uppercase tracking-label text-muted-foreground">
             Sign in to Zero-Trust Trader
           </p>
           <h2 id="login-portal-title" className="text-2xl font-semibold leading-tight tracking-tight text-balance">{heading}</h2>
-          <p className="max-w-prose text-sm leading-6 text-muted-foreground">{subheading}</p>
+          <p className="text-sm leading-6 text-muted-foreground">{subheading}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap justify-center gap-2">
           <Badge variant="warn" className="min-w-0 max-w-full whitespace-normal">
             {accountBadge}
           </Badge>
@@ -356,13 +356,13 @@ export function LoginPortal() {
           already names the account, and a second chooser only invites
           a mismatch. */}
       {!effectiveConnected && (
-        <div className="space-y-3">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2" role="group" aria-label="eToro account type">
+        <div className="space-y-4">
+          <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="eToro account type">
             <Button
               type="button"
               disabled={connect.isPending}
               aria-pressed={account === "real"}
-              variant={account === "real" ? "secondary" : "ghost"}
+              variant={account === "real" ? "secondary" : "outline"}
               onClick={() => setAccount("real")}
               className="h-auto min-h-11 justify-between whitespace-normal px-3 py-2 text-left"
             >
@@ -376,9 +376,9 @@ export function LoginPortal() {
               type="button"
               disabled={connect.isPending}
               aria-pressed={account === "demo"}
-              variant={account === "demo" ? "secondary" : "ghost"}
+              variant={account === "demo" ? "secondary" : "outline"}
               onClick={() => setAccount("demo")}
-              className="h-auto min-h-11 whitespace-normal px-3 py-2 text-left text-muted-foreground"
+              className="h-auto min-h-11 justify-between whitespace-normal px-3 py-2 text-left text-muted-foreground"
             >
               <span>
                 <span className="font-medium">{"Demo · optional"}</span>
@@ -396,7 +396,7 @@ export function LoginPortal() {
           {/* Three trust facts before the button. The exact consent
               scope is visible above the CTA below; the full can/cannot
               list is collapsed under it. */}
-          <ul className="space-y-2 text-sm text-muted-foreground">
+          <ul className="space-y-3 rounded-lg border border-border bg-surface-sunken p-4 text-sm text-muted-foreground">
             <li className="flex items-start gap-2">
               <ShieldCheck className="mt-0.5 size-4 shrink-0 text-up" aria-hidden="true" />
               <span className="leading-5">

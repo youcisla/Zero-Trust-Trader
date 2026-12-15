@@ -2,15 +2,17 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, OctagonX, ShieldCheck } from "lucide-react";
+import { OctagonX } from "lucide-react";
 import { api } from "@/lib/client";
 import type { ActivityEntry } from "@/lib/types";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
-import { Badge } from "./ui/badge";
+import { Card, CardContent } from "./ui/card";
 import { Button } from "./ui/button";
 import { friendlyError } from "./format";
 import { EmptyState, ErrorBanner, LoadingState } from "./ui/states";
 import { Skeleton } from "./ui/skeleton";
+import { SectionHeader } from "./ui/section-header";
+import { Stat } from "./ui/stat";
+import { StatusPill } from "./ui/status-pill";
 
 type RiskState = {
   killSwitch: boolean;
@@ -66,73 +68,49 @@ export function RiskPanel() {
   if (risk && !risk.killSwitch && confirmingOff) setConfirmingOff(false);
   return (
     <Card id="risk">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <ShieldCheck className="size-5 shrink-0" aria-hidden="true" /> Risk — kill-switch
-        </CardTitle>
-        <CardDescription>
-          Paper trading · no real orders. The kill-switch disables paper trading too. Risk has
-          the final veto — no agent can override it. With the kill-switch on, or a position over
-          the max below, the answer is NO_TRADE.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {/* The badge sits in the same place in every state. Unknown is
-            labelled unknown, never dressed up as OFF or as checking. */}
-        <div className="flex flex-wrap items-center gap-3">
-          <Badge variant={!risk ? "secondary" : risk.killSwitch ? "warn" : "secondary"}>
-            Kill-switch:{" "}
-            {!risk
-              ? riskError
-                ? "Unknown"
-                : "Checking…"
-              : risk.killSwitch
-                ? "ON — trading disabled"
-                : "OFF"}
-          </Badge>
-          {risk && (
-            <p className="min-w-0 flex-1 text-sm leading-6 text-muted-foreground" aria-live="polite">
-              {risk.killSwitch
-                ? `Paper trading is stopped${risk.killSwitchReason ? ` (${risk.killSwitchReason})` : ""}. Decisions still run, but every BUY is vetoed.`
-                : "Paper trading can run, inside the limits below. Real money is never touched from here."}
-            </p>
-          )}
-        </div>
-        {!risk && !riskError && (
-          <LoadingState label="Checking risk limits…">
-            <Skeleton className="h-4 w-2/3" /><Skeleton className="h-4 w-1/2" />
-          </LoadingState>
-        )}
-        {riskError && (
-          <ErrorBanner
-            message={`Risk limits could not be loaded: ${friendlyError(riskError, "the risk check failed.")} ${risk ? "The limits below are the last ones loaded and may be stale." : "Their state is unknown, so nothing here guesses it, and the kill-switch cannot be changed until the check succeeds."}`}
-            onRetry={() => refetch()}
-            retryLabel={isFetching ? "Trying again…" : "Try again"}
+      <CardContent className="space-y-5 p-panel">
+        <section aria-labelledby="kill-switch-heading" className="space-y-4">
+          <SectionHeader
+            id="kill-switch-heading"
+            title="Risk — kill-switch"
+            description={"Paper trading · no real orders. The kill-switch disables paper trading too. Risk has the final veto — no agent can override it. With the kill-switch on, or a position over the max below, the answer is NO_TRADE."}
           />
-        )}
-        {risk && (
-          <>
-            <dl className="grid gap-x-6 gap-y-3 border-t pt-3 sm:grid-cols-2">
-              <div>
-                <dt className="text-xs font-medium text-muted-foreground">Daily loss limit</dt>
-                <dd className="tnum mt-0.5 text-xl font-semibold leading-tight">−{risk.dailyLossLimitPct}%</dd>
-                <p className="mt-1 max-w-prose text-data leading-5 text-muted-foreground">
-                  Stated, not yet enforced: there is no server-side paper P&amp;L to measure it
-                  against, so this limit alone does not stop buys today.
-                </p>
-              </div>
-              <div>
-                <dt className="text-xs font-medium text-muted-foreground">Max paper position</dt>
-                <dd className="tnum mt-0.5 text-xl font-semibold leading-tight">
-                  {risk.maxPositionEur.toLocaleString(undefined, { style: "currency", currency: "EUR", maximumFractionDigits: 0 })}
-                </dd>
-                <p className="mt-1 max-w-prose text-data leading-5 text-muted-foreground">
-                  Enforced: a paper position larger than this is vetoed, whatever the AI votes
-                  say.
-                </p>
-              </div>
-            </dl>
-            {confirmingOff && risk.killSwitch ? (
+          {/* The pill sits in the same place in every state. Unknown is
+              labelled unknown, never dressed up as OFF or as checking. */}
+          <div className="flex flex-wrap items-center gap-3">
+            <StatusPill tone={!risk ? "neutral" : risk.killSwitch ? "warn" : "neutral"}>
+              Kill-switch:{" "}
+              {!risk
+                ? riskError
+                  ? "Unknown"
+                  : "Checking…"
+                : risk.killSwitch
+                  ? "ON — trading disabled"
+                  : "OFF"}
+            </StatusPill>
+            {risk && (
+              <p className="min-w-0 flex-1 text-sm leading-6 text-muted-foreground" aria-live="polite">
+                {risk.killSwitch
+                  ? `Paper trading is stopped${risk.killSwitchReason ? ` (${risk.killSwitchReason})` : ""}. Decisions still run, but every BUY is vetoed.`
+                  : "Paper trading can run, inside the limits below. Real money is never touched from here."}
+              </p>
+            )}
+          </div>
+          {!risk && !riskError && (
+            <LoadingState label="Checking risk limits…">
+              <Skeleton className="h-4 w-2/3" /><Skeleton className="h-4 w-1/2" />
+            </LoadingState>
+          )}
+          {riskError && (
+            <ErrorBanner
+              message={`Risk limits could not be loaded: ${friendlyError(riskError, "the risk check failed.")} ${risk ? "The limits below are the last ones loaded and may be stale." : "Their state is unknown, so nothing here guesses it, and the kill-switch cannot be changed until the check succeeds."}`}
+              onRetry={() => refetch()}
+              retryLabel={isFetching ? "Trying again…" : "Try again"}
+            />
+          )}
+          {risk && (
+            <>
+              {confirmingOff && risk.killSwitch ? (
               <div
                 className="rounded-lg border border-warn/50 bg-warn/5 p-4 text-sm leading-6"
                 role="group"
@@ -196,6 +174,28 @@ export function RiskPanel() {
             {friendlyError(toggle.error, "The kill-switch could not be changed. You may need to sign in with eToro first.")}
           </p>
         )}
+        </section>
+        {risk && (
+          <section aria-labelledby="risk-limits-heading" className="space-y-4 border-t border-border pt-5">
+            <SectionHeader
+              id="risk-limits-heading"
+              title="Limits"
+              description="Hard limits on paper trading. Both are checked before a suggestion becomes a paper trade."
+            />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Stat
+                label="Daily loss limit"
+                value={`−${risk.dailyLossLimitPct}%`}
+                hint="Stated, not yet enforced: there is no server-side paper P&L to measure it against, so this limit alone does not stop buys today."
+              />
+              <Stat
+                label="Max paper position"
+                value={risk.maxPositionEur.toLocaleString(undefined, { style: "currency", currency: "EUR", maximumFractionDigits: 0 })}
+                hint="Enforced: a paper position larger than this is vetoed, whatever the AI votes say."
+              />
+            </div>
+          </section>
+        )}
       </CardContent>
     </Card>
   );
@@ -211,16 +211,17 @@ export function ActivityFeed() {
   const total = data?.count ?? data?.activity.length ?? 0;
   return (
     <Card id="activity">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Activity className="size-5 shrink-0" aria-hidden="true" /> Activity — audit log
-        </CardTitle>
-        <CardDescription>
-          Every scan, decision, trade and risk change, newest first. A decision can be replayed
-          from this log alone.{isFetching && !isLoading ? " Refreshing…" : ""}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-2 text-sm">
+      <CardContent className="space-y-3 p-panel text-sm">
+        <SectionHeader
+          className="mb-0"
+          title="Activity — audit log"
+          description={
+            <>
+              Every scan, decision, trade and risk change, newest first. A decision can be replayed
+              from this log alone.{isFetching && !isLoading ? " Refreshing…" : ""}
+            </>
+          }
+        />
         {isLoading && <LoadingState label="Loading activity…" />}
         {error && (
           <ErrorBanner

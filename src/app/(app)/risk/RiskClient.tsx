@@ -12,9 +12,11 @@ import { useQuery } from "@tanstack/react-query";
 import { api, type StatusResponse } from "@/lib/client";
 import { ActivityFeed, RiskPanel } from "@/components/RiskActivity";
 import { SetupChecklist } from "@/components/SetupChecklist";
-import { validatedConnectionAccount } from "@/components/JourneyBar";
+import { validatedConnectionAccount } from "@/lib/connection-account";
 import { ErrorBanner } from "@/components/ui/states";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageHeader } from "@/components/ui/page-header";
+import { SectionHeader } from "@/components/ui/section-header";
+import { StatusPill } from "@/components/ui/status-pill";
 
 export function RiskClient() {
   const {
@@ -44,20 +46,32 @@ export function RiskClient() {
     typeof status?.risk?.killSwitch === "boolean" ? status.risk.killSwitch : null;
 
   return (
-    <>
-      <div>
-        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Risk &amp; audit</p>
-        <h1 className="mt-1 text-2xl font-semibold leading-tight tracking-tight text-balance sm:text-3xl">Safety first: what can say no here?</h1>
-        <p className="mt-1.5 max-w-prose text-sm leading-6 text-muted-foreground">
-          The controls that can say no, and a record of the activity the app has logged. The
-          emergency stop (kill-switch) disables paper trading too, and the risk check can block
-          every suggestion on its own.
-        </p>
-        <p className="mt-1.5 max-w-prose text-sm leading-6 text-muted-foreground">
-          <strong className="font-medium text-foreground">Next:</strong> check the emergency
-          stop and setup below. If either looks wrong, do not trade until it is sorted.
-        </p>
-      </div>
+    <div className="space-y-8">
+      <PageHeader
+        title="Safety"
+        description="The controls that can say no, and a record of the activity the app has logged. The emergency stop (kill-switch) disables paper trading too, and the risk check can block every suggestion on its own."
+        meta={
+          <span className="flex flex-wrap items-center gap-2">
+            <StatusPill tone={killSwitch === true ? "warn" : "neutral"}>
+              Kill-switch:{" "}
+              {killSwitch === null
+                ? status || statusError
+                  ? "unknown"
+                  : "checking…"
+                : `${killSwitch ? "ON" : "OFF"}${statusStale ? " (last known)" : ""}`}
+            </StatusPill>
+            <StatusPill tone={liveTrading === true ? "warn" : "neutral"}>
+              Live trading:{" "}
+              {liveTrading === null
+                ? status || statusError
+                  ? "unknown"
+                  : "checking…"
+                : `${liveTrading ? "reported ON" : "OFF"}${statusStale ? " (last known)" : ""}`}
+            </StatusPill>
+            <span>Paper trading · no real orders. Not financial advice. You can lose money.</span>
+          </span>
+        }
+      />
       {statusMismatch ? (
         <ErrorBanner
           message="Account mismatch: the status check did not return one consistent Real or Demo account, so connection and setup state below are unknown and no Real/Demo label is guessed. Sign in again if this persists."
@@ -89,33 +103,51 @@ export function RiskClient() {
           onRetry={() => refetchStatus()}
         />
       ) : null}
-      <RiskPanel />
-      <div className="grid gap-4 lg:grid-cols-2">
-        <ActivityFeed />
+      <section aria-labelledby="safety-controls">
+        <SectionHeader
+          id="safety-controls"
+          title="Controls"
+          description="The emergency stop and the limits that can block a suggestion."
+        />
+        <RiskPanel />
+      </section>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section aria-labelledby="safety-activity">
+          <SectionHeader
+            id="safety-activity"
+            title="Activity"
+            description="What the app has logged, newest first."
+          />
+          <ActivityFeed />
+        </section>
         {/* A mismatched status is not dressed up as ready: the checklist
             reads unknown. A stale status stays visible under the
             last-known banner above, and its error is no longer hidden. */}
-        <SetupChecklist
-          status={statusMismatch ? undefined : status}
-          statusError={statusMismatch ? new Error("account mismatch") : statusError}
-        />
+        <section aria-labelledby="safety-gates">
+          <SectionHeader
+            id="safety-gates"
+            title="Gates"
+            description="Setup checks and AI readiness behind every decision."
+          />
+          <SetupChecklist
+            status={statusMismatch ? undefined : status}
+            statusError={statusMismatch ? new Error("account mismatch") : statusError}
+          />
+        </section>
       </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>Evidence</CardTitle>
-          <CardDescription>
-            Decisions are only useful if they are measured honestly, including NO_TRADE decisions.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="text-sm">
-          <p className="max-w-prose leading-6 text-muted-foreground">
-            Sample size comes first, and no claim should be made without recorded decisions.
-          </p>
-          <Link href="/evidence" className="inline-flex min-h-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            Open the Evidence page →
-          </Link>
-        </CardContent>
-      </Card>
-    </>
+      <section aria-labelledby="safety-evidence">
+        <SectionHeader
+          id="safety-evidence"
+          title="Track record"
+          description="Decisions are only useful if they are measured honestly, including NO_TRADE decisions."
+        />
+        <p className="max-w-prose text-sm leading-6 text-muted-foreground">
+          Sample size comes first, and no claim should be made without recorded decisions.
+        </p>
+        <Link href="/evidence" className="inline-flex min-h-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          Open the Track record page →
+        </Link>
+      </section>
+    </div>
   );
 }
