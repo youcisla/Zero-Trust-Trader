@@ -1,12 +1,15 @@
 import { deepseekVerdict, jevVerdict, DEEPSEEK_PROMPT_VERSION, JEV_PROMPT_VERSION } from "./ai";
+import { findInstrument } from "./universe";
 import { completedDailyBars } from "./backtest";
 import { ohlcvFor, priceIsStale } from "./yahoo";
 
 // Only completed daily bars. Allow up to four calendar days for weekends
 // and holidays, both within the sample and after the last observation.
-export async function diagnosticSample(load = ohlcvFor, clock = () => new Date()) {
-  const history = await load("SPY", "1Y").catch(() => null);
-  if (!history || history.error || history.currency !== "USD" || history.coverage?.interval !== "1d"
+export async function diagnosticSample(load = ohlcvFor, clock = () => new Date(), ticker = "SPY") {
+  const instrument = findInstrument(ticker);
+  if (!instrument || instrument.symbol !== ticker) return null;
+  const history = await load(ticker, "1Y").catch(() => null);
+  if (!history || history.symbol !== ticker || history.error || history.currency !== "USD" || history.coverage?.interval !== "1d"
     || history.coverage.gaps_dropped !== 0 || !Array.isArray(history.candles)) return null;
   const now = clock();
   if (!Number.isFinite(now.getTime()) || history.candles.some(bar =>
@@ -24,7 +27,7 @@ export async function diagnosticSample(load = ohlcvFor, clock = () => new Date()
   const change = 100 * (last.close / bars[0].close - 1);
   if (!Number.isFinite(change)) return null;
   return {
-    ticker: "SPY", category: "etfs", diagnostic: "Provider validation only. No investment decision. For DeepSeek, cite the price in scout with [source: scan.close] and the price change in skeptic with [source: scan.price_change_20_bars_pct]. Use only supplied numbers and omit dates.",
+    ticker, category: instrument.category, diagnostic: "Provider validation only. No investment decision. For DeepSeek, cite the price in scout with [source: scan.close] and the price change in skeptic with [source: scan.price_change_20_bars_pct]. Use only supplied numbers and omit dates.",
     scan: {
       source: "Yahoo Finance", currency: "USD", interval: "1d", bars: bars.length,
       change_intervals: bars.length - 1,
@@ -47,7 +50,7 @@ export function providerCheck(sample: Sample,
   return new ReadableStream({
     cancel() { cancelled = true; },
     async start(controller) {
-      controller.enqueue(encoder.encode(JSON.stringify({ name: "SPY", scan: sample.scan }) + "\n"));
+      controller.enqueue(encoder.encode(JSON.stringify({ name: sample.ticker, scan: sample.scan }) + "\n"));
       const probe = async (name: string, version: string, call: typeof deepseekVerdict) => {
         const start = Date.now();
         let state = "Connection failed";
@@ -68,6 +71,7 @@ export function providerCheck(sample: Sample,
           state = valid
             ? "Validated" : usage?.attempts === 0 || answer.verdict === "not_run" ? "Skipped"
             : String(answer.reason).includes("pinned model") ? "Unapproved model"
+            : answer.reason === "Incomplete provider completion" ? "Rejected: incomplete response"
             : /non-JSON|invalid JSON/i.test(String(answer.reason)) ? "Rejected: malformed JSON"
             : /base_rate/.test(String(answer.reason)) ? "Rejected: unsupported base rate"
             : /citations|cited a field/.test(String(answer.reason)) ? "Rejected: citations"

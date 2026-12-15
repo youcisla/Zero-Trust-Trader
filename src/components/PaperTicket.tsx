@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, ReceiptText, TriangleAlert } from "lucide-react";
 import { api } from "@/lib/client";
@@ -52,7 +53,8 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["paper-trades"],
-    queryFn: () => api<{ trades: PaperTrade[]; anonymous: boolean; canWrite: boolean; storage: "memory" | "postgres" }>("/api/paper-trades"),
+    queryFn: () => api<{ trades: PaperTrade[]; anonymous: boolean; canWrite: boolean; writeBlock: string | null;
+      revision?: string; maxPositionEur?: number | null; storage: "memory" | "postgres" }>("/api/paper-trades"),
     refetchInterval: 30_000,
   });
   // Idempotency key is bound to the exact payload: a retry of the
@@ -84,14 +86,17 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
       qc.invalidateQueries({ queryKey: ["paper-trades"] });
       qc.invalidateQueries({ queryKey: ["activity"] });
     },
-    onError: (e, ticket) =>
+    onError: (e, ticket) => {
+      qc.invalidateQueries({ queryKey: ["paper-trades"] });
       setResult({
         ok: false,
         ticker: ticket.ticker,
         text: `Could not record: ${friendlyError(e, "the paper trade could not be recorded. The kill-switch may be on, or you may need to sign in first.")}`,
-      }),
+      });
+    },
   });
 
+  const ticketLimit = Math.min(MAX_EUR, data?.maxPositionEur ?? MAX_EUR);
   const amt = Number(amount);
   const amountError =
     amount.trim() === "" || !Number.isFinite(amt)
@@ -100,10 +105,16 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
         ? "The amount has to be at least €1."
         : Math.abs(amt * 100 - Math.round(amt * 100)) > 1e-9
           ? "Use whole cents, like €10.50."
-          : amt > MAX_EUR
-            ? `Paper trades are capped at €${MAX_EUR} each. Lower the amount to record this one.`
+          : amt > ticketLimit
+            ? `This ticket is capped at €${ticketLimit}. Lower the amount to record it.`
             : null;
-  const canRecord = data?.canWrite === true && !error && !amountError && confirm && !record.isPending;
+  const writable = data?.canWrite === true && !error;
+  const [revision, setRevision] = useState(data?.revision);
+  if (revision !== data?.revision || (!writable && confirm)) {
+    setRevision(data?.revision);
+    setConfirm(false);
+  }
+  const canRecord = writable && !amountError && confirm && !record.isPending;
   const editTicket = () => {
     setConfirm(false);
     setResult(null);
@@ -116,11 +127,22 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
         <SectionHeader
           className="mb-0 min-w-0 flex-1"
           title="Paper trade ticket"
-          description={`Practice only. No real money moves and nothing is sent to a broker. Each paper trade is capped at €${MAX_EUR}; recording without signing in is capped in total too.`}
+          description="Practice only. No real money moves and nothing is sent to a broker. Total paper purchases are also limited."
           action={<StatusPill tone="warn">Paper trading · no real orders</StatusPill>}
         />
       </div>
       <div className="space-y-4">
+        {!writable && !isLoading && (
+          <div className="border-y py-3 text-sm leading-6" role="status">
+            <p>{!error && data?.writeBlock ? data.writeBlock : "Journal access could not be verified. Recording is disabled."}</p>
+            <div className="flex flex-wrap gap-x-4">
+              <Link className="inline-flex min-h-11 items-center underline underline-offset-4"
+                href={"/practice?ticker=" + encodeURIComponent(ticker)}>Open local replay for {ticker}</Link>
+              <button type="button" className="min-h-11 underline underline-offset-4" onClick={() => refetch()}>Check access again</button>
+            </div>
+            <p className="text-muted-foreground">Local replay uses historical prices and writes nothing to the journal.</p>
+          </div>
+        )}
         <div className="flex flex-wrap items-end gap-3">
           <div className="space-y-1">
             <span id="paper-side-label" className="block text-xs font-medium text-muted-foreground">
@@ -150,14 +172,14 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
           </div>
           <div className="space-y-1">
             <label htmlFor="paper-amount" className="block text-xs font-medium text-muted-foreground">
-              Amount (EUR, max €{MAX_EUR})
+              Amount (EUR, max €{ticketLimit})
             </label>
             <input
               id="paper-amount"
               type="number"
               inputMode="decimal"
               min={1}
-              max={MAX_EUR}
+              max={ticketLimit}
               step="0.01"
               value={amount}
               disabled={record.isPending}
@@ -207,7 +229,7 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
           <input
             type="checkbox"
             checked={confirm}
-            disabled={record.isPending}
+            disabled={!writable || record.isPending}
             onChange={(e) => setConfirm(e.target.checked)}
             className="size-5 shrink-0 rounded accent-[var(--up)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
           />
@@ -226,9 +248,9 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
               ? "Recording…"
               : `Record paper ${side}${amountError ? "" : ` — €${amt.toFixed(2)}`}`}
           </Button>
-          {!canRecord && !record.isPending && (
+          {!canRecord && writable && !record.isPending && (
             <span className="text-data leading-5 text-muted-foreground">
-              {data?.canWrite === false ? "The persistent journal requires the configured operator account." : !data || error ? "Waiting for a verified practice journal." : amountError ? "Fix the amount above to continue." : "Tick the box above to continue."}
+              {amountError ? "Fix the amount above to continue." : "Tick the box above to continue."}
             </span>
           )}
         </div>

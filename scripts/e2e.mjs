@@ -17,6 +17,7 @@
 // in-browser by default so a run cannot spend AI budget.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -126,12 +127,21 @@ if (cookiesFile) { // values are never logged
 // Request policy: block AI endpoints (and, for api-down journeys, all
 // /api/*) inside the browser — the server is never asked to spend.
 let blockAllApi = false;
+let practiceHistory = null, practiceActive = false;
+on("Network.responseReceived", ({ requestId, response }) => {
+  if (!practiceActive) return;
+  const url = new URL(response.url);
+  if (url.origin === new URL(base).origin && url.pathname === "/api/history" &&
+      url.searchParams.get("ticker") === "SPY" && url.searchParams.get("timeframe") === "1Y")
+    practiceHistory = requestId;
+});
 const blocked = [];
 await page("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
 on("Fetch.requestPaused", async ({ requestId, request }) => {
   let path = "";
   try { path = new URL(request.url).pathname; } catch { /* data:/blob: — continue */ }
-  const block = (blockAllApi && path.startsWith("/api/")) ||
+  const block = (practiceActive && (request.method !== "GET" || path === "/api/connect")) ||
+    (blockAllApi && path.startsWith("/api/")) ||
     (!allowAi && AI_ENDPOINTS.some((p) => path === p));
   try {
     if (block) { blocked.push(path); await page("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }); }
@@ -150,6 +160,77 @@ const evaluate = async (expression) => {
   return r.result.value;
 };
 
+// Replay only. Use the same public history response the browser received,
+// independently reconcile the ledger in cents, and never submit a ticket.
+async function checkPractice() {
+  assert.ok(practiceHistory, "Missing SPY history response");
+  const response = await page("Network.getResponseBody", { requestId: practiceHistory });
+  const data = JSON.parse(response.base64Encoded ? Buffer.from(response.body, "base64").toString() : response.body);
+  assert.equal(data.currency, "USD");
+  assert.equal(data.coverage.interval, "1d");
+  const [first, entry, exit] = data.candles;
+  assert.ok(exit && first.time < entry.time && entry.time < exit.time, "Need three chronological SPY bars");
+  const snapshot = () => evaluate(`(() => {
+    const root = document.querySelector('[aria-label="Local replay"]');
+    const stats = Object.fromEntries([...root.querySelectorAll(':scope > dl dt')].map(dt =>
+      [dt.textContent, Math.round(Number(dt.nextElementSibling.textContent.replaceAll(',', '')) * 100)]));
+    const sell = [...root.querySelectorAll('button')].find(b => b.textContent.trim() === 'Sell');
+    return { stats, bar: root.querySelector('progress').value, sellDisabled: sell.disabled,
+      size: Number(root.querySelector('#practice-size').value),
+      events: [...root.querySelectorAll('[aria-label="Practice events"] li')].map(li => li.textContent) };
+  })()`);
+  const act = async (label, eventCount, size = 1) => {
+    assert.ok(await evaluate(`(() => {
+      const b = [...document.querySelectorAll('[aria-label="Local replay"] button')]
+        .find(b => b.textContent.trim() === ${JSON.stringify(label)});
+      if (!b || b.disabled) return false;
+      b.click();
+      return true;
+    })()`), `Practice control unavailable: ${label}`);
+    for (let i = 0; i < 30; i++) {
+      const state = await snapshot();
+      if (state.events.length === eventCount && state.size === size) return state;
+      await sleep(50);
+    }
+    throw new Error(`Practice did not update after ${label}`);
+  };
+  const reconcile = ({ stats, sellDisabled, bar }, expectedBar, cash, units, position, fees) => {
+    assert.equal(bar, expectedBar, "Replay cursor");
+    assert.equal(stats.Cash, cash, "Cash (cents)");
+    assert.equal(stats["Position × " + units], position, "Marked position (cents)");
+    assert.equal(stats.Fees, fees, "Fees (cents)");
+    assert.equal(stats.Equity, cash + position, "Equity (cents)");
+    assert.equal(stats["Net P&L"], cash + position - 1_000_000, "Net P&L (cents)");
+    assert.equal(sellDisabled, units === 0, "No short selling");
+  };
+  const start = await snapshot();
+  const date = bar => new Date(bar.time * 1000).toISOString().slice(0, 10);
+  reconcile(start, 1, 1_000_000, 0, 0, 0);
+  assert.equal(start.events.length, 1);
+  assert.ok(start.events[0].startsWith(date(first)));
+  const buy = await act("Buy", 2);
+  assert.deepEqual(buy.stats, start.stats, "Queueing a buy changed balances");
+  const held = await act("Step one bar", 3);
+  const paid = Math.ceil(entry.open * 10005 / 100);
+  const cash = 1_000_000 - paid - 100;
+  reconcile(held, 2, cash, 1, Math.round(entry.close * 100), 100);
+  assert.ok(held.events[0].startsWith(date(entry)));
+  assert.match(held.events[0], /Buy × 1 at .*fee 1\.00/);
+  assert.ok((await act("5", 3, 5)).sellDisabled, "Sale above held units allowed");
+  assert.deepEqual(await act("Held units", 3), held);
+  const sell = await act("Sell", 4);
+  assert.deepEqual(sell.stats, held.stats, "Queueing a sale changed balances");
+  assert.ok(sell.sellDisabled, "Duplicate sale allowed");
+  const flat = await act("Step one bar", 5);
+  const received = Math.floor(exit.open * 9995 / 100);
+  reconcile(flat, 3, cash + received - 100, 0, 0, 200);
+  assert.ok(flat.events[0].startsWith(date(exit)));
+  assert.match(flat.events[0], /Sell × 1 at .*fee 1\.00/);
+  assert.equal(flat.stats["Slippage + rounding"], Math.round(paid - received + (exit.open - entry.open) * 100));
+  assert.deepEqual(await act("Restart", 1), start, "Restart did not restore the opening state");
+  assert.deepEqual(blocked, [], "Unexpected network action during replay");
+}
+
 mkdirSync(outDir, { recursive: true });
 const results = [], manifest = {};
 let failures = 0;
@@ -159,6 +240,8 @@ for (const journey of plan.filter((j) => j.run)) {
     const fails = [];
     pageErrors = []; consoleErrors = []; blocked.length = 0;
     blockAllApi = Boolean(journey.blockApi);
+    practiceActive = journey.id === "guest-practice";
+    practiceHistory = null;
     try {
       await page("Emulation.setDeviceMetricsOverride", {
         width: vp.width, height: vp.height,
@@ -252,12 +335,7 @@ for (const journey of plan.filter((j) => j.run)) {
           fails.push("Watchlist selection did not update the decision link");
       }
       if (journey.id === "guest-practice") {
-        for (const action of ["Buy", "Step one bar"]) {
-          await evaluate(`[...document.querySelectorAll("main button")].find(b => b.textContent.trim() === "${action}")?.click()`);
-          await sleep(120);
-        }
-        if (!(await evaluate(`document.querySelector('[aria-label="Practice events"]')?.innerText.includes('fee 1.00')`)))
-          fails.push("SPY simulated buy did not fill on next bar");
+        await checkPractice();
       }
       if (journey.id === "guest-research") {
         if (!(await evaluate(`!!document.querySelector('[aria-label="Simulation results"]')`)))

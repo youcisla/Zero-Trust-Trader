@@ -84,7 +84,7 @@ export function PortfolioClient() {
       : "neutral";
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ["paper-trades"],
-    queryFn: () => api<{ trades: PaperTrade[]; anonymous: boolean; storage: "postgres" | "memory" }>("/api/paper-trades"),
+    queryFn: () => api<{ trades: PaperTrade[]; canWrite: boolean; writeBlock?: string | null; anonymous: boolean; storage: "postgres" | "memory" }>("/api/paper-trades"),
     refetchInterval: 30_000,
   });
 
@@ -233,7 +233,7 @@ export function PortfolioClient() {
           <SectionHeader
             title="Paper trades (separate from eToro)"
             description={data?.storage === "postgres"
-              ? data.anonymous ? "The persistent practice journal requires the configured operator account." : "PostgreSQL journal verified. These practice records never reach eToro."
+              ? data.anonymous ? "The persistent practice journal requires the configured operator account." : data.writeBlock ?? "PostgreSQL journal verified. These practice records never reach eToro."
               : data?.storage === "memory"
                 ? "Practice records stay on this server instance and reset when it restarts. No broker receives them."
                 : "Practice records only. Storage status unavailable."}

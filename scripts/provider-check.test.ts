@@ -9,7 +9,7 @@ const candles = Array.from({ length: 22 }, (_, i) => ({
   open: 100 + i, close: 100 + i, high: 101 + i, low: 99 + i, volume: null,
 }));
 const history = {
-  candles, currency: "USD", error: null, price_as_of: clock().toISOString(),
+  symbol: "SPY", candles, currency: "USD", error: null, price_as_of: clock().toISOString(),
   coverage: { source: "Yahoo Finance", range: "1y", interval: "1d", bars: candles.length,
     first_bar: null, last_bar: null, gaps_dropped: 0, adjusted_close_available: false, note: "" },
 };
@@ -35,7 +35,7 @@ test("SPY evidence uses only completed bars and rejects stale, invalid or missin
   assert.equal(await diagnosticSample(async () => { throw Error("offline"); }, clock), null);
   assert.equal(await diagnosticSample(async () => history, () => new Date("2026-03-25T00:00:00Z")), null);
   for (const change of [
-    { currency: "EUR" }, { error: "provider failed" }, { coverage: { ...history.coverage, interval: "5m" } },
+    { symbol: "AAPL" }, { symbol: undefined }, { currency: "EUR" }, { error: "provider failed" }, { coverage: { ...history.coverage, interval: "5m" } },
     { coverage: { ...history.coverage, gaps_dropped: 1 } },
     { candles: [...candles, { ...candles[0], time: clock().getTime() / 1000 + 1 }] },
     { candles: candles.slice(1) }, { candles: [...candles].reverse() },
@@ -89,4 +89,19 @@ test("rejected, skipped and interrupted calls fail closed", async () => {
   assert.doesNotMatch(data, /Validated|secret/);
   const close = async () => ({ verdict: "error" });
   await providerCheck(evidence, close, close).cancel();
+});
+
+test("diagnostics bind symbols to catalogue categories before the request", async () => {
+  for (const [ticker, category] of [["AAPL","companies"],["QQQ","etfs"],["BTC-USD","crypto"]]) {
+    const sample = await diagnosticSample(async (symbol) => {
+      assert.equal(symbol, ticker);
+      return { ...history, symbol };
+    }, clock, ticker);
+    assert.equal(sample?.ticker, ticker);
+    assert.equal(sample?.category, category);
+  }
+  let reads = 0;
+  const bad = await diagnosticSample(async () => { reads++; return history; }, clock, "ABC&prompt=trade");
+  assert.equal(bad, null);
+  assert.equal(reads, 0);
 });
