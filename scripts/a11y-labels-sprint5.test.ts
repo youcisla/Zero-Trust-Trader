@@ -317,7 +317,7 @@ test("TEST-02: async states are announced (alert/status/live/busy)", () => {
   assertContains("src/components/AiPanel.tsx", ['aria-live="polite"', 'role="status"']);
 });
 
-test("TEST-02: charts/tables/orb have text alternatives and keyboard regions", () => {
+test("TEST-02: charts and tables have text alternatives and keyboard regions", () => {
   assertContains("src/components/HeroChart.tsx", [
     'role="img"',
     "candlestick chart",
@@ -330,8 +330,6 @@ test("TEST-02: charts/tables/orb have text alternatives and keyboard regions", (
     'tabIndex={0} role="region" aria-label="Open positions table"',
   ]);
   // Decorative canvas hidden from AT; pause control is a pressed-state button.
-  assertContains("src/components/UniverseOrbScene.tsx", ['aria-hidden="true"']);
-  assertContains("src/components/UniverseOrb.tsx", ["aria-pressed={paused}", 'role="img"']);
   assertContains("src/components/Logo.tsx", ['role: "img" as const, "aria-label": "Zero-Trust Trader logo"', '"aria-hidden": true']);
   // Icon-only theme toggle is labelled for both directions.
   assertContains("src/components/AppShell.tsx", [

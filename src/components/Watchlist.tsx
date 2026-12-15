@@ -49,7 +49,7 @@ export function Watchlist() {
     retry: false,
   });
   return (
-    <section aria-label="Watchlist" className="min-w-0 rounded-lg border bg-card">
+    <section aria-label="Watchlist" className="min-w-0 border-b bg-surface lg:border-b-0 lg:border-l">
       <div className="flex items-center justify-between border-b px-4 py-1">
         <h2 className="font-semibold">Watchlist <span className="text-xs text-muted-foreground">{symbols.length}/10</span></h2>
         <Link href="/markets" className="inline-flex min-h-11 items-center gap-1 text-sm text-accent"><Plus size={16}/> Markets</Link>

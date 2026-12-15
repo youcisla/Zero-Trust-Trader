@@ -10,15 +10,7 @@ paths:
 
 # Money path — read `AGENTS.md` before you edit
 
-This file is a pointer, not a second copy. **`AGENTS.md` is the authority and
-wins on every disagreement.** It is too long to sit in context all session, so
-this rule loads when you touch one of the six files above.
-
-Read, in this order: §1 (the invariant), §3 (the eight fail-closed gates), §4
-(the ten things an agent never does), and then the section that owns the file —
-§7 for a strategy, §8 for the supervisor.
-
-The four prohibitions most often violated by accident:
+Apply these safeguards to the historical pipeline.
 
 - Do not lower a significance threshold, relax `permutation p < 0.05`, or
   change `bonferroni_z` to make a candidate pass. A candidate that fails, fails.

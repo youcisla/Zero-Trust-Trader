@@ -69,10 +69,10 @@
   --text-data--line-height: 1.25rem;
   --tracking-label: 0.06em;
 
-  /* Spacing rhythm: 4px grid; panels pad at 20px, page gutters and
+  /* Spacing rhythm: 4px grid; panels pad at 16px, page gutters and
      section gaps step up from there. Utilities: p-panel, px-gutter,
      gap-section, and so on. */
-  --spacing-panel: 1.25rem;
+  --spacing-panel: 1rem;
   --spacing-gutter: 1.5rem;
   --spacing-section: 2.5rem;
 
@@ -114,7 +114,7 @@
 
 :root {
   color-scheme: light;
-  --radius: 0.5rem;
+  --radius: 0.25rem;
 
   /* Motion tokens for hand-written transitions. */
   --duration-fast: 150ms; /* floor: nothing interactive moves faster */
@@ -179,13 +179,13 @@
   --chart-5: oklch(0.74 0.13 25);
   --chart-6: oklch(0.7 0.02 80);
 
-  --background: oklch(0.165 0.022 255);
+  --background: oklch(0.155 0.009 255);
   --foreground: oklch(0.93 0.006 255);
-  --card: oklch(0.215 0.026 255);
+  --card: oklch(0.199 0.012 255);
   --card-foreground: oklch(0.93 0.006 255);
   --popover: oklch(0.215 0.009 255);
   --popover-foreground: oklch(0.93 0.006 255);
-  --surface: oklch(0.215 0.026 255);
+  --surface: oklch(0.199 0.012 255);
   --surface-raised: oklch(0.215 0.009 255);
   --surface-sunken: oklch(0.105 0.006 255);
   --primary: oklch(0.93 0.006 255);
@@ -200,7 +200,7 @@
   /* White on this red fails AA; ink text passes, and the red itself
      passes as text on card and on its own 10% tint. */
   --destructive-foreground: oklch(0.16 0.02 25);
-  --border: oklch(0.335 0.024 255);
+  --border: oklch(0.316 0.014 255);
   --border-strong: oklch(0.40 0.01 255);
   --input: oklch(0.52 0.012 255);
   --ring: oklch(0.74 0.13 255);

@@ -1,17 +1,11 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
 
-/**
- * A panel. Separation comes from the surface step and a hairline border;
- * the shadow only seats it. Padding is 20px throughout so cards in a row
- * share one rhythm. Never nest a Card (or another bordered box) inside a
- * Card: group inner content with dividers and spacing instead.
- */
 const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
   ({ className, ...props }, ref) => (
     <div
       ref={ref}
-      className={cn("min-w-0 rounded-lg border bg-card text-card-foreground shadow-card", className)}
+      className={cn("min-w-0 border-y bg-card text-card-foreground", className)}
       {...props}
     />
   ),

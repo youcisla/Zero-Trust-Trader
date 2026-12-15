@@ -1,6 +1,5 @@
 // Sign-in scopes (openid + exact registered read scopes),
-// unfinished-sign-in detection, visible error + retry, humanizer /
-// UI-UX standing rules. Builders Portal inspection 2026-12-14:
+// unfinished-sign-in detection, visible error + retry and account disclosures. Builders Portal inspection 2026-12-14:
 // app Active, redirect exact, prefixed read scopes registered,
 // openid not listed and not requested; identity via userinfo.
 import assert from "node:assert/strict";
@@ -109,60 +108,6 @@ test("login shows a visible error with a working retry on every failure path", (
   const states = read("src/components/ui/states.tsx");
   assert.match(states, /role="alert"/);
   assert.match(states, /min-h-11/);
-});
-
-test("humanizer vendored pinned with MIT licence in both mirrors", () => {
-  for (const base of [".agents/skills/humanizer", ".claude/skills/humanizer"]) {
-    const skill = read(`${base}/SKILL.md`);
-    assert.match(skill, /name: humanizer/);
-    assert.match(skill, /license: MIT/);
-    assert.match(read(`${base}/LICENSE`), /MIT License/);
-    assert.match(read(`${base}/LICENSE`), /Siqi Chen/);
-    assert.match(read(`${base}/NOTICE.md`), /a7d8ee075f06e624024beac0d4485b179a5e16ab/);
-    assert.match(read(`${base}/NOTICE.md`), /blader\/humanizer/);
-  }
-  assert.equal(
-    read(".agents/skills/humanizer/SKILL.md"),
-    read(".claude/skills/humanizer/SKILL.md"),
-    "mirrors must not drift",
-  );
-  const agents = read("AGENTS.md");
-  assert.match(agents, /humanizer, always/);
-  assert.match(agents, /docs\/humanizer\.md/);
-  assert.match(read("docs/humanizer.md"), /Coverage: 2026-12-14 pass/);
-});
-
-test("UI/UX standing rules recorded with provenance and conflicts", () => {
-  const doc = read("docs/ui-ux-rules.md");
-  for (const name of [
-    "frontend-design",
-    "design-taste-frontend",
-    "emil-design-eng",
-    "impeccable",
-    "ui-ux-pro-max",
-    "web-design-guidelines",
-    "WCAG 2.2",
-    "better-interface",
-    "ux-heuristics",
-    "audit-ai-design-slop",
-    "apple-design",
-    "ux-discovery-interviewer",
-    "figma-ai-bridge",
-    "ui-skills.com",
-    "claudeskills.info",
-    "aiuxplayground",
-    "awesome-ux-skills",
-  ]) {
-    assert.ok(doc.includes(name), `docs/ui-ux-rules.md covers ${name}`);
-  }
-  assert.match(doc, /stricter rule\s+wins/);
-  assert.match(doc, /No licence file found/);
-  assert.match(doc, /were not installed/);
-  for (const base of [".agents/skills/ui-ux-standing-rules", ".claude/skills/ui-ux-standing-rules"]) {
-    assert.match(read(`${base}/SKILL.md`), /name: ui-ux-standing-rules/);
-    assert.match(read(`${base}/NOTICE.md`), /Original summary/);
-  }
-  assert.match(read("AGENTS.md"), /standing rule set, always/);
 });
 
 test("copy pass preserved labels, risk lines and scope honesty", () => {

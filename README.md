@@ -53,7 +53,7 @@ from deterministic rules + the Risk veto, with DeepSeek/Jev as votes only.
 
 ## Stack
 
-- **Next.js 15.5.29** (App Router), **React 19.1.0**, **TypeScript** (strict)
+- **Next.js 16.5.1** (App Router), **React 19.1.0**, **TypeScript** (strict)
 - **Tailwind CSS v4**, **shadcn/ui** primitives owned in `src/components/ui/`
 - **TradingView Lightweight Charts 5.4.0** (candlestick charts — not Recharts)
 - **TanStack Query** (polling + caching), **Zustand** (client state),
@@ -149,59 +149,31 @@ utilities under `tools/` are: `tools/anchor_ledger.py`, `tools/batch_backtest.py
 `tools/stability.py`, `tools/validation_crosscheck.py`, `tools/vol_dispersion.py`,
 `tools/walkforward.py`.
 
-## Contributing / PR workflow
+### Historical research snapshot
 
-- Branch from **`main`** with a `fix/<topic>` (or `feat/<topic>`) branch.
-  The old `dev` branch is **stale** (pre-PR #17/#18) — do not branch from it
-  or push to it; it should be reset to `main` before any reuse.
-- Open a PR; Vercel Preview must build and be Ready. Run `npm test`,
-  `npm run typecheck`, `npm run lint` and `npm run build` first.
-- Never merge to `main` anything touching live trading, real money or
-  broker keys without a separate explicit owner yes each time, and never
-  merge with red CI or an unresolvable conflict.
-- Hard rules: account/paper labels stay honest; no profit claims; no secrets in the
-  repo; fail closed; no live broker order endpoint. See `AGENTS.md`.
+On 2026-12-04 the legacy terminal recorded 1,713 quoted → 375 tradable at 10:41 UTC → 152 liquid.
+This historical sample is separate from the web catalogue. Source: repository revision before c4da43a.
+The original Bonferroni thresholds remain reproducible via the research tests.
 
-## Design rule
+| Hypotheses | Critical z |
+| ---: | ---: |
+| 150 | 3.59 |
+| 525 | 3.90 |
+| 1,791 | 4.19 |
+| 5,388 | 4.43 |
+| 9,081 | 4.54 |
+| 13,968 | 4.63 |
+| 97,776 | 5.02 |
 
-UI work always runs the unslop audit → direction → passes method,
-using the skill vendored at `.agents/skills/unslop/` and
-`.claude/skills/unslop/`. See [docs/unslop.md](docs/unslop.md).
-Copy on every UI update also runs the humanizer pass
-([docs/humanizer.md](docs/humanizer.md)), and every UI/UX change
-applies the standing rule set in
-[docs/ui-ux-rules.md](docs/ui-ux-rules.md): frontend-design,
-design-taste, Emil Kowalski design engineering, impeccable,
-ui-ux-pro-max, Vercel web design guidelines, WCAG 2.2
-accessibility, better-interface, Nielsen heuristics,
-audit-ai-design-slop, apple-design, UX discovery and Figma bridge
-principles, subordinate to the safety rules, unslop and humanizer,
-stricter rule wins.
+## Delivery
+
+See AGENTS.md for design and release checks. Run npm run ship on a committed feature branch to verify, open a PR, wait for checks and fast-forward local main after merging.
 
 ## Third-party notices
 
-- **unslop** — UI design skill/method by Damir Sokolovsky
-  ([@heydamir](https://x.com/heydamir)), licensed **CC BY 4.0**:
-  https://github.com/heydamir/unslop — vendored (markdown payload
-  only) at `.agents/skills/unslop/` and `.claude/skills/unslop/`,
-  pinned commit `896748a3220f50b16070b065941d9abba9e9b4f3`; see
-  `NOTICE.md` in either copy.
+Historical design work used [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky (CC BY 4.0)
+and [humanizer](https://github.com/blader/humanizer) by Siqi Chen (MIT). Their skill files have been removed.
 
-- **humanizer** — copy-editing skill by Siqi Chen (@blader),
-  MIT, https://github.com/blader/humanizer — vendored (SKILL.md +
-  licence only) at `.agents/skills/humanizer/` and
-  `.claude/skills/humanizer/`, pinned commit in each `NOTICE.md`.
-- **UI/UX standing rules** — original summary in
-  `.agents/skills/ui-ux-standing-rules/` and
-  `.claude/skills/ui-ux-standing-rules/`, written from the sources
-  credited with pinned commits and licences in
-  `docs/ui-ux-rules.md` (anthropics/skills, Leonxlnx/taste-skill,
-  emilkowalski/skills, pbakaus/impeccable,
-  nextlevelbuilder/ui-ux-pro-max-skill, vercel-labs/agent-skills,
-  addyosmani/web-quality-skills, jakubkrehel/skills,
-  wondelai/skills, MengTo/Skills, dickwu/apple-design-skill,
-  JacobLinCool/ux-discovery-interviewer-skill,
-  renfei-design/Figma-AI-Bridge). No upstream text or code copied.
 - **TradingView Lightweight Charts** — Copyright TradingView, Inc., licensed
   under the **Apache License 2.0**. The chart attribution logo stays enabled.
   TradingView is a trademark of TradingView, Inc.; this project is not

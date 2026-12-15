@@ -257,7 +257,7 @@ export default function Dashboard() {
     <div className="space-y-5">
       <PageHeader
         title="Today"
-        actions={<div className="flex items-center gap-3"><Link className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={`/research?ticker=${encodeURIComponent(ticker)}`}>Test strategy</Link><Link href={decideHref} className="inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-5 text-sm font-semibold text-accent-foreground">Review {ticker} &rarr;</Link></div>}
+        actions={<div className="flex items-center gap-3"><Link className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={`/research?ticker=${encodeURIComponent(ticker)}`}>Replay history</Link><Link href={decideHref} className="inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-5 text-sm font-semibold text-accent-foreground">Review {ticker}</Link></div>}
         meta={
           <span>
             Not financial advice. You can lose money.
@@ -271,7 +271,7 @@ export default function Dashboard() {
           {criticalExceptions.map(message => <p key={message}>{message}</p>)}
         </div>
       )}
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid overflow-hidden border-y bg-card lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 max-lg:order-last"><HeroChart /></div>
         <Watchlist />
       </div>
