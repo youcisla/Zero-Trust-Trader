@@ -10,7 +10,6 @@ import { api } from "@/lib/client";
 import type { PaperTrade } from "@/lib/types";
 import { useUi } from "@/lib/store";
 import { PortfolioPanel } from "@/components/PortfolioPanel";
-import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmptyState, ErrorBanner } from "@/components/ui/states";
 import { PageHeader } from "@/components/ui/page-header";
@@ -90,9 +89,16 @@ export function PortfolioClient() {
   });
 
   return (
-    <div className="space-y-8">
+    <div className="min-w-0 space-y-4">
       <PageHeader
         title="Portfolio"
+        className="pb-3"
+        actions={
+          <nav aria-label="Portfolio sections" className="flex flex-wrap gap-3 text-sm font-medium underline underline-offset-4">
+            <a href="#practice-journal">Paper journal</a>
+            <Link href={"/practice?ticker=" + encodeURIComponent(ticker)}>Replay {ticker}</Link>
+          </nav>
+        }
         description={
           statusMismatch ? (
             <>
@@ -166,8 +172,10 @@ export function PortfolioClient() {
         </div>
       )}
 
+      <div className="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+      <div className="min-w-0 border-t pt-4 lg:border-r lg:pr-5">
       {status && !statusMismatch && (
-        <section aria-labelledby="portfolio-connection">
+        <section className="space-y-2" aria-labelledby="portfolio-connection">
           <SectionHeader
             id="portfolio-connection"
             title="Connection status"
@@ -182,6 +190,8 @@ export function PortfolioClient() {
         </section>
       )}
 
+      <details className="mt-4 border-t">
+        <summary className="cursor-pointer py-3 text-sm font-medium">Permissions and account access</summary>
       <section aria-labelledby="portfolio-scope">
         <SectionHeader
           id="portfolio-scope"
@@ -209,8 +219,17 @@ export function PortfolioClient() {
         </div>
       </section>
 
-      <Card>
-        <CardContent className="space-y-3 p-panel text-sm">
+      </details>
+      </div>
+      <section id="practice-journal" className="min-w-0 scroll-mt-24 space-y-3 border-t pt-4 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-zinc-950 px-4 py-3 text-zinc-100">
+            <div>
+              <h2 className="font-medium">Historical replay</h2>
+              <p className="text-xs text-zinc-300">Practice locally without linking an account.</p>
+            </div>
+            <Link className="inline-flex min-h-11 items-center rounded-sm bg-emerald-300 px-3 font-medium text-zinc-950"
+              href={"/practice?ticker=" + encodeURIComponent(ticker)}>Practice with {ticker}</Link>
+          </div>
           <SectionHeader
             title="Paper trades (separate from eToro)"
             description={data?.storage === "postgres"
@@ -279,8 +298,8 @@ export function PortfolioClient() {
               .
             </EmptyState>
           )}
-        </CardContent>
-      </Card>
+      </section>
+      </div>
     </div>
   );
 }

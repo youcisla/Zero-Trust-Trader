@@ -6,7 +6,8 @@ import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { api, type PortfolioResponse, type StatusResponse } from "@/lib/client";
 import { isAccount, type Account } from "@/lib/account";
 import { useUi } from "@/lib/store";
-import { Card, CardContent } from "./ui/card";
+import Link from "next/link";
+import { validTicker } from "@/lib/utils";
 import { Button } from "./ui/button";
 import { AccountToggle } from "./AccountToggle";
 import { friendlyError } from "./format";
@@ -168,8 +169,7 @@ export function PortfolioPanel() {
     : [];
 
   return (
-    <Card id="portfolio">
-      <CardContent className="space-y-5 p-panel">
+    <section id="portfolio" className="min-w-0 space-y-4 border-b pb-4">
         <SectionHeader
           className="mb-0"
           title={
@@ -271,7 +271,7 @@ export function PortfolioPanel() {
           <>
             {/* One number leads. Cash, invested and P&L explain it, so
                 they sit a step down instead of competing with it. */}
-            <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-4 border-y border-l-2 border-l-emerald-500 bg-muted/50 p-4 sm:grid-cols-2 lg:grid-cols-4">
               <Stat
                 label="Total value (estimate)"
                 value={money(s.equityEstimate, s.currency)}
@@ -288,8 +288,9 @@ export function PortfolioPanel() {
               />
             </div>
 
+            <div className="grid min-w-0 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_18rem]">
             {s.allocation.length > 0 && (
-              <section aria-labelledby="allocation-heading">
+              <section className="xl:col-start-2 xl:row-start-1 xl:border-l xl:pl-4" aria-labelledby="allocation-heading">
                 <SectionHeader id="allocation-heading" title="Allocation" />
                 {/* One bar, one encoding: width is share. A second chart
                     of the same shares only competed with it. */}
@@ -318,6 +319,7 @@ export function PortfolioPanel() {
               </section>
             )}
 
+            <div className="min-w-0 xl:col-start-1 xl:row-start-1">
             {s.positions.length === 0 ? (
               <EmptyState title={`No open positions in this ${viewed === "demo" ? "Demo" : "Real"} account`}>
                 The cash balance above is what eToro returned. Positions you open on eToro will
@@ -353,6 +355,10 @@ export function PortfolioPanel() {
                         <td className="font-medium leading-6">
                           {p.symbol ?? p.name ?? (p.instrumentId ? `#${p.instrumentId}` : "—")}
                           {p.name && p.symbol ? <span className="block text-xs font-normal text-muted-foreground">{p.name}</span> : null}
+                          {viewed === "demo" && p.symbol && validTicker(p.symbol) && (
+                            <Link className="block w-fit py-1 text-xs underline underline-offset-4"
+                              href={"/practice?ticker=" + encodeURIComponent(p.symbol)}>Replay {p.symbol} locally</Link>
+                          )}
                           {p.mirror && <span className="block text-xs text-muted-foreground">copy / mirror</span>}
                         </td>
                         <td className="capitalize leading-6">{p.direction ?? "—"}</td>
@@ -368,6 +374,8 @@ export function PortfolioPanel() {
               </div>
               </section>
             )}
+            </div>
+            </div>
             {(data.warnings?.length ?? 0) > 0 && (
               <p className="max-w-prose text-data font-medium leading-5 text-warn">{data.warnings!.join(" ")}</p>
             )}
@@ -462,7 +470,6 @@ export function PortfolioPanel() {
             </details>
           </>
         )}
-      </CardContent>
-    </Card>
+    </section>
   );
 }

@@ -19,7 +19,8 @@ const pct = (v: number) => (v * 100).toFixed(2) + "%";
 const field = "mt-1 block min-h-11 w-full min-w-0 rounded border bg-background px-2 text-sm text-foreground";
 type Result = NonNullable<ReturnType<typeof backtest>>;
 
-function Plot({ curve, dip }: { curve: Result["curve"]; dip?: boolean }) {
+function Plot({ curve, dip, index }: { curve: Result["curve"]; dip?: boolean; index: number }) {
+  const paths = useMemo(() => {
   const series = curve.map((p) => dip ? p.dip : p.equity);
   const hold = curve.map((p) => dip ? p.holdDip : p.benchmark);
   const low = Math.min(dip ? -0.01 : 1, ...series, ...hold);
@@ -27,6 +28,9 @@ function Plot({ curve, dip }: { curve: Result["curve"]; dip?: boolean }) {
   const path = (values: number[]) => values.map((v, i) =>
     (i ? "L" : "M") + (1000 * i / (values.length - 1)).toFixed(2) + "," + (150 * (high - v) / (high - low)).toFixed(2)
   ).join("");
+  return { high, low, hold: path(hold), series: path(series) };
+  }, [curve, dip]);
+  const { high, low } = paths;
   const format = (v: number) => dip ? pct(v) : v.toFixed(2) + "×";
   const label = dip ? "Drawdown" : "Capital multiple";
   return (
@@ -38,9 +42,10 @@ function Plot({ curve, dip }: { curve: Result["curve"]; dip?: boolean }) {
         </div>
         <svg role="img" aria-label={label + " by session, strategy solid and hold dashed"} viewBox="0 0 1000 150" preserveAspectRatio="none"
           className={"min-w-0 flex-1 border-y " + (dip ? "h-28" : "h-56")}>
+          <path d={"M" + (index * 1000 / (curve.length - 1)) + " 0v150"} stroke="currentColor" opacity=".7" vectorEffect="non-scaling-stroke" />
           <path d="M0 75H1000" stroke="currentColor" opacity=".15" />
-          <path d={path(hold)} fill="none" stroke="currentColor" strokeDasharray="5 3" vectorEffect="non-scaling-stroke" />
-          <path d={path(series)} fill="none" stroke="var(--up)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+          <path d={paths.hold} fill="none" stroke="currentColor" strokeDasharray="5 3" vectorEffect="non-scaling-stroke" />
+          <path d={paths.series} fill="none" stroke="var(--up)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
         </svg>
       </div>
     </figure>
@@ -48,9 +53,12 @@ function Plot({ curve, dip }: { curve: Result["curve"]; dip?: boolean }) {
 }
 
 function Report({ result: r, currency, bps }: { result: Result; currency: string; bps: number }) {
+  const [offset, setOffset] = useState(0);
+  const index = Math.max(0, r.curve.length - 1 - offset);
+  const point = r.curve[index];
   return (
     <section aria-label="Simulation results" className="space-y-4">
-      <dl className="grid grid-cols-2 gap-4 border-y py-4 sm:grid-cols-4 lg:grid-cols-7">
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-4 border-y py-4 sm:grid-cols-4 xl:grid-cols-7">
         {[
           ["Net return", pct(r.net)], ["Hold", pct(r.hold)], ["Max drawdown", pct(r.drawdown)],
           ["Hold drawdown", pct(r.holdDrawdown)], ["Time invested", pct(r.exposure)],
@@ -65,8 +73,18 @@ function Report({ result: r, currency, bps }: { result: Result; currency: string
         <span className="font-semibold text-up">━ Strategy</span><span>┄ Hold</span>
         <span className="text-muted-foreground">{r.curve.length} daily opens · {r.trades.length} trades</span>
       </div>
-      <Plot curve={r.curve} />
-      <Plot curve={r.curve} dip />
+      <div className="space-y-2 bg-muted/40 p-3">
+        <label htmlFor="replay-cursor" className="tnum flex flex-wrap items-baseline gap-x-5 gap-y-1 text-sm">
+          <strong>{isoDay(point.time)} UTC</strong>
+          <span>Strategy {point.equity.toFixed(3)}× · {pct(point.dip)} drawdown</span>
+          <span>Hold {point.benchmark.toFixed(3)}× · {pct(point.holdDip)} drawdown</span>
+        </label>
+        <input id="replay-cursor" type="range" min={0} max={r.curve.length - 1} value={index}
+          aria-valuetext={isoDay(point.time)} className="block h-8 w-full accent-[var(--up)]"
+          onChange={event => setOffset(r.curve.length - 1 - Number(event.target.value))} />
+      </div>
+      <Plot curve={r.curve} index={index} />
+      <Plot curve={r.curve} index={index} dip />
       <div className="tnum flex justify-between pl-20 text-xs text-muted-foreground">
         <span>{isoDay(r.curve[0].time)}</span><span>{isoDay(r.curve[r.curve.length - 1].time)}</span>
       </div>
@@ -126,7 +144,9 @@ function Research() {
       <PageHeader title="Research lab" description="Backtest a daily rule against buying and holding the same symbol."
         meta="Experimental · Paper trading · no real orders"
         actions={<div className="flex flex-wrap gap-4"><Link className="py-3 text-sm text-accent" href={"/practice?ticker=" + encodeURIComponent(ticker)}>Practice {ticker}</Link><Link className="py-3 text-sm underline underline-offset-4" href="/evidence">Recorded agent votes and outcomes</Link></div>} />
-      <div className="grid gap-3 border-b pb-4 sm:grid-cols-2 lg:grid-cols-[1fr_1.6fr_1fr_1fr_7rem] [&_label]:min-w-0 [&_label]:text-xs [&_label]:text-muted-foreground">
+      <div className="grid items-start gap-5 lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <aside className="grid gap-3 border-b pb-4 sm:grid-cols-2 lg:grid-cols-1 lg:border-b-0 lg:border-r lg:pr-5 [&_label]:min-w-0 [&_label]:text-xs [&_label]:text-muted-foreground">
+        <h2 className="col-span-full text-base font-semibold">Replay settings</h2>
         <div className="min-w-0">
           <label htmlFor="research-symbol" className="block pb-1">Symbol</label>
           <SymbolSearch id="research-symbol" value={ticker} onSelect={(s) => {
@@ -142,12 +162,27 @@ function Research() {
         <label>From · UTC<input className={field} type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
         <label>To · UTC<input className={field} type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></label>
         <label>bps per side<input className={field} type="number" value={cost} min={0} max={500} onChange={(e) => setCost(e.target.value)} /></label>
-      </div>
+        <div role="group" aria-label="History window" className="flex flex-wrap gap-1">
+          {[1, 3, 5].map(years => (
+            <button key={years} className="min-h-11 flex-1 border px-2 text-sm" disabled={!bars?.length} onClick={() => {
+              if (!bars?.length) return;
+              const start = new Date(bars[bars.length - 1].time * 1000);
+              start.setUTCFullYear(start.getUTCFullYear() - years);
+              setFrom(start.toISOString().slice(0, 10));
+              setTo("");
+            }}>{years}Y</button>
+          ))}
+          <button className="min-h-11 flex-1 border px-2 text-sm aria-pressed:border-accent" aria-pressed={!from && !to}
+            onClick={() => { setFrom(""); setTo(""); }}>All</button>
+        </div>
+        <p className="text-xs leading-5 text-muted-foreground">Signals use prior closes. Trades fill at the next open. Costs apply on entry and exit.</p>
+      </aside>
+      <div className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <p className="text-muted-foreground">{ticker} · Yahoo Finance daily · {data?.currency ?? "currency unavailable"}
           {bars?.length ? " · " + bars.length.toLocaleString() + " bars from " + isoDay(bars[0].time) + " · Last eligible observation " + isoDay(bars[bars.length - 1].time) + " UTC · Refreshed " + new Date(dataUpdatedAt).toLocaleString() : ""}
         </p>
-        <button className="min-h-11 underline underline-offset-4" onClick={() => { setFrom(""); setTo(""); }}>Use full history</button>
+
       </div>
       {!validTicker(ticker) ? <ErrorBanner message="Choose a valid symbol." />
         : isLoading ? <LoadingState label={"Loading daily history for " + ticker} />
@@ -159,6 +194,8 @@ function Research() {
         </EmptyState> : (
           <Report result={result} currency={data?.currency ?? "unknown currency"} bps={bps} />
         )}
+      </div>
+      </div>
       {result && !error && comparison.length === 3 && (
         <section className="space-y-2 border-t pt-4 text-sm">
           <h2 className="text-lg font-semibold">Compare rules</h2>
@@ -166,9 +203,9 @@ function Research() {
           <div className="overflow-auto" role="region" aria-label="Strategy comparison" tabIndex={0}>
             <table className="tnum w-full whitespace-nowrap text-right [&_td]:px-2 [&_th]:px-2">
               <thead><tr><th className="text-left">Rule</th><th>Net</th><th>Net minus hold</th><th>Max drawdown</th><th>Trades</th></tr></thead>
-              <tbody>{comparison.map(row => <tr key={row.id} className="border-t">
+              <tbody>{comparison.map(row => <tr key={row.id} className={rule === row.id ? "border-t bg-muted" : "border-t"}>
                 <td className="text-left"><button className="min-h-11 text-accent underline underline-offset-4"
-                  onClick={() => { setRule(row.id); setFrom(row.first); }}>{rules[row.id]}</button></td>
+                  onClick={() => { setRule(row.id); setFrom(row.first); document.getElementById("replay-cursor")?.focus(); }}>{rules[row.id]}</button></td>
                 <td>{pct(row.net)}</td><td>{(row.excess * 100).toFixed(2)} pp</td>
                 <td>{pct(row.drawdown)}</td><td>{row.trades}</td>
               </tr>)}</tbody>

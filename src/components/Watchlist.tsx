@@ -49,12 +49,11 @@ export function Watchlist() {
     retry: false,
   });
   return (
-    <section aria-label="Watchlist" className="min-w-0 border-b bg-surface lg:border-b-0 lg:border-l">
-      <div className="flex items-center justify-between border-b px-4 py-1">
+    <section aria-label="Watchlist" className="min-w-0 overflow-hidden rounded-lg border bg-surface">
+      <div className="flex flex-wrap items-center gap-x-4 px-3">
         <h2 className="font-semibold">Watchlist <span className="text-xs text-muted-foreground">{symbols.length}/10</span></h2>
         <Link href="/markets" className="inline-flex min-h-11 items-center gap-1 text-sm text-accent"><Plus size={16}/> Markets</Link>
-      </div>
-      <div className="flex items-center justify-between border-b px-3 text-xs">
+      <div className="ml-auto flex items-center gap-2 text-xs">
         <span className="text-muted-foreground">Delayed prices</span>
         <div className="flex">
           {(["1D", "1M"] as const).map(value => (
@@ -66,12 +65,13 @@ export function Watchlist() {
           ))}
         </div>
       </div>
+      </div>
       {symbols.length === 0 && <p className="p-4 text-sm">Add symbols from Markets to follow their prices here.</p>}
-      <div className="flex overflow-x-auto lg:block">
+      <div className="flex snap-x overflow-x-auto border-y">
         {symbols.map(symbol => {
           const quote = data?.quotes.find(q => q.symbol === symbol);
           const change = quote?.changePct;
-          return <div key={symbol} className="flex min-w-[310px] items-center border-b">
+          return <div key={symbol} className="flex w-72 shrink-0 snap-start items-center border-r">
             <button type="button" aria-pressed={symbol === ticker} onClick={() => select(symbol)}
               className="flex min-h-16 flex-1 items-center justify-between gap-2 border-l-2 border-transparent px-3 text-left hover:bg-secondary aria-pressed:border-accent aria-pressed:bg-accent/10">
               <span className="break-all font-mono text-sm font-semibold">{symbol}
@@ -92,12 +92,12 @@ export function Watchlist() {
           </div>;
         })}
       </div>
-      {symbols.length > 0 && <div className="px-4 pb-3 text-xs leading-5 text-muted-foreground">
+      {symbols.length > 0 && <div className="flex flex-wrap items-center gap-x-2 px-3 text-xs leading-5 text-muted-foreground">
         <button type="button" disabled={isFetching} onClick={() => refetch()} className="min-h-11 text-foreground underline underline-offset-4">
           {isError ? "Refresh failed · retry" : isFetching ? "Refreshing…" : "Refresh prices"}
         </button>
         {data && " · Checked " + new Date(data.asOf).toLocaleTimeString()}
-        <p>{period === "1D" ? "Yahoo 5-minute bars (UTC). Change from the first close shown." : "Yahoo daily bars (UTC). Change from the previous close."} Checks every 30 seconds.</p>
+        <p className="ml-auto">{period === "1D" ? "Yahoo 5-minute bars (UTC). Change from the first close shown." : "Yahoo daily bars (UTC). Change from the previous close."} Checks every 30 seconds.</p>
         {data && <details className="mt-2 border-t">
           <summary className="min-h-11 cursor-pointer py-3 font-medium text-foreground">Price sources and timing</summary>
           <p>{data.source} · {data.interval} · UTC. Yahoo supplies the bar time. The server records when it receives the data. Lookup time includes retries and shared requests.</p>

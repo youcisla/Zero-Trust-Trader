@@ -7,7 +7,6 @@
 // ledger returned; the methodology card below it is fixed in advance.
 import Link from "next/link";
 import { EvidencePanel } from "@/components/EvidencePanel";
-import { Card, CardContent } from "@/components/ui/card";
 import { PageHeader } from "@/components/ui/page-header";
 import { SectionHeader } from "@/components/ui/section-header";
 
@@ -21,7 +20,7 @@ const RULES: { title: string; body: string }[] = [
     body: "Outcomes are marked at 1, 5, 21 and 63 trading days against a benchmark, after estimated costs. Returns use adjusted closing prices (dividends and splits included), measured from the trading day after the decision. That is a measurement convention, not a simulated fill price. The world-market benchmark is converted into euros so currency moves do not flatter or punish the result.",
   },
   {
-    title: "The AIs have to earn their place",
+    title: "Agent comparison",
     body: "Safety checks alone are compared with safety checks plus AI votes. DeepSeek and Jev are votes only, and this comparison is how we find out whether their vetoes help.",
   },
   {
@@ -32,15 +31,16 @@ const RULES: { title: string; body: string }[] = [
 
 export function EvidenceClient() {
   return (
-    <div className="space-y-8">
+    <div className="space-y-4">
       <PageHeader
-        title="Track record"
-        description="The ledger below answers whether the bot is worth trusting, slowly. A decision is recorded, including NO_TRADE decisions, then it resolves over the following trading days. Until it has enough resolved decisions, the answer stays not proven — no claim is made until at least 50 decisions have resolved on each side of the threshold."
-        meta="Check the verdict and how far the sample has got before believing any performance number."
+        title="Decision ledger"
+        description="Review recorded BUY and NO_TRADE decisions. Comparisons require at least 50 resolved decisions on each side."
+        actions={<Link href="/research" className="py-3 text-sm underline underline-offset-4">Backtest historical prices</Link>}
       />
       <EvidencePanel />
-      <Card>
-        <CardContent className="space-y-4 p-panel text-sm">
+      <details className="border-t text-sm">
+        <summary className="cursor-pointer py-4 font-medium">Measurement protocol and references</summary>
+        <div className="space-y-4 pb-4">
           <SectionHeader
             title="How evidence will be judged here"
             description="These rules were fixed in advance, so results should not be re-tuned after the fact."
@@ -75,11 +75,11 @@ export function EvidenceClient() {
               href="/markets"
               className="inline-flex min-h-11 items-center rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              Pick a symbol and ask the AI
+              Browse symbols
             </Link>
           </p>
-        </CardContent>
-      </Card>
+        </div>
+      </details>
     </div>
   );
 }

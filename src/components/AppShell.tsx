@@ -286,6 +286,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               const active = item.match(pathname);
               return (
                 <li key={item.label}>
+                  {["Today", "Portfolio"].includes(item.label) && <p className="px-3 pb-2 pt-4 text-xs font-medium text-muted-foreground">{item.label === "Today" ? "Research tools" : "Account and controls"}</p>}
                   <Link
                     href={item.href}
                     aria-current={active ? "page" : undefined}

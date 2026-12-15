@@ -33,7 +33,7 @@ const GATE_LABEL = {
 
 function VoteCard({ name, children }: { name: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-lg border p-4">
+    <div className="border-t py-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <span className="font-medium">{name}</span>
         <span className="text-xs font-medium text-muted-foreground">Vote only</span>
@@ -100,18 +100,22 @@ export function AiPanel({ symbol, onSelectSymbol, onDecisionChange }: { symbol?:
       : null;
 
   return (
-    <Card id="ai" className="rounded-none border-x-0 bg-transparent shadow-none">
-      <CardHeader>
+    <Card id="ai" className="rounded-none border-0 bg-transparent shadow-none">
+      <CardHeader className="px-0 pt-0">
         <CardTitle className="flex flex-wrap items-center gap-2 break-words">
           <ListChecks className="size-5 shrink-0" aria-hidden="true" /> Decision for {ticker}
         </CardTitle>
         <CardDescription>
+          <p>A risk veto blocks a BUY. Run checks to request a paper decision.</p>
+          <details>
+          <summary className="cursor-pointer py-3 text-foreground">How votes work</summary>
           Safety checks decide. DeepSeek and Jev each cast one vote, and neither can approve,
           size, or place a trade on its own. If a checker is not set up, the answer is
           NO_TRADE. That is the safe default, not an error.
+          </details>
         </CardDescription>
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="space-y-4 px-0">
         <div className="flex flex-wrap items-center gap-3">
           <div className="h-11 w-40 max-w-full flex-auto">
             <SymbolSearch value={ticker} onSelect={t => {
@@ -119,13 +123,13 @@ export function AiPanel({ symbol, onSelectSymbol, onDecisionChange }: { symbol?:
               if (t !== ticker) onSelectSymbol?.(t);
             }} />
           </div>
-          <Button type="button" className="min-h-11" disabled={ask.isPending} onClick={() => ask.mutate(ticker)}>
+          <Button type="button" className="min-h-11 bg-accent text-accent-foreground hover:bg-accent/90" disabled={ask.isPending} onClick={() => ask.mutate(ticker)}>
             {ask.isPending ? (
               <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
             ) : (
               <ArrowRight aria-hidden="true" />
             )}
-            {ask.isPending ? "Asking…" : "Ask the AI"}
+            {ask.isPending ? "Checking…" : "Run checks"}
           </Button>
         </div>
 
@@ -140,18 +144,19 @@ export function AiPanel({ symbol, onSelectSymbol, onDecisionChange }: { symbol?:
         )}
 
         <div aria-live="polite" className="divide-y border-y text-sm">
+          {decision && <p className="py-2 text-xs text-muted-foreground">Finished means the check ran. See the verdict below for any vetoes.</p>}
           {ask.isPending && <p className="py-2 text-muted-foreground" role="status">Checking {ask.variables ?? ticker}...</p>}
           {Object.entries(jobs).map(([id, [name, task]]) => {
             const event = ask.variables === ticker ? events.find(p => p.job === id) : undefined;
             const reused = ask.variables === ticker && events.some(p => p.job === "reuse");
             if (id === "reuse" && !event) return null;
             const state = event?.state === "running" && askErrorForTicker ? "interrupted" : event?.state;
-            return <div key={id} className="flex items-center justify-between gap-3 py-3">
+            return <div key={id} className="flex items-center justify-between gap-3 py-2">
               <div>
                 <span className="font-medium">{name}</span>
                 <p className="text-xs leading-5 text-muted-foreground">{task}</p>
               </div>
-              <div className="shrink-0 text-right text-xs">
+              <div className="shrink-0 text-right text-xs tabular-nums">
                 <span className={state === "running" ? "text-accent" : state === "unavailable" || state === "interrupted" ? "text-warn" : "text-muted-foreground"}>
                   {state ? state[0].toUpperCase() + state.slice(1) : reused ? "Not repeated" : "Not run"}
                 </span>
@@ -273,7 +278,7 @@ export function AiPanel({ symbol, onSelectSymbol, onDecisionChange }: { symbol?:
               <h3 id="ai-votes-heading" className="text-sm font-semibold">
                 The two AI votes
               </h3>
-              <div className="grid gap-3 text-sm sm:grid-cols-2">
+              <div className="grid gap-3 text-sm">
                 <VoteCard name="DeepSeek">
                   {deepseekVerdict === "not_run" ? (
                     <>Did not run. A missing vote fails closed, so it can only push the answer to NO_TRADE.</>

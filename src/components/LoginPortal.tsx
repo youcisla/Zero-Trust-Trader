@@ -6,7 +6,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Lock, LogOut, ShieldCheck } from "lucide-react";
 import { api, type StatusResponse } from "@/lib/client";
 import { useUi } from "@/lib/store";
-import { Logo } from "./Logo";
 import { Badge } from "./ui/badge";
 import { ErrorBanner } from "./ui/states";
 import { Button } from "./ui/button";
@@ -215,7 +214,7 @@ export function LoginPortal() {
       ? `${stalePrefix}Welcome back — you're connected`
       : receipt.state === "expired"
         ? `${stalePrefix}Welcome back — sign in again`
-        : "See your account, clearly";
+        : "Choose your eToro view";
   const subheading = statusMismatch
     ? `${stalePrefix}Account mismatch in status, so the connection state is unknown and no Real or Demo label is guessed. Check the status again, then sign in again if the mismatch persists.`
     : effectiveConnected
@@ -267,12 +266,12 @@ export function LoginPortal() {
           : "Paper trading: unknown — checking status";
 
   return (
-    <section aria-labelledby="login-portal-title" className="mx-auto w-full space-y-6 rounded-lg border bg-card p-panel shadow-card sm:p-8">
+    <section aria-labelledby="login-portal-title" className="min-w-0 space-y-4 border-t pt-4">
       {/* One purpose, one column: current state and account labels, what
           connecting does, then the single primary action. */}
       <div className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <Logo />
+          <p className="text-sm font-medium">Sign in to Zero-Trust Trader</p>
           <Badge
             aria-live="polite"
             className="min-w-0 max-w-full whitespace-normal"
@@ -281,15 +280,12 @@ export function LoginPortal() {
             {statusBadge}
           </Badge>
         </div>
-        <div className="mx-auto max-w-prose space-y-2 text-center">
-          <p className="text-caption font-medium uppercase tracking-label text-muted-foreground">
-            Sign in to Zero-Trust Trader
-          </p>
-          <h2 id="login-portal-title" className="text-2xl font-semibold leading-tight tracking-tight text-balance">{heading}</h2>
+        <div className="space-y-1">
+          <h2 id="login-portal-title" className="text-lg font-semibold leading-tight tracking-tight text-balance">{heading}</h2>
           <p className="text-sm leading-6 text-muted-foreground">{subheading}</p>
         </div>
-        <div className="flex flex-wrap justify-center gap-2">
-          <Badge variant="warn" className="min-w-0 max-w-full whitespace-normal">
+        <div className="flex flex-wrap gap-2">
+          <Badge variant="secondary" className="min-w-0 max-w-full whitespace-normal">
             {accountBadge}
           </Badge>
           <Badge variant="secondary" className="min-w-0 max-w-full whitespace-normal">
@@ -357,14 +353,14 @@ export function LoginPortal() {
           a mismatch. */}
       {!effectiveConnected && (
         <div className="space-y-4">
-          <div className="grid gap-2 sm:grid-cols-2" role="group" aria-label="eToro account type">
+          <div className="grid grid-cols-2 gap-2" role="group" aria-label="eToro account type">
             <Button
               type="button"
               disabled={connect.isPending}
               aria-pressed={account === "real"}
               variant={account === "real" ? "secondary" : "outline"}
               onClick={() => setAccount("real")}
-              className="h-auto min-h-11 justify-between whitespace-normal px-3 py-2 text-left"
+              className="h-auto min-h-16 justify-between whitespace-normal rounded-sm border px-3 py-3 text-left aria-pressed:border-accent aria-pressed:bg-accent/10"
             >
               <span>
                 <span className="font-medium">{"Real account"}</span>
@@ -378,7 +374,7 @@ export function LoginPortal() {
               aria-pressed={account === "demo"}
               variant={account === "demo" ? "secondary" : "outline"}
               onClick={() => setAccount("demo")}
-              className="h-auto min-h-11 justify-between whitespace-normal px-3 py-2 text-left text-muted-foreground"
+              className="h-auto min-h-16 justify-between whitespace-normal rounded-sm border px-3 py-3 text-left aria-pressed:border-accent aria-pressed:bg-accent/10 text-muted-foreground"
             >
               <span>
                 <span className="font-medium">{"Demo · optional"}</span>
@@ -393,37 +389,12 @@ export function LoginPortal() {
             )}
           </div>
 
-          {/* Three trust facts before the button. The exact consent
-              scope is visible above the CTA below; the full can/cannot
-              list is collapsed under it. */}
-          <ul className="space-y-3 rounded-lg border border-border bg-surface-sunken p-4 text-sm text-muted-foreground">
-            <li className="flex items-start gap-2">
-              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-up" aria-hidden="true" />
-              <span className="leading-5">
-                Your Real account is <strong className="font-medium text-foreground">read-only</strong> here.
-                This app cannot place, modify or close an order — a Real trade is always a manual ticket you place in eToro itself.
-              </span>
-            </li>
-            <li className="flex items-start gap-2">
-              <Lock className="mt-0.5 size-4 shrink-0 text-up" aria-hidden="true" />
-              <span className="leading-5">{"You sign in on eToro's own page. We never see or store your password."}</span>
-            </li>
-            <li className="flex items-start gap-2">
-              <Check className="mt-0.5 size-4 shrink-0 text-up" aria-hidden="true" />
-              <span className="leading-5">
-                {paperConfirmed
-                  ? `${stalePrefix}Paper trading only, so no real orders are placed.`
-                  : "Trading mode is unknown until the status check confirms paper-only, so paper trading is not claimed as confirmed."}{" "}
-                Disconnect any time and the token is revoked at eToro.
-              </span>
-            </li>
-          </ul>
         </div>
       )}
 
       {/* Exact consent scope, visible above the primary CTA — never
           only in the collapsed disclosure below it. */}
-      <p className="max-w-prose text-sm leading-6 text-muted-foreground">
+      <p className="max-w-prose border-l-2 pl-3 text-sm leading-6 text-muted-foreground">
         <strong className="font-medium text-foreground">
           {effectiveConnected ? "Access you approved:" : "Before you approve on eToro:"}
         </strong>{" "}
@@ -434,7 +405,7 @@ export function LoginPortal() {
           else signs in. Disconnect stays quiet underneath. */}
       {effectiveConnected ? (
         <div className="space-y-2">
-          <Button className="h-12 w-full text-base" asChild><Link href={returnTo}>Continue — balance &amp; trades</Link></Button>
+          <Button className="h-auto min-h-12 w-full whitespace-normal rounded-sm bg-accent px-3 py-3 text-sm text-accent-foreground hover:bg-accent/90" asChild><Link href={returnTo}>Continue — balance &amp; trades</Link></Button>
           {confirmingDisconnect ? (
             <div
               className="space-y-2 rounded-lg border border-warn/50 p-3 text-sm"
@@ -485,7 +456,7 @@ export function LoginPortal() {
           <Button
             ref={signInRef}
             type="button"
-            className="h-12 w-full text-base"
+            className="h-auto min-h-12 w-full whitespace-normal rounded-sm bg-accent px-3 py-3 text-sm text-accent-foreground hover:bg-accent/90"
             aria-busy={connect.isPending}
             aria-describedby="sign-in-next"
             disabled={connect.isPending || needsSetup !== false}
@@ -497,11 +468,7 @@ export function LoginPortal() {
             You will approve read-only access on eToro&apos;s own page.
             Nothing is connected until you approve there.
           </p>
-          <p className="text-center">
-            <Button type="button" variant="ghost" className="min-h-11 text-muted-foreground" asChild>
-              <Link href="/markets">Explore markets without signing in</Link>
-            </Button>
-          </p>
+
         </div>
       )}
       {connect.isError && (
@@ -545,12 +512,34 @@ export function LoginPortal() {
       {/* Full detail, collapsed below the action: can/cannot plus token
           and session detail. The exact consent scope itself is already
           visible above the CTA, not only in here. */}
-      <details className="rounded-lg border px-3 text-sm">
+      <details className="border-y text-sm">
         <summary className="flex min-h-11 cursor-pointer items-center gap-2 rounded-md font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
           What connecting allows, and what it never allows
         </summary>
         <div className="space-y-4 pb-4 pt-1">
+          <ul className="space-y-3 text-sm text-muted-foreground">
+            <li className="flex items-start gap-2">
+              <ShieldCheck className="mt-0.5 size-4 shrink-0 text-up" aria-hidden="true" />
+              <span className="leading-5">
+                Your Real account is <strong className="font-medium text-foreground">read-only</strong> here.
+                This app cannot place, modify or close an order — a Real trade is always a manual ticket you place in eToro itself.
+              </span>
+            </li>
+            <li className="flex items-start gap-2">
+              <Lock className="mt-0.5 size-4 shrink-0 text-up" aria-hidden="true" />
+              <span className="leading-5">{"You sign in on eToro's own page. We never see or store your password."}</span>
+            </li>
+            <li className="flex items-start gap-2">
+              <Check className="mt-0.5 size-4 shrink-0 text-up" aria-hidden="true" />
+              <span className="leading-5">
+                {paperConfirmed
+                  ? `${stalePrefix}Paper trading only, so no real orders are placed.`
+                  : "Trading mode is unknown until the status check confirms paper-only, so paper trading is not claimed as confirmed."}{" "}
+                Disconnect any time and the token is revoked at eToro.
+              </span>
+            </li>
+          </ul>
           <CanCannot />
           <ul className="space-y-2 text-muted-foreground">
             {[
@@ -570,7 +559,7 @@ export function LoginPortal() {
         <a className="rounded-sm underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" href="https://www.etoro.com/" target="_blank" rel="noreferrer">etoro.com</a>{" "}
         — this app cannot create eToro accounts.
       </p>
-      <p className="text-center text-xs font-medium text-muted-foreground">
+      <p className="text-sm font-medium text-muted-foreground">
         Not financial advice. You can lose money.
       </p>
     </section>

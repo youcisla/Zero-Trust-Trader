@@ -257,12 +257,12 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
             </p>
           </div>
           <div className="flex flex-wrap items-end gap-2">
-            <div>
+            {symbol && <div>
               <label className="mb-1 block text-xs font-medium text-muted-foreground" htmlFor="chart-symbol">
                 Symbol
               </label>
               <div className="w-36"><SymbolSearch id="chart-symbol" value={ticker} onSelect={next => symbol ? router.push("/decide/" + encodeURIComponent(next)) : setTicker(next)} /></div>
-            </div>
+            </div>}
             <div>
               <span className="mb-1 block text-xs font-medium text-muted-foreground" aria-hidden="true">
                 Timeframe
