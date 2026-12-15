@@ -129,7 +129,7 @@
   --info: oklch(0.48 0.12 240);
   /* Chart series: muted and distinguishable, never a rainbow. Series are
      always labelled, so colour is never the only encoding. */
-  --chart-1: oklch(0.52 0.11 255);
+  --chart-1: oklch(0.52 0.11 174);
   --chart-2: oklch(0.55 0.08 75);
   --chart-3: oklch(0.52 0.11 160);
   --chart-4: oklch(0.52 0.08 300);
@@ -145,13 +145,13 @@
   --surface: oklch(1 0 0);
   --surface-raised: oklch(1 0 0);
   --surface-sunken: oklch(0.955 0.006 85);
-  --primary: oklch(0.24 0.02 80);
+  --primary: oklch(0.34 0.065 174);
   --primary-foreground: oklch(0.98 0.005 85);
   --secondary: oklch(0.945 0.006 85);
   --secondary-foreground: oklch(0.24 0.02 80);
   --muted: oklch(0.945 0.006 85);
   --muted-foreground: oklch(0.4 0.014 80);
-  --accent: oklch(0.45 0.12 255);
+  --accent: oklch(0.4 0.08 174);
   --accent-foreground: oklch(1 0 0);
   --destructive: oklch(0.48 0.19 25);
   --destructive-foreground: oklch(1 0 0);
@@ -159,7 +159,7 @@
   --border-strong: oklch(0.78 0.008 85);
   /* Control boundaries need 3:1 against the surface behind them. */
   --input: oklch(0.6 0.012 80);
-  --ring: oklch(0.42 0.12 255);
+  --ring: oklch(0.42 0.12 174);
 
   --card-shadow: none;
   --raised-shadow: 0 4px 16px rgb(15 12 8 / 0.1), 0 1px 3px rgb(15 12 8 / 0.08);
@@ -172,38 +172,38 @@
   --down: oklch(0.76 0.16 25);
   --warn: oklch(0.82 0.13 80);
   --info: oklch(0.78 0.12 240);
-  --chart-1: oklch(0.74 0.11 255);
+  --chart-1: oklch(0.74 0.11 174);
   --chart-2: oklch(0.74 0.08 75);
   --chart-3: oklch(0.74 0.12 160);
   --chart-4: oklch(0.72 0.10 300);
   --chart-5: oklch(0.74 0.13 25);
   --chart-6: oklch(0.7 0.02 80);
 
-  --background: oklch(0.155 0.009 255);
-  --foreground: oklch(0.93 0.006 255);
-  --card: oklch(0.199 0.012 255);
-  --card-foreground: oklch(0.93 0.006 255);
-  --popover: oklch(0.215 0.009 255);
-  --popover-foreground: oklch(0.93 0.006 255);
-  --surface: oklch(0.199 0.012 255);
-  --surface-raised: oklch(0.215 0.009 255);
-  --surface-sunken: oklch(0.105 0.006 255);
-  --primary: oklch(0.93 0.006 255);
-  --primary-foreground: oklch(0.18 0.012 255);
-  --secondary: oklch(0.22 0.009 255);
-  --secondary-foreground: oklch(0.93 0.006 255);
-  --muted: oklch(0.22 0.009 255);
-  --muted-foreground: oklch(0.7 0.012 255);
-  --accent: oklch(0.74 0.13 255);
-  --accent-foreground: oklch(0.15 0.02 255);
+  --background: oklch(0.155 0.009 174);
+  --foreground: oklch(0.93 0.006 174);
+  --card: oklch(0.199 0.012 174);
+  --card-foreground: oklch(0.93 0.006 174);
+  --popover: oklch(0.215 0.009 174);
+  --popover-foreground: oklch(0.93 0.006 174);
+  --surface: oklch(0.199 0.012 174);
+  --surface-raised: oklch(0.215 0.009 174);
+  --surface-sunken: oklch(0.105 0.006 174);
+  --primary: oklch(0.83 0.135 174);
+  --primary-foreground: oklch(0.18 0.012 174);
+  --secondary: oklch(0.22 0.009 174);
+  --secondary-foreground: oklch(0.93 0.006 174);
+  --muted: oklch(0.22 0.009 174);
+  --muted-foreground: oklch(0.7 0.012 174);
+  --accent: oklch(0.83 0.135 174);
+  --accent-foreground: oklch(0.15 0.02 174);
   --destructive: oklch(0.74 0.16 25);
   /* White on this red fails AA; ink text passes, and the red itself
      passes as text on card and on its own 10% tint. */
   --destructive-foreground: oklch(0.16 0.02 25);
-  --border: oklch(0.316 0.014 255);
-  --border-strong: oklch(0.40 0.01 255);
-  --input: oklch(0.52 0.012 255);
-  --ring: oklch(0.74 0.13 255);
+  --border: oklch(0.316 0.014 174);
+  --border-strong: oklch(0.40 0.01 174);
+  --input: oklch(0.52 0.012 174);
+  --ring: oklch(0.83 0.135 174);
 
   /* Flat surfaces: separation comes from the surface step and hairline
      border; shadow is reserved for overlays. */

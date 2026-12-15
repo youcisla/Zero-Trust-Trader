@@ -1,3 +1,4 @@
+import { streamDecision, streamType, type Notify } from "@/lib/decision-stream";
 import { NextResponse } from "next/server";
 import { fetchCloses, momentum, priceIsStale, TICKERS } from "@/lib/yahoo";
 import { findInstrument } from "@/lib/universe";
@@ -92,6 +93,14 @@ export async function GET(req: Request) {
       { status: 400, headers: NO_STORE },
     );
   }
+  if (req.headers.get("accept") === streamType) {
+    return streamDecision(notify => decide(req, ticker, params, notify));
+  }
+  return decide(req, ticker, params, () => undefined);
+}
+
+async function decide(req: Request, ticker: string, params: URLSearchParams, notify: Notify) {
+  notify("safety", "running");
   // Amount the Risk gate judges: default €50 (capped at the configured
   // max position so a lowered limit doesn't veto every default check);
   // an explicit amount_eur is enforced strictly against the max.
@@ -126,6 +135,7 @@ export async function GET(req: Request) {
   // the window returns the recorded verdict without re-spending AI
   // budget or appending a second ledger row. The risk fingerprint in
   // the key means a kill-switch/limit change always re-decides.
+  notify("safety", "finished");
   const dedupeKey = decisionDedupeKey({
     clientKey: req.headers.get("idempotency-key"),
     ticker, amountEur,
@@ -139,6 +149,7 @@ export async function GET(req: Request) {
   for (;;) {
     const cached = getCachedDecision(dedupeKey);
     if (cached) {
+      notify("reuse", "finished");
       return NextResponse.json(
         { ...cached, duplicate: true, dedupe_note: "Duplicate request inside the 15-minute window: recorded verdict returned, AI not re-spent, ledger not re-appended." },
         { headers: NO_STORE },
@@ -148,6 +159,7 @@ export async function GET(req: Request) {
     if (claim.leader) { finishDecision = claim.finish; break; }
     const waited = await claim.wait;
     if (waited) {
+      notify("reuse", "finished");
       return NextResponse.json(
         { ...waited, duplicate: true, dedupe_note: "Concurrent duplicate: waited for the in-flight decision; its recorded verdict is returned, AI not re-spent, ledger not re-appended." },
         { headers: NO_STORE },
@@ -156,6 +168,7 @@ export async function GET(req: Request) {
   }
   try {
 
+  notify("evidence", "running");
   const instrument = findInstrument(ticker);
   // Unknown symbol not in the catalogue: treat as a company (fundamentals
   // required — fail closed), unless it's a known cross-asset ticker.
@@ -225,6 +238,8 @@ export async function GET(req: Request) {
     measureLeg(() => newsFor(ticker, 5)),
   ]);
 
+  notify("evidence", "finished");
+  notify("risk", "running");
   // Costs at both notionals (adjudication Q1c): gate on €1,000
   // measurement, display/record the actual paper amount too.
   const costInput = { category, kind, symbol: ticker, currency: scanLeg.currency };
@@ -437,6 +452,7 @@ export async function GET(req: Request) {
     concentration_risk: concentration.summary,
     base_rate: "not in context",
   };
+  notify("risk", "finished");
   if (!deterministicPass) {
     const reason = `deterministic gate(s) failed (${failedNames.join("; ")}) — AI vote not spent`;
     deepseek = { model: DEEPSEEK_MODEL, verdict: "not_run", reason };
@@ -463,15 +479,26 @@ export async function GET(req: Request) {
       recordAiSpend(1);
       return true;
     };
+    const observe = async (job: "deepseek" | "jev", call: () => Promise<AiVerdict>) => {
+      notify(job, "running");
+      const leg = await measureLeg(call);
+      notify(job, ["BUY", "SELL", "HOLD", "run"].includes(String(leg.value.verdict)) ? "finished" : "unavailable");
+      return leg;
+    };
     const [dsLeg, jevLeg] = await Promise.all([
-      measureLeg(() => deepseekVerdict(context, { authorizeRetry, timeoutMs: 8000 })),
-      measureLeg(() => jevVerdict(context, { authorizeRetry, timeoutMs: 8000 })),
+      observe("deepseek", () => deepseekVerdict(context, { authorizeRetry, timeoutMs: 8000 })),
+      observe("jev", () => jevVerdict(context, { authorizeRetry, timeoutMs: 8000 })),
     ]);
     deepseek = dsLeg.value;
     jev = jevLeg.value;
     deepseekLatencyMs = dsLeg.latency_ms;
     jevLatencyMs = jevLeg.latency_ms;
   }
+  if (deepseekLatencyMs === null && jevLatencyMs === null) {
+    notify("deepseek", "skipped");
+    notify("jev", "skipped");
+  }
+  notify("record", "running");
   const dsBuy = deepseek.verdict === "BUY";
   const jevP = validProbability(jev.p) ? jev.p : null;
   const jvBuy = jev.verdict === "run" && jevP != null && jevP > pMin;
@@ -725,6 +752,7 @@ export async function GET(req: Request) {
     ledger_durability: health.mode,
   });
   finishDecision(recorded ? (out as unknown as Record<string, unknown>) : null);
+  notify("record", recorded ? "finished" : "unavailable");
   return NextResponse.json(out, { headers: NO_STORE });
   } catch (e) {
     finishDecision(null); // release concurrent waiters to retry

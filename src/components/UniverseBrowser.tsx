@@ -13,6 +13,7 @@ import { Card } from "./ui/card";
 import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { friendlyError } from "./format";
+import { searchUniverse } from "@/lib/universe";
 import { EmptyState, ErrorBanner, LoadingState } from "./ui/states";
 import { Skeleton } from "./ui/skeleton";
 
@@ -205,18 +206,19 @@ export function UniverseBrowser() {
             <div className="relative">
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
               <input
-                id="universe-q"
+                id="universe-q" list="catalogue-matches"
                 ref={inputRef}
                 type="search"
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => { if (e.key === "Escape" && (input || q)) { e.preventDefault(); clearSearch(); } }}
                 placeholder="Apple, EUR/USD, Bitcoin, CAC, gold…"
                 autoComplete="off"
                 enterKeyHint="search"
                 aria-describedby="universe-q-hint"
                 className="h-11 w-full min-w-0 rounded-md border border-input bg-transparent pl-9 pr-12 text-base shadow-sm transition-shadow motion-reduce:transition-none placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm [&::-webkit-search-cancel-button]:hidden"
+                onKeyDown={(e) => { if (e.key === "Tab" && !e.shiftKey && input.trim()) { const hit = searchUniverse(input, category)[0]; if (hit) { setInput(hit.symbol); setQ(hit.symbol); setPage(1); } } if (e.key === "Escape" && (input || q)) { e.preventDefault(); clearSearch(); } }}
               />
+              <datalist id="catalogue-matches">{input.trim() && searchUniverse(input, category).slice(0,6).map(i => <option key={i.symbol} value={i.symbol}>{i.name}</option>)}</datalist>
               <kbd
                 aria-hidden="true"
                 className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded border border-input bg-muted/60 px-1.5 py-0.5 font-sans text-[11px] leading-none text-muted-foreground shadow-sm sm:block"

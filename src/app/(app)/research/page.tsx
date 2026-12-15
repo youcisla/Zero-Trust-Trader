@@ -1,120 +1,201 @@
 "use client";
 
-import { Suspense, useMemo } from "react";
-import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { PageHeader } from "@/components/ui/page-header";
 import { EmptyState, ErrorBanner, LoadingState } from "@/components/ui/states";
-import { Button } from "@/components/ui/button";
+import { SymbolSearch } from "@/components/SymbolSearch";
 import { normalizeSymbolInput } from "@/lib/chart-defaults";
 import { api, type HistoryResponse } from "@/lib/client";
 import { useUi } from "@/lib/store";
 import { validTicker } from "@/lib/utils";
+import { backtest, completedDailyBars, isoDay, rules, type Rule } from "@/lib/backtest";
+import { rankedStrategies } from "@/lib/strategies";
 import { walkForward } from "@/lib/walk-forward";
 
-const date = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
-const pct = (value: number) => (value * 100).toFixed(2) + "%";
-const points = (value: number) => (value * 100).toFixed(2) + " pp";
+const pct = (v: number) => (v * 100).toFixed(2) + "%";
+const field = "mt-1 block min-h-11 w-full min-w-0 rounded border bg-background px-2 text-sm text-foreground";
+type Result = NonNullable<ReturnType<typeof backtest>>;
 
-export default function ResearchPage() {
+function Plot({ curve, dip }: { curve: Result["curve"]; dip?: boolean }) {
+  const series = curve.map((p) => dip ? p.dip : p.equity);
+  const hold = curve.map((p) => dip ? p.holdDip : p.benchmark);
+  const low = Math.min(dip ? -0.01 : 1, ...series, ...hold);
+  const high = Math.max(dip ? 0 : 1.01, ...series, ...hold);
+  const path = (values: number[]) => values.map((v, i) =>
+    (i ? "L" : "M") + (1000 * i / (values.length - 1)).toFixed(2) + "," + (150 * (high - v) / (high - low)).toFixed(2)
+  ).join("");
+  const format = (v: number) => dip ? pct(v) : v.toFixed(2) + "×";
+  const label = dip ? "Drawdown" : "Capital multiple";
   return (
-    <Suspense fallback={<LoadingState label="Loading research" />}>
-      <Research />
-    </Suspense>
+    <figure>
+      <figcaption className="mb-2 text-sm font-medium">{label}</figcaption>
+      <div className="flex gap-2">
+        <div className="tnum flex w-20 shrink-0 flex-col justify-between text-right text-xs text-muted-foreground">
+          <span>{format(high)}</span><span>{format(low)}</span>
+        </div>
+        <svg role="img" aria-label={label + " by session, strategy solid and hold dashed"} viewBox="0 0 1000 150" preserveAspectRatio="none"
+          className={"min-w-0 flex-1 border-y " + (dip ? "h-28" : "h-56")}>
+          <path d="M0 75H1000" stroke="currentColor" opacity=".15" />
+          <path d={path(hold)} fill="none" stroke="currentColor" strokeDasharray="5 3" vectorEffect="non-scaling-stroke" />
+          <path d={path(series)} fill="none" stroke="var(--up)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+        </svg>
+      </div>
+    </figure>
   );
 }
 
+function Report({ result: r, currency, bps }: { result: Result; currency: string; bps: number }) {
+  return (
+    <section aria-label="Simulation results" className="space-y-4">
+      <dl className="grid grid-cols-2 gap-4 border-y py-4 sm:grid-cols-4 lg:grid-cols-7">
+        {[
+          ["Net return", pct(r.net)], ["Hold", pct(r.hold)], ["Max drawdown", pct(r.drawdown)],
+          ["Hold drawdown", pct(r.holdDrawdown)], ["Time invested", pct(r.exposure)],
+          ["Mean per trade", r.expectancy == null ? "No trades" : pct(r.expectancy)],
+          ["Stress · " + (bps + 20) + " bps", pct(r.stressed)],
+        ].map(([label, value]) => <div key={label}>
+          <dt className="text-xs text-muted-foreground">{label}</dt>
+          <dd className="tnum mt-1 text-lg font-semibold">{value}</dd>
+        </div>)}
+      </dl>
+      <div className="flex flex-wrap gap-4 text-sm">
+        <span className="font-semibold text-up">━ Strategy</span><span>┄ Hold</span>
+        <span className="text-muted-foreground">{r.curve.length} daily opens · {r.trades.length} trades</span>
+      </div>
+      <Plot curve={r.curve} />
+      <Plot curve={r.curve} dip />
+      <div className="tnum flex justify-between pl-20 text-xs text-muted-foreground">
+        <span>{isoDay(r.curve[0].time)}</span><span>{isoDay(r.curve[r.curve.length - 1].time)}</span>
+      </div>
+      <details className="border-y text-sm">
+        <summary className="cursor-pointer py-3 font-medium">Simulated trades · {currency} · UTC</summary>
+        {!r.trades.length ? <p className="pb-3">The rule stayed in cash.</p> :
+          <div className="max-h-80 overflow-auto" role="region" aria-label="Trade history" tabIndex={0}>
+            <table className="tnum w-full whitespace-nowrap text-right [&_td]:p-2 [&_th]:p-2">
+              <thead className="sticky top-0 bg-background"><tr><th>Entry date</th><th>Open</th><th>Exit date</th><th>Open</th><th>Net return</th></tr></thead>
+              <tbody className="divide-y">{r.trades.map((t) => <tr key={t.start}><td>{isoDay(t.start)}</td><td>{t.entry.toPrecision(6)}</td><td>{isoDay(t.end)}</td><td>{t.exit.toPrecision(6)}</td><td>{pct(t.net)}</td></tr>)}</tbody>
+            </table>
+          </div>}
+      </details>
+    </section>
+  );
+}
+
+export default function ResearchPage() {
+  return <Suspense fallback={<LoadingState label="Loading research" />}><Research /></Suspense>;
+}
+
 function Research() {
+  const router = useRouter();
   const selected = useUi((s) => s.ticker);
   const params = useSearchParams();
   const ticker = normalizeSymbolInput(params.get("ticker") ?? selected);
-  const valid = validTicker(ticker);
-  const { data, isLoading, error, refetch } = useQuery({
+  useEffect(() => {
+    if (validTicker(ticker)) useUi.getState().setTicker(ticker);
+  }, [ticker]);
+  const [rule, setRule] = useState<Rule>("trend_200d");
+  const [cost, setCost] = useState("10");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const bps = cost === "" ? NaN : Number(cost);
+  const { data, isLoading, error, refetch, dataUpdatedAt } = useQuery({
     queryKey: ["history", ticker, "MAX"],
     queryFn: () => api<HistoryResponse>("/api/history?timeframe=MAX&ticker=" + encodeURIComponent(ticker)),
-    enabled: valid,
+    enabled: validTicker(ticker),
     staleTime: 600_000,
   });
-  const result = useMemo(() =>
-    data?.ticker === ticker && data.coverage?.interval === "1d" && !data.candles_error
-      ? walkForward(data.candles) : null, [data, ticker]);
-
+  const bars = useMemo(() => data?.ticker === ticker && data.coverage?.interval === "1d" && !data.candles_error
+    ? completedDailyBars(data.candles, data.as_of) : null, [ticker, data]);
+  const result = useMemo(() => bars && backtest(bars, rule, bps, from, to), [bars, rule, bps, from, to]);
+  const comparison = useMemo(() => {
+    if (!bars || bars.length < 202) return [];
+    const earliest = isoDay(bars[200].time);
+    const commonStart = from > earliest ? from : earliest;
+    return (Object.keys(rules) as Rule[]).flatMap(id => {
+      const run = backtest(bars, id, bps, commonStart, to);
+      return run ? [{ id, first: isoDay(run.curve[0].time), net: run.net,
+        excess: run.net - run.hold, drawdown: run.drawdown, trades: run.trades.length }] : [];
+    });
+  }, [bars, bps, from, to]);
+  const folds = useMemo(() => bars && walkForward(bars), [bars]);
   return (
     <>
-      <PageHeader title="Research lab"
-        description="Does a 200-day trend rule beat holding the same asset after costs? Compare historical periods without tuning the rule."
+      <PageHeader title="Research lab" description="Backtest a daily rule against buying and holding the same symbol."
         meta="Experimental · Paper trading · no real orders"
-        actions={
-          <form action="/research" className="flex items-end gap-2">
-            <label className="text-sm">Symbol
-              <input key={ticker} defaultValue={ticker} name="ticker" required maxLength={32}
-                className="mt-1 block h-11 w-36 rounded-md border bg-background px-3 font-mono text-base uppercase" />
-            </label>
-            <Button className="min-h-11" type="submit">Replay</Button>
-          </form>
-        }
-      />
-      {!valid ? <ErrorBanner message="Enter a valid ticker, such as SPY." />
+        actions={<div className="flex flex-wrap gap-4"><Link className="py-3 text-sm text-accent" href={"/practice?ticker=" + encodeURIComponent(ticker)}>Practice {ticker}</Link><Link className="py-3 text-sm underline underline-offset-4" href="/evidence">Recorded agent votes and outcomes</Link></div>} />
+      <div className="grid gap-3 border-b pb-4 sm:grid-cols-2 lg:grid-cols-[1fr_1.6fr_1fr_1fr_7rem] [&_label]:min-w-0 [&_label]:text-xs [&_label]:text-muted-foreground">
+        <div className="min-w-0">
+          <label htmlFor="research-symbol" className="block pb-1">Symbol</label>
+          <SymbolSearch id="research-symbol" value={ticker} onSelect={(s) => {
+            useUi.getState().setTicker(s);
+            router.replace("/research?ticker=" + encodeURIComponent(s), { scroll: false });
+          }} />
+        </div>
+        <label>Strategy
+          <select className={field} value={rule} onChange={(e) => setRule(e.target.value as Rule)}>
+            {Object.entries(rules).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>
+        <label>From · UTC<input className={field} type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label>To · UTC<input className={field} type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></label>
+        <label>bps per side<input className={field} type="number" value={cost} min={0} max={500} onChange={(e) => setCost(e.target.value)} /></label>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+        <p className="text-muted-foreground">{ticker} · Yahoo Finance daily · {data?.currency ?? "currency unavailable"}
+          {bars?.length ? " · " + bars.length.toLocaleString() + " bars from " + isoDay(bars[0].time) + " · Last eligible observation " + isoDay(bars[bars.length - 1].time) + " UTC · Refreshed " + new Date(dataUpdatedAt).toLocaleString() : ""}
+        </p>
+        <button className="min-h-11 underline underline-offset-4" onClick={() => { setFrom(""); setTo(""); }}>Use full history</button>
+      </div>
+      {!validTicker(ticker) ? <ErrorBanner message="Choose a valid symbol." />
         : isLoading ? <LoadingState label={"Loading daily history for " + ticker} />
         : error ? <ErrorBanner message={"Daily history unavailable for " + ticker} onRetry={() => refetch()} />
-        : !result ? (
-          <EmptyState title={"Insufficient daily data for " + ticker}>
-            Replay needs 453 ordered daily bars with valid opens and closes. Try a longer-listed symbol.
-          </EmptyState>
-        ) : (
-          <section aria-labelledby="replay-title" className="space-y-5">
-            <h2 id="replay-title" className="text-lg font-semibold">
-              {ticker} · {result.folds.length} consecutive 126-session periods
-            </h2>
-            <dl className="grid grid-cols-2 gap-4 border-y py-4 sm:grid-cols-4">
-              {[
-                ["Median lead over hold", points(result.median)],
-                ["Worst trend drawdown", pct(result.worstDrawdown)],
-                ["Time invested", pct(result.exposure)],
-                ["Trend entries", result.folds.reduce((n, f) => n + f.trend.entries, 0)],
-              ].map(([label, value]) => (
-                <div key={label}>
-                  <dt className="text-sm text-muted-foreground">{label}</dt>
-                  <dd className="tnum text-xl font-semibold">{value}</dd>
-                </div>
-              ))}
-            </dl>
-            <p className="text-sm leading-6">
-              The difference ranged from {points(result.min)} to {points(result.max)} across periods.
-              These are observed percentage points, not a confidence interval. Market regimes can persist across periods.
-            </p>
-            <div className="overflow-x-auto rounded-lg border" tabIndex={0} role="region" aria-label="Period comparison">
-              <table className="tnum w-full whitespace-nowrap text-right text-sm [&_td]:p-3 [&_th]:p-3">
-                <caption className="p-3 text-left text-muted-foreground">
-                  Net price returns · 0.10% per side for both rules, 0.30% for the trend stress test
-                </caption>
-                <thead className="border-y bg-muted">
-                  <tr>{["Period (UTC)", "Trend", "Hold", "Difference", "Trend drawdown", "Trend stress"].map((label) =>
-                    <th scope="col" key={label} className="first:text-left">{label}</th>)}</tr>
-                </thead>
-                <tbody className="divide-y">
-                  {result.folds.map((f) => (
-                    <tr key={f.from} className="hover:bg-muted">
-                      <th scope="row" className="text-left font-normal">{date(f.from)} – {date(f.to)}</th>
-                      <td>{pct(f.trend.net)}</td><td>{pct(f.hold.net)}</td>
-                      <td className={f.excess < 0 ? "text-down" : "text-foreground"}>{points(f.excess)}</td>
-                      <td>{pct(f.trend.drawdown)}</td><td>{pct(f.stressed.net)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="max-w-3xl space-y-2 text-sm leading-6 text-muted-foreground">
-              <h3 className="font-semibold text-foreground">How the replay works</h3>
-              <p>At each open, invest fully if the previous close exceeded the mean of the last 200 closes. Otherwise stay in cash.
-                Hold buys at the first open. Both sell at the final open and reset each period. Drawdown uses opens and fees within each period.</p>
-              <p>Yahoo Finance · {data?.coverage?.gaps_dropped} skipped bars. The last ten complete periods at most use reported prices.
-                Gaps and corporate actions can distort results. The assumed costs cover fees and slippage. Dividends, cash interest, taxes and FX are excluded.</p>
-              <p>One selected symbol can introduce survivorship bias. This retrospective replay cannot establish an edge or change a decision.</p>
-            </div>
-          </section>
+        : !Number.isInteger(bps) || bps < 0 || bps > 500 ? <ErrorBanner message="Enter a whole cost between 0 and 500 basis points." />
+        : from && to && from >= to ? <ErrorBanner message="Choose an end date after the start date." />
+        : !result ? <EmptyState title="No replay available">
+          Use a wider date range or another symbol. This rule needs {rule === "channel" ? 21 : 200} earlier closes and two ordered daily opens. Invalid or duplicate bars block the replay.
+        </EmptyState> : (
+          <Report result={result} currency={data?.currency ?? "unknown currency"} bps={bps} />
         )}
-      <p className="text-sm text-muted-foreground">Not financial advice. You can lose money.</p>
+      {result && !error && comparison.length === 3 && (
+        <section className="space-y-2 border-t pt-4 text-sm">
+          <h2 className="text-lg font-semibold">Compare rules</h2>
+          <p className="text-muted-foreground">All three start on {comparison[0].first} after a shared 200-session warm-up. Select a rule to inspect that window.</p>
+          <div className="overflow-auto" role="region" aria-label="Strategy comparison" tabIndex={0}>
+            <table className="tnum w-full whitespace-nowrap text-right [&_td]:px-2 [&_th]:px-2">
+              <thead><tr><th className="text-left">Rule</th><th>Net</th><th>Net minus hold</th><th>Max drawdown</th><th>Trades</th></tr></thead>
+              <tbody>{comparison.map(row => <tr key={row.id} className="border-t">
+                <td className="text-left"><button className="min-h-11 text-accent underline underline-offset-4"
+                  onClick={() => { setRule(row.id); setFrom(row.first); }}>{rules[row.id]}</button></td>
+                <td>{pct(row.net)}</td><td>{(row.excess * 100).toFixed(2)} pp</td>
+                <td>{pct(row.drawdown)}</td><td>{row.trades}</td>
+              </tr>)}</tbody>
+            </table>
+          </div>
+        </section>
+      )}
+      <p className="text-sm text-muted-foreground">Single-symbol price simulation. Selection bias, missing sessions and corporate actions can distort returns. No dividends, taxes, FX or cash interest. Not financial advice. You can lose money.</p>
+      <details className="border-y text-sm leading-6">
+        <summary className="cursor-pointer py-3 font-medium">Execution assumptions and strategy coverage</summary>
+        <div className="max-w-3xl space-y-3 pb-4">
+          <p>Daily bars become eligible 24 hours after their opening timestamp. Both portfolios start with one unit of capital after warm-up. The rule invests fully or holds cash. Decisions use the prior close and fill at the next reported open. Each purchase and sale deducts the selected fee and slippage assumption. Both liquidate at the last open. Stress adds 20 basis points per side. Drawdown uses opens and fees, excluding intraday lows.</p>
+          <p>Trend holds above the 200-close simple average. Crossover holds while the 50-close average exceeds the 200-close average. Channel enters above the preceding 20 closes and exits below the preceding 10. Each replay starts flat. {data?.coverage?.gaps_dropped ?? "Unknown number of"} bars dropped by the source adapter.</p>
+          <p>Only the 200-session trend filter has a catalog implementation here. Crossover and channel are independent research rules. The following catalog entries have no executable implementation in this simulator.</p>
+          <ul className="list-disc pl-5">{rankedStrategies().filter((s) => s.id !== "trend_200d").map((s) => <li key={s.id}>{s.name}</li>)}</ul>
+        </div>
+      </details>
+      {folds && !error && (
+        <details className="border-b text-sm">
+          <summary className="cursor-pointer py-3 font-medium">Independent reference · Fixed 200-session trend across {folds.folds.length} periods</summary>
+          <p className="mb-3">Separate from the controls above. Latest full-history blocks of 126 sessions, reset to cash each time at 10 bps per side. Trend minus hold ranged from {(folds.min * 100).toFixed(2)} to {(folds.max * 100).toFixed(2)} percentage points. This range describes past observations only.</p>
+          <div className="overflow-auto"><table className="tnum w-full whitespace-nowrap text-right [&_td]:p-2">
+            <thead><tr><th>End date</th><th>Trend</th><th>Hold</th><th>Drawdown</th><th>Trend · 30 bps</th></tr></thead>
+            <tbody>{folds.folds.map((f) => <tr key={f.to}><td>{isoDay(f.to)}</td><td>{pct(f.trend.net)}</td><td>{pct(f.hold.net)}</td><td>{pct(f.trend.drawdown)}</td><td>{pct(f.stressed.net)}</td></tr>)}</tbody>
+          </table></div>
+        </details>
+      )}
     </>
   );
 }

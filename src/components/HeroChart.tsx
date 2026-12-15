@@ -15,15 +15,16 @@ import { windowRisk } from "@/lib/window-risk";
 import { formatPrice, friendlyError } from "./format";
 import { EmptyState, ErrorBanner, LoadingState } from "./ui/states";
 import { Skeleton } from "./ui/skeleton";
-import { displaySymbol, downsampleForRender, normalizeSymbolInput } from "@/lib/chart-defaults";
+import { displaySymbol, downsampleForRender } from "@/lib/chart-defaults";
 
 const FRAMES: Timeframe[] = ["1D", "1W", "1M", "1Y", "5Y", "MAX"];
-export const CHART_SYMBOLS = ["BTC-USD", "ETH-USD", "SOL-USD", "EURUSD=X", "SPY", "QQQ", "GLD", "SLV", "XLE", "XLK", "USO", "^FCHI"]; // quick picks only — full catalogue is in the Universe browser below
+import { SymbolSearch } from "./SymbolSearch";
+import { useRouter } from "next/navigation";
 
 // Canvas colours mirroring the --up/--down/--info/--warn design tokens
 // (lightweight-charts needs concrete colours, not CSS variables).
 const PALETTE = {
-  dark: { up: "#34d399", down: "#f87171", info: "#38bdf8", warn: "#fbbf24", text: "#cbd5e1", grid: "rgba(148,163,184,.12)" },
+  dark: { up: "#54d9ac", down: "#ff8578", info: "#a6bafa", warn: "#fbbf24", text: "#cbd5e1", grid: "rgba(148,163,184,.12)" },
   light: { up: "#047857", down: "#b91c1c", info: "#0369a1", warn: "#b45309", text: "#334155", grid: "rgba(100,116,139,.15)" },
 } as const;
 
@@ -46,6 +47,7 @@ type ChartRefs = {
 };
 
 export function HeroChart({ symbol }: { symbol?: string } = {}) {
+  const router = useRouter();
   const storeTicker = useUi((s) => s.ticker);
   // URL symbol wins on first paint (UX-04): no wrong-symbol flash.
   const ticker = symbol ?? storeTicker;
@@ -58,15 +60,9 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
   const fitKeyRef = useRef<string>("");
   const [chartReady, setChartReady] = useState(0);
   const [ohlc, setOhlc] = useState<string>("");
-  // The symbol field edits locally and commits on Enter/blur. Writing the
-  // store per keystroke fought the /decide/[symbol] URL prop (the field
-  // reverted to the URL symbol mid-word) and fired a history query for
-  // every partial ticker.
-  const [symbolInput, setSymbolInput] = useState(ticker);
   const [prevTicker, setPrevTicker] = useState(ticker);
   if (prevTicker !== ticker) {
     setPrevTicker(ticker);
-    setSymbolInput(ticker);
     // A crosshair readout belongs to the old symbol/timeframe; never
     // show it under the new one.
     setOhlc("");
@@ -76,11 +72,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
     setPrevTimeframe(timeframe);
     setOhlc("");
   }
-  const commitSymbol = () => {
-    const next = normalizeSymbolInput(symbolInput);
-    if (next && next !== ticker) setTicker(next);
-    else setSymbolInput(ticker);
-  };
+
 
   const { data, isLoading, error, refetch, isFetching } = useHistory(ticker, timeframe);
   const candles = useMemo(() => data?.candles ?? [], [data]);
@@ -269,18 +261,7 @@ export function HeroChart({ symbol }: { symbol?: string } = {}) {
               <label className="mb-1 block text-xs font-medium text-muted-foreground" htmlFor="chart-symbol">
                 Symbol
               </label>
-              <input id="chart-symbol" list="chart-symbol-list" value={symbolInput}
-                onChange={(e) => setSymbolInput(e.target.value.toUpperCase())}
-                onBlur={commitSymbol}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") { e.preventDefault(); commitSymbol(); }
-                  if (e.key === "Escape") setSymbolInput(ticker);
-                }}
-                placeholder="Any symbol"
-                className="tnum h-11 w-36 rounded-md border border-input bg-background px-2.5 text-base shadow-sm transition-shadow motion-reduce:transition-none placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm" />
-              <datalist id="chart-symbol-list">
-                {CHART_SYMBOLS.map((s) => <option key={s} value={s} />)}
-              </datalist>
+              <div className="w-36"><SymbolSearch id="chart-symbol" value={ticker} onSelect={next => symbol ? router.push("/decide/" + encodeURIComponent(next)) : setTicker(next)} /></div>
             </div>
             <div>
               <span className="mb-1 block text-xs font-medium text-muted-foreground" aria-hidden="true">

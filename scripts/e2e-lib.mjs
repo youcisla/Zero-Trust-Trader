@@ -50,6 +50,8 @@ export const JOURNEYS = [
     expectText: [LABELS.disclaimer] },
   { id: "guest-portfolio", state: "guest", path: "/portfolio", requires: null,
     expectText: [LABELS.disclaimer] },
+  { id: "guest-practice", state: "guest", path: "/practice?ticker=SPY", requires: null,
+    expectText: ["Practice replay", LABELS.disclaimer] },
   { id: "guest-research", state: "guest", path: "/research?ticker=SPY", requires: null,
     expectText: ["Research lab", LABELS.disclaimer] },
   { id: "guest-evidence", state: "guest", path: "/evidence", requires: null,

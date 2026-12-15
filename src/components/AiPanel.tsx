@@ -3,14 +3,15 @@
 import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowRight, Check, CircleHelp, ListChecks, Loader2, Minus, X } from "lucide-react";
-import { api } from "@/lib/client";
+import { SymbolSearch } from "@/components/SymbolSearch";
+import { jobs, readDecision, streamType, type Progress } from "@/lib/decision-stream";
 import type { Decision, Gate } from "@/lib/types";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Button } from "./ui/button";
 import { StatusPill } from "./ui/status-pill";
 import { useUi } from "@/lib/store";
 import { friendlyError } from "./format";
-import { EmptyState, ErrorBanner } from "./ui/states";
+import { ErrorBanner } from "./ui/states";
 
 /** One reading of a gate, used for the icon, the word and the count alike,
  *  so colour is never the only signal. `status` wins over `passed`:
@@ -46,19 +47,26 @@ export function AiPanel({ symbol, onSelectSymbol, onDecisionChange }: { symbol?:
   const storeTicker = useUi((s) => s.ticker);
   const ticker = symbol ?? storeTicker;
   const setTicker = useUi((s) => s.setTicker);
-  const [input, setInput] = useState(ticker);
+  const [events, setEvents] = useState<Progress[]>([]);
   const [decisionState, setDecision] = useState<Decision | null>(null);
   // A verdict is only valid for its ticker: clear it when the ticker changes
   // so a stale BUY/NO_TRADE is never read as belonging to the new symbol.
   const [prevTicker, setPrevTicker] = useState(ticker);
   if (prevTicker !== ticker) {
     setPrevTicker(ticker);
-    setInput(ticker);
     setDecision((d) => (d && d.ticker !== ticker ? null : d));
   }
   const ask = useMutation({
-    onMutate: () => setDecision(null),
-    mutationFn: (t: string) => api<Decision>(`/api/decision?ticker=${encodeURIComponent(t)}`),
+    onMutate: () => { setDecision(null); setEvents([]); },
+    mutationFn: async (t: string) => {
+      const response = await fetch(`/api/decision?ticker=${encodeURIComponent(t)}`, {
+        headers: { Accept: streamType }, cache: "no-store",
+      });
+      return readDecision(response, t, event => {
+        setEvents(prev => [...prev.filter(p => p.job !== event.job), event]);
+      });
+    },
+    retry: false,
     // Only the verdict for the ticker that was actually asked about is
     // stored; a mismatched payload is dropped, never relabelled.
     onSuccess: (d, t) => {
@@ -68,9 +76,7 @@ export function AiPanel({ symbol, onSelectSymbol, onDecisionChange }: { symbol?:
   // A request can still be pending when the ticker changes underneath
   // it, and its verdict then resolves after the clear above. Guard at
   // render too: a verdict whose ticker is not the current ticker is
-  // never shown under this heading. (Editing the input without asking
-  // keeps decision.ticker === ticker, so the mismatch warning below
-  // still covers that case.)
+  // never shown under this heading.
   const decision = decisionState?.ticker === ticker ? decisionState : null;
   const askErrorForTicker = ask.isError && ask.variables === ticker;
   useEffect(() => {
@@ -94,7 +100,7 @@ export function AiPanel({ symbol, onSelectSymbol, onDecisionChange }: { symbol?:
       : null;
 
   return (
-    <Card id="ai">
+    <Card id="ai" className="rounded-none border-x-0 bg-transparent shadow-none">
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2 break-words">
           <ListChecks className="size-5 shrink-0" aria-hidden="true" /> Decision for {ticker}
@@ -106,35 +112,14 @@ export function AiPanel({ symbol, onSelectSymbol, onDecisionChange }: { symbol?:
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
-        <form
-          aria-busy={ask.isPending}
-          className="flex flex-wrap items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const t = input.trim().toUpperCase();
-            if (t) {
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="h-11 w-40 max-w-full flex-auto">
+            <SymbolSearch value={ticker} onSelect={t => {
               setTicker(t);
-              ask.mutate(t);
-              // Keep the URL the source of truth on /decide/[symbol].
-              if (onSelectSymbol && t !== ticker) onSelectSymbol(t);
-            }
-          }}
-        >
-          <div className="space-y-1">
-            <label htmlFor="ai-ticker" className="block text-xs font-medium text-muted-foreground">
-              Ticker
-            </label>
-            <input
-              id="ai-ticker"
-              value={input}
-              onChange={(e) => setInput(e.target.value.toUpperCase())}
-              placeholder="USO, AI.PA, PSX…"
-              autoComplete="off"
-              spellCheck={false}
-              className="h-11 w-40 max-w-full rounded-md border border-input bg-transparent px-3 font-mono text-base tnum focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm"
-            />
+              if (t !== ticker) onSelectSymbol?.(t);
+            }} />
           </div>
-          <Button type="submit" className="min-h-11" disabled={ask.isPending || !input.trim()}>
+          <Button type="button" className="min-h-11" disabled={ask.isPending} onClick={() => ask.mutate(ticker)}>
             {ask.isPending ? (
               <Loader2 className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
             ) : (
@@ -142,7 +127,7 @@ export function AiPanel({ symbol, onSelectSymbol, onDecisionChange }: { symbol?:
             )}
             {ask.isPending ? "Asking…" : "Ask the AI"}
           </Button>
-        </form>
+        </div>
 
         {askErrorForTicker && (
           <ErrorBanner
@@ -154,23 +139,27 @@ export function AiPanel({ symbol, onSelectSymbol, onDecisionChange }: { symbol?:
           />
         )}
 
-        {!decision && !ask.isPending && !askErrorForTicker && (
-          <EmptyState title={`No verdict for ${ticker} yet`}>
-            Press <strong>Ask the AI</strong> to see the verdict first, then the safety
-            checks behind it and what each AI voted. It only runs when you click.
-          </EmptyState>
-        )}
-        {ask.isPending && (
-          <p className="text-sm leading-6 text-muted-foreground" role="status">
-            Checking {ask.variables ?? ticker}… AI votes run only if the initial checks pass.
-          </p>
-        )}
-
-        {decision && input.trim().toUpperCase() !== decision.ticker && (
-          <p className="rounded-lg border border-warn/40 bg-warn/5 p-4 text-sm leading-6" role="status">
-            The verdict below is for {decision.ticker}, not {input.trim().toUpperCase() || "the ticker you typed"}. Press Ask the AI for a fresh decision.
-          </p>
-        )}
+        <div aria-live="polite" className="divide-y border-y text-sm">
+          {ask.isPending && <p className="py-2 text-muted-foreground" role="status">Checking {ask.variables ?? ticker}...</p>}
+          {Object.entries(jobs).map(([id, [name, task]]) => {
+            const event = ask.variables === ticker ? events.find(p => p.job === id) : undefined;
+            const reused = ask.variables === ticker && events.some(p => p.job === "reuse");
+            if (id === "reuse" && !event) return null;
+            const state = event?.state === "running" && askErrorForTicker ? "interrupted" : event?.state;
+            return <div key={id} className="flex items-center justify-between gap-3 py-3">
+              <div>
+                <span className="font-medium">{name}</span>
+                <p className="text-xs leading-5 text-muted-foreground">{task}</p>
+              </div>
+              <div className="shrink-0 text-right text-xs">
+                <span className={state === "running" ? "text-accent" : state === "unavailable" || state === "interrupted" ? "text-warn" : "text-muted-foreground"}>
+                  {state ? state[0].toUpperCase() + state.slice(1) : reused ? "Not repeated" : "Not run"}
+                </span>
+                {event?.ms != null && <span className="block font-mono text-muted-foreground">{event.ms} ms</span>}
+              </div>
+            </div>;
+          })}
+        </div>
 
         {decision && counts && (
           <div className="space-y-4" aria-live="polite">

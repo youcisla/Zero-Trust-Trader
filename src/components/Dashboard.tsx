@@ -30,7 +30,28 @@ const DASH = "—";
 const countLabel = (v: number | undefined) =>
   typeof v === "number" && Number.isFinite(v) ? v.toLocaleString() : DASH;
 
+const panels = { watch: "Watchlist", left: "Watchlist first", market: "Market pulse", accounts: "Accounts", decisions: "Decisions" };
+type Panel = keyof typeof panels;
+const defaults = { watch: true, left: false, market: true, accounts: true, decisions: true };
+
 export default function Dashboard() {
+  const [layout, setLayout] = useState(defaults);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("desk-layout-v1") ?? "{}");
+      const next = { ...defaults };
+      for (const key of Object.keys(defaults) as Panel[]) {
+        if (typeof saved?.[key] === "boolean") next[key] = saved[key];
+      }
+      // Restore only after hydration.
+      queueMicrotask(() => setLayout(next));
+    } catch { /* use defaults */ }
+  }, []);
+  function applyLayout(next: typeof defaults) {
+    setLayout(next);
+    try { localStorage.setItem("desk-layout-v1", JSON.stringify(next)); }
+    catch { /* session-only layout */ }
+  }
   const {
     data: portfolioData,
     connected: portfolioConnected,
@@ -257,7 +278,29 @@ export default function Dashboard() {
     <div className="space-y-5">
       <PageHeader
         title="Today"
-        actions={<div className="flex items-center gap-3"><Link className="inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={`/research?ticker=${encodeURIComponent(ticker)}`}>Replay history</Link><Link href={decideHref} className="inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-5 text-sm font-semibold text-accent-foreground">Review {ticker}</Link></div>}
+        actions={
+          <div className="flex flex-wrap items-center gap-3 text-sm">
+            <details className="relative">
+              <summary className="cursor-pointer rounded-md border px-3 py-3">Customize</summary>
+              <div className="absolute left-0 z-30 mt-1 w-52 rounded-lg border bg-card p-3 shadow-lg">
+                {(Object.keys(panels) as Panel[]).map(key => (
+                  <label key={key} className="flex min-h-11 items-center gap-2">
+                    <input type="checkbox" disabled={key === "left" && !layout.watch} checked={layout[key]}
+                      onChange={() => applyLayout({ ...layout, [key]: !layout[key] })} />
+                    {panels[key]}
+                  </label>
+                ))}
+                <button className="min-h-11 text-accent underline" onClick={() => applyLayout(defaults)}>Reset layout</button>
+              </div>
+            </details>
+            <Link className="inline-flex min-h-11 items-center underline underline-offset-4"
+              href={`/research?ticker=${encodeURIComponent(ticker)}`}>Replay history</Link>
+            <Link className="inline-flex min-h-11 items-center justify-center rounded-md bg-accent px-5 font-semibold text-accent-foreground"
+              href={decideHref}>Review {ticker}</Link>
+            <Link className="inline-flex min-h-11 items-center text-accent"
+              href={`/practice?ticker=${encodeURIComponent(ticker)}`}>Practice</Link>
+          </div>
+        }
         meta={
           <span>
             Not financial advice. You can lose money.
@@ -271,9 +314,9 @@ export default function Dashboard() {
           {criticalExceptions.map(message => <p key={message}>{message}</p>)}
         </div>
       )}
-      <div className="grid overflow-hidden border-y bg-card lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div className="min-w-0 max-lg:order-last"><HeroChart /></div>
-        <Watchlist />
+      <div className={`grid rounded-lg border bg-card ${!layout.watch ? "" : layout.left ? "lg:grid-cols-[300px_minmax(0,1fr)]" : "lg:grid-cols-[minmax(0,1fr)_300px]"}`}>
+        <div className={layout.watch && layout.left ? "min-w-0 order-last" : "min-w-0"}><HeroChart /></div>
+        {layout.watch && <Watchlist />}
       </div>
       <div className="grid gap-4 xl:grid-cols-2">
       <section aria-labelledby="home-answer">
@@ -311,7 +354,7 @@ export default function Dashboard() {
 
       </div>
 
-      <section aria-labelledby="home-market">
+      {layout.market && <section aria-labelledby="home-market">
         <SectionHeader
           id="home-market"
           title="Market pulse"
@@ -353,9 +396,9 @@ export default function Dashboard() {
             onRetry={() => refetchScan()}
           />
         )}
-      </section>
+      </section>}
 
-      <section aria-labelledby="home-accounts">
+      {layout.accounts && <section aria-labelledby="home-accounts">
         <SectionHeader
           id="home-accounts"
           title="Accounts"
@@ -515,9 +558,9 @@ export default function Dashboard() {
             )}
           </CardContent>
         </Card>
-      </section>
+      </section>}
 
-      <section aria-labelledby="home-decisions">
+      {layout.decisions && <section aria-labelledby="home-decisions">
         <SectionHeader
           id="home-decisions"
           title="Decisions"
@@ -604,7 +647,7 @@ export default function Dashboard() {
             nothing here fills the gap with a guess.
           </p>
         )}
-      </section>
+      </section>}
     </div>
   );
 }
