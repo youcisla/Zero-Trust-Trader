@@ -57,7 +57,15 @@ test("provider diagnostics stream validated results independently, without model
     assert.equal(options?.authorizeRetry?.({provider:"deepseek",attempt:2}), false);
     await waiting;
     return { verdict: "HOLD", reason: "secret", usage: { total_tokens: 123 } };
-  }, async () => { calls++; return { verdict: "run", p: 0.3 }; }).pipeThrough(new TextDecoderStream()).getReader();
+  }, async (sample, options) => {
+    calls++;
+    const input = sample as typeof evidence & { base_rate: string };
+    assert.deepEqual(input.scan, evidence.scan);
+    assert.doesNotMatch(input.diagnostic, /DeepSeek|scout|skeptic/);
+    assert.equal(input.base_rate, "not in context");
+    assert.equal(options?.authorizeRetry?.({provider:"jev",attempt:2}), false);
+    return { verdict: "run", p: 0.3 };
+  }).pipeThrough(new TextDecoderStream()).getReader();
   assert.deepEqual(JSON.parse((await reader.read()).value!), { name: "SPY", scan: evidence.scan });
   const first = JSON.parse((await reader.read()).value!);
   assert.equal(first.name, "Jev");
