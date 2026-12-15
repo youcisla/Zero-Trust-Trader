@@ -56,7 +56,7 @@ export function ProviderCheck() {
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
         {[
           ["Last close", scan.close.toFixed(2)],
-          ["20-bar price change", scan.price_change_20_bars_pct.toFixed(2) + "%"],
+          [scan.change_intervals + "-interval price change", scan.price_change_20_bars_pct.toFixed(2) + "%"],
           ["Period low", scan.low.toFixed(2)],
           ["Period high", scan.high.toFixed(2)],
         ].map(([label, value]) => <div key={label}>

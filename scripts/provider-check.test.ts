@@ -1,5 +1,6 @@
 ﻿import { test } from "node:test";
 import assert from "node:assert/strict";
+import { validateDeepSeekText } from "../src/lib/ai.ts";
 import { diagnosticSample, providerCheck } from "../src/lib/provider-check.ts";
 
 const clock = () => new Date("2026-03-20T12:00:00Z");
@@ -25,6 +26,11 @@ test("SPY evidence uses only completed bars and rejects stale, invalid or missin
   assert.equal(sample.scan.high, 121);
   assert.equal(sample.scan.low, 99);
   assert.equal(sample.scan.bars, 21);
+  assert.equal(sample.scan.change_intervals, 20);
+  const context = { scan: { ...sample.scan, price_change_20_bars_pct: -7.55 } };
+  const report = "SCOUT: Close [source: scan.close]\nSKEPTIC: 20 intervals [source: scan.price_change_20_bars_pct]\nCHIEF: Review\nJURY: HOLD Confidence: low";
+  assert.equal(validateDeepSeekText(report, context).ok, true);
+  assert.equal(validateDeepSeekText(report.replace("20 intervals", "42 intervals"), context).ok, false);
   assert.equal(sample.scan.price_change_20_bars_pct.toFixed(2), "20.00");
   assert.equal(await diagnosticSample(async () => { throw Error("offline"); }, clock), null);
   assert.equal(await diagnosticSample(async () => history, () => new Date("2026-03-25T00:00:00Z")), null);
