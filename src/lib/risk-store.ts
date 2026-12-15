@@ -70,6 +70,7 @@ async function redisCmd(
 export function riskRecheckVeto(
   amountEur: number,
   fresh: RiskLoad,
+  assessed?: RiskLoad["risk"],
 ): { vetoed: boolean; detail: string } {
   if (fresh.risk.killSwitch)
     return { vetoed: true, detail: "Kill-switch was enabled while this decision was computing — BUY vetoed on recheck." };
@@ -77,6 +78,11 @@ export function riskRecheckVeto(
     return { vetoed: true, detail: `Risk state no longer permits BUY on recheck (${fresh.durability}) — BUY vetoed.` };
   if (!Number.isFinite(amountEur) || amountEur <= 0 || !Number.isFinite(fresh.risk.maxPositionEur) || amountEur > fresh.risk.maxPositionEur)
     return { vetoed: true, detail: "Max position limit was lowered below this amount while computing — BUY vetoed on recheck." };
+  // The concentration calculation includes prior holdings. Comparing
+  // just the new amount against the EUR limit cannot revalidate it.
+  if (assessed && (fresh.risk.maxPositionPct !== assessed.maxPositionPct ||
+      fresh.risk.dailyLossLimitPct !== assessed.dailyLossLimitPct))
+    return { vetoed: true, detail: "Risk percentages changed during assessment. BUY vetoed pending a new decision." };
   return { vetoed: false, detail: "Risk recheck passed." };
 }
 

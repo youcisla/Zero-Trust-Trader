@@ -149,6 +149,11 @@ export type AiCapParse =
   | { ok: true; limit: number }
   | { ok: false; limit: 0; error: string };
 
+/** Both votes are mandatory. Never spend on a partial jury. */
+export function juryConfigured(env: NodeJS.ProcessEnv): boolean {
+  return Boolean(env.DEEPSEEK_API_KEY?.trim() && env.OPENROUTER_API_KEY?.trim());
+}
+
 /** Parse AI_DAILY_CALL_CAP (P1-4). Unset = default 200. An explicit
  *  "0" means NO AI calls. Negative, fractional, blank or garbage
  *  values are a configuration error and fail closed (limit 0) —

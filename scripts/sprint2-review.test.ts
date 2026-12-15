@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildAiUserContent, trustedContextOnly, validateDeepSeekText } from "../src/lib/ai.ts";
 import { riskRecheckVeto } from "../src/lib/risk-store.ts";
+import { juryConfigured } from "../src/lib/guards.ts";
 import { readWindowMeta } from "../src/lib/ledger.ts";
 
 test("P1-1 delimiter escape via published_at is dropped", () => {
@@ -43,9 +44,23 @@ test("P1-2 risk recheck vetoes kill-switch, non-durable, lowered limit", () => {
     durability: "durable" as const, buyAllowed: true, note: "",
   };
   assert.equal(riskRecheckVeto(50, base).vetoed, false);
+  assert.equal(riskRecheckVeto(50, base, base.risk).vetoed, false);
+  for (const change of [{ maxPositionPct: 2 }, { dailyLossLimitPct: 1 }, { maxPositionPct: 6 }]) {
+    const fresh = { ...base, risk: { ...base.risk, ...change } };
+    assert.equal(riskRecheckVeto(10, fresh, base.risk).vetoed, true);
+  }
   assert.equal(riskRecheckVeto(50, { ...base, risk: { ...base.risk, killSwitch: true } }).vetoed, true);
   assert.equal(riskRecheckVeto(50, { ...base, durability: "ephemeral" as const, buyAllowed: false }).vetoed, true);
   assert.equal(riskRecheckVeto(50, { ...base, risk: { ...base.risk, maxPositionEur: 10 } }).vetoed, true);
+});
+
+test("a missing or blank provider prevents partial jury spending", () => {
+  for (const ds of [undefined, "", " ", "ds"]) {
+    for (const or of [undefined, "", " ", "or"]) {
+      assert.equal(juryConfigured({ ...process.env, DEEPSEEK_API_KEY: ds, OPENROUTER_API_KEY: or }),
+        ds === "ds" && or === "or");
+    }
+  }
 });
 
 test("P1-3 read window truncation/corrupt metadata is explicit", () => {
