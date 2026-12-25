@@ -242,6 +242,17 @@ test("route: a guest cannot close, or learn about, another guest's position", as
   assert.equal(book.length, 1);
 });
 
+test("route: guests cannot use up the symbol slots signed-in practice needs", async () => {
+  const { world, post } = api();
+  world.signedIn = false;
+  const symbols = ["EUNL.DE", "SXR8.DE", "EXSA.DE", "CAC.PA", "AI.PA"];
+  for (const s of symbols) assert.equal((await post("buy", 1, `g-${s}`, s)).body.status, "recorded");
+  assert.equal((await post("buy", 1, "g6", "SAP.DE")).body.error, "guest_limit");
+  assert.equal((await post("buy", 1, "g7", "AI.PA")).body.status, "recorded");
+  world.signedIn = true;
+  assert.equal((await post("buy", 1, "m1", "SAP.DE")).body.status, "recorded");
+});
+
 test("route: one symbol the risk checks cannot assess is refused, not left to block everyone", async () => {
   const { book, world, post } = api();
   world.historyError = "too few bars";

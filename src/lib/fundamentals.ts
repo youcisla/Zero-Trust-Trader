@@ -5,6 +5,8 @@
 //    NI and revenue must be PERIOD-MATCHED annual/TTM values: same start
 //    and end dates, duration ~300–400 days. A quarterly NI over an annual
 //    revenue (or vice versa) is rejected, not mixed.
+//    Foreign filers may use IFRS instead; European listings of a company that
+//    files with the SEC are mapped to it (SEC_TICKER).
 // 2. Manual EU rows (from the annual report, with source + date) for CAC 40
 //    names EDGAR does not cover. Unknown = FAIL (fail closed), including
 //    unknown debt/equity for a company, and figures that are out of date.
@@ -100,11 +102,25 @@ function isCurrent(end: string, now: Date): boolean {
   return Number.isFinite(age) && age >= 0 && age <= MAX_FUNDAMENTALS_AGE_DAYS;
 }
 
+/** Line items that belong together. IFRS profit is stated for the owners and
+ *  for the group: each is only ever divided by equity on the same basis. */
+type Basis = { label: string; income: string; revenue: string[]; equity: string; liabilities: string; total: string };
+const US_GAAP: Basis = {
+  label: "us-gaap", income: "NetIncomeLoss",
+  revenue: ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax"],
+  equity: "StockholdersEquity", liabilities: "Liabilities", total: "LiabilitiesAndStockholdersEquity",
+};
+const IFRS = { revenue: ["Revenue", "RevenueFromContractsWithCustomers"], liabilities: "Liabilities", total: "EquityAndLiabilities" };
+const IFRS_BASES: Basis[] = [
+  { ...IFRS, label: "IFRS, owners of the parent", income: "ProfitLossAttributableToOwnersOfParent", equity: "EquityAttributableToOwnersOfParent" },
+  { ...IFRS, label: "IFRS, whole group", income: "ProfitLoss", equity: "Equity" },
+];
+
 type AnnualPair = { ni: number; rev: number; start: string; end: string; unit: string };
 
 /** Latest period-matched annual/TTM NI+revenue pair: same currency, same
  *  start+end, 300–400 day duration. Exported for unit tests. */
-export function periodMatchedAnnual(facts: Facts): AnnualPair | null {
+export function periodMatchedAnnual(facts: Facts, basis: Basis = US_GAAP): AnnualPair | null {
   const annual = (list: FactEntry[]) =>
     list.filter((e) => {
       const d = durationDays(e);
@@ -112,15 +128,12 @@ export function periodMatchedAnnual(facts: Facts): AnnualPair | null {
     });
   let best: AnnualPair | null = null;
   // USD first, so equal period ends resolve the same way every time.
-  const units = unitsOf(facts, "NetIncomeLoss").sort(
+  const units = unitsOf(facts, basis.income).sort(
     (a, b) => Number(b === "USD") - Number(a === "USD") || a.localeCompare(b),
   );
   for (const unit of units) {
-    const revList = [
-      ...annual(entries(facts, "Revenues", unit)),
-      ...annual(entries(facts, "RevenueFromContractWithCustomerExcludingAssessedTax", unit)),
-    ];
-    for (const ni of annual(entries(facts, "NetIncomeLoss", unit))) {
+    const revList = basis.revenue.flatMap((tag) => annual(entries(facts, tag, unit)));
+    for (const ni of annual(entries(facts, basis.income, unit))) {
       const rev = revList.find((r) => r.start === ni.start && r.end === ni.end);
       if (rev && (!best || ni.end! > best.end))
         best = { ni: ni.val!, rev: rev.val!, start: ni.start!, end: ni.end!, unit };
@@ -133,7 +146,7 @@ export function periodMatchedAnnual(facts: Facts): AnnualPair | null {
  *  A company can stop filing one tag: Dover's last `Liabilities` entry is from
  *  2009, which passed as low debt against 2026 equity. */
 function latestBalanceSheet(
-  facts: Facts, unit: string,
+  facts: Facts, unit: string, basis: Basis,
 ): { equity: number; liabilities: number | null; end: string } | null {
   const byDate = (tag: string) =>
     new Map(
@@ -141,9 +154,9 @@ function latestBalanceSheet(
         .filter((e) => e.end && (!e.start || e.start === e.end))
         .map((e) => [e.end!, e.val!]),
     );
-  const equity = byDate("StockholdersEquity");
-  const direct = byDate("Liabilities");
-  const total = byDate("LiabilitiesAndStockholdersEquity");
+  const equity = byDate(basis.equity);
+  const direct = byDate(basis.liabilities);
+  const total = byDate(basis.total);
   const dates = [...equity.keys()].sort().reverse();
   for (const end of dates) {
     const eq = equity.get(end)!;
@@ -153,20 +166,19 @@ function latestBalanceSheet(
   return dates.length ? { equity: equity.get(dates[0])!, liabilities: null, end: dates[0] } : null;
 }
 
-const SEC_SOURCE = "SEC EDGAR companyfacts (period-matched annual/TTM)";
 const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places;
 
-/** The company gate on one filer's us-gaap facts. Pure; unknown never passes. */
-export function assessCompanyFacts(ticker: string, facts: Facts, now: Date): FundamentalsResult {
+/** The company gate on one filer's facts, on one basis. Pure; unknown never passes. */
+export function assessCompanyFacts(ticker: string, facts: Facts, now: Date, basis: Basis = US_GAAP): FundamentalsResult {
   const unknown = (reason: string): FundamentalsResult => ({
     ticker, source: "SEC EDGAR", status: "unknown", pass: false, applicable: true, reason,
   });
-  const pair = periodMatchedAnnual(facts);
+  const pair = periodMatchedAnnual(facts, basis);
   if (!pair)
     return unknown("no period-matched annual/TTM net income + revenue in SEC filings — unknown = fail");
   if (!isCurrent(pair.end, now))
     return unknown(`latest comparable annual figures end ${pair.end} — too old to describe the company today, unknown = fail`);
-  const sheet = latestBalanceSheet(facts, pair.unit);
+  const sheet = latestBalanceSheet(facts, pair.unit, basis);
   if (!sheet || sheet.equity === 0 || pair.rev === 0)
     return unknown("missing equity/revenue — unknown = fail");
   if (!isCurrent(sheet.end, now) || sheet.end < pair.end)
@@ -174,7 +186,7 @@ export function assessCompanyFacts(ticker: string, facts: Facts, now: Date): Fun
   const roePct = (pair.ni / sheet.equity) * 100;
   const profitMarginPct = (pair.ni / pair.rev) * 100;
   const shown = {
-    ticker, source: SEC_SOURCE, applicable: true,
+    ticker, source: `SEC EDGAR companyfacts (period-matched annual/TTM, ${basis.label}, ${pair.unit})`, applicable: true,
     roePct: round(roePct, 1), profitMarginPct: round(profitMarginPct, 1),
     period: `${pair.start}..${pair.end}`,
   };
@@ -187,6 +199,29 @@ export function assessCompanyFacts(ticker: string, facts: Facts, now: Date): Fun
   const pass = roePct > 10 && profitMarginPct > 10 && debtEquity >= 0 && debtEquity < 1.5;
   return { ...shown, status: pass ? "pass" : "fail", debtEquity: round(debtEquity, 2), pass };
 }
+
+/** Everything a filer states, under whichever accounting rules it uses. The
+ *  most recent results win, then the first basis that is complete. */
+export function assessFiler(ticker: string, filed: { usGaap?: Facts; ifrs?: Facts }, now: Date): FundamentalsResult {
+  const options = [
+    { facts: filed.usGaap ?? {}, basis: US_GAAP },
+    ...IFRS_BASES.map((basis) => ({ facts: filed.ifrs ?? {}, basis })),
+  ].map(({ facts, basis }) => ({
+    end: periodMatchedAnnual(facts, basis)?.end ?? "",
+    result: assessCompanyFacts(ticker, facts, now, basis),
+  }));
+  const latest = options.reduce((max, o) => (o.end > max ? o.end : max), "");
+  const current = options.filter((o) => o.end === latest);
+  return (current.find((o) => o.result.status !== "unknown") ?? current[0]).result;
+}
+
+/** European listings whose company files annual reports with the SEC, by SEC
+ *  ticker. Each was matched to the registrant's name on 2026-12-25. */
+export const SEC_TICKER: Readonly<Record<string, string>> = {
+  "SAP.DE": "SAP", "FME.DE": "FMS", "DBK.DE": "DB", "QIA.DE": "QGEN", "SAN.PA": "SNY",
+  "TTE.PA": "TTE", "STMPA.PA": "STM", "MT.AS": "MT", "HSBA.L": "HSBC", "SHEL.L": "SHEL",
+  "AZN.L": "AZN", "GSK.L": "GSK", "BP.L": "BP", "ULVR.L": "UL", "DGE.L": "DEO", "RIO.L": "RIO",
+};
 
 // SEC ticker→CIK map is large and static: fetch once per instance.
 let cikMapCache: Map<string, number> | null = null;
@@ -207,10 +242,10 @@ async function cikFor(ticker: string): Promise<number | null> {
 const fundCache = new Map<string, { ts: number; value: FundamentalsResult }>();
 const FUND_CACHE_MS = 6 * 60 * 60 * 1000;
 
-async function secFundamentals(ticker: string, now: Date): Promise<FundamentalsResult> {
+async function secFundamentals(ticker: string, secTicker: string, now: Date): Promise<FundamentalsResult> {
   const base: FundamentalsResult = { ticker, source: "SEC EDGAR", status: "unknown", pass: false, applicable: true };
   try {
-    const cikNum = await cikFor(ticker);
+    const cikNum = await cikFor(secTicker);
     if (cikNum == null) return { ...base, reason: "no CIK" };
     const cik = String(cikNum).padStart(10, "0");
     const factsRes = await fetch(`https://data.sec.gov/api/xbrl/companyfacts/CIK${cik}.json`, {
@@ -218,8 +253,8 @@ async function secFundamentals(ticker: string, now: Date): Promise<FundamentalsR
       signal: AbortSignal.timeout(20000),
     });
     if (!factsRes.ok) return { ...base, reason: `HTTP ${factsRes.status}` };
-    const facts = ((await factsRes.json()) as { facts?: { "us-gaap"?: Facts } }).facts?.["us-gaap"] ?? {};
-    return assessCompanyFacts(ticker, facts, now);
+    const { facts } = (await factsRes.json()) as { facts?: { "us-gaap"?: Facts; "ifrs-full"?: Facts } };
+    return assessFiler(ticker, { usGaap: facts?.["us-gaap"], ifrs: facts?.["ifrs-full"] }, now);
   } catch {
     return { ...base, reason: "fundamentals provider unavailable (raw error not exposed)" };
   }
@@ -285,8 +320,9 @@ export async function getFundamentals(
   const hit = fundCache.get(key);
   if (hit && Date.now() - hit.ts < FUND_CACHE_MS) return hit.value;
   let value: FundamentalsResult;
-  if (!ticker.includes(".")) {
-    const sec = await secFundamentals(ticker, new Date());
+  const secTicker = SEC_TICKER[key] ?? (ticker.includes(".") ? null : ticker);
+  if (secTicker) {
+    const sec = await secFundamentals(ticker, secTicker, new Date());
     value = sec.status !== "unknown" ? sec : (manualFundamentals(ticker) ?? sec);
   } else {
     value =

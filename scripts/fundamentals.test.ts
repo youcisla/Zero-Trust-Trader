@@ -1,7 +1,7 @@
 // The company gate: figures must share a currency and a date, and be current.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { assessCompanyFacts, manualFundamentals, periodMatchedAnnual } from "../src/lib/fundamentals.ts";
+import { assessCompanyFacts, assessFiler, SEC_TICKER, manualFundamentals, periodMatchedAnnual } from "../src/lib/fundamentals.ts";
 
 const NOW = new Date("2026-12-25T00:00:00Z");
 type Row = { val: number; start?: string; end: string; form: string };
@@ -69,4 +69,33 @@ test("hand-entered figures expire too", () => {
   assert.equal(manualFundamentals("AI.PA", NOW)?.pass, true);
   assert.equal(manualFundamentals("AI.PA", new Date("2027-12-25T00:00:00Z"))?.status, "unknown");
   assert.equal(manualFundamentals("SW.PA", NOW)?.pass, false);
+});
+
+test("IFRS filers are read, and profit is never divided by equity on another basis", () => {
+  const eur = (...rows: Row[]) => ({ units: { EUR: rows } });
+  const f20 = (r: Row) => ({ ...r, form: "20-F" });
+  const ifrs = {
+    Revenue: eur(f20(year(100))), Liabilities: eur(f20(on(50, "2025-12-31"))),
+    ProfitLossAttributableToOwnersOfParent: eur(f20(year(20))), EquityAttributableToOwnersOfParent: eur(f20(on(100, "2025-12-31"))),
+    ProfitLoss: eur(f20(year(90))), Equity: eur(f20(on(110, "2025-12-31"))),
+  } as Record<string, unknown>;
+  const r = assessFiler("SAP.DE", { ifrs }, NOW);
+  assert.deepEqual([r.pass, r.roePct, r.debtEquity], [true, 20, 0.5]);
+  assert.match(r.source ?? "", /owners of the parent, EUR/);
+  // Without the owners' equity, only the whole-group pair is comparable.
+  const group = assessFiler("NVO", { ifrs: { ...ifrs, EquityAttributableToOwnersOfParent: undefined } }, NOW);
+  assert.deepEqual([group.roePct, group.debtEquity], [81.8, 0.45]); // 90 / 110, never 20 / 110
+  assert.match(group.source ?? "", /whole group/);
+  assert.equal(assessFiler("X", {}, NOW).pass, false);
+});
+
+test("the accounting rules with the most recent results win", () => {
+  const old = { ...healthy(), NetIncomeLoss: usd(year(50, 2024)), Revenues: usd(year(100, 2024)) };
+  const ifrs = { Revenue: usd(year(100)), ProfitLoss: usd(year(5)), Equity: usd(on(100)), Liabilities: usd(on(50)) };
+  assert.equal(assessFiler("X", { usGaap: old, ifrs }, NOW).roePct, 5);
+});
+
+test("every mapped European listing is in the catalogue", async () => {
+  const { findInstrument } = await import("../src/lib/universe.ts");
+  for (const symbol of Object.keys(SEC_TICKER)) assert.ok(findInstrument(symbol), symbol);
 });

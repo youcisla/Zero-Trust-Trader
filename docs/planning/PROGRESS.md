@@ -23,7 +23,10 @@ documentation update is incomplete.
 - `demo_pilot.py` now obeys the kill switch and the account risk budget, and
   handles a silent bridge, a lost order answer and R after a trailed stop.
 - The company gate requires one currency, one balance-sheet date and figures
-  under 550 days old. It previously accepted Dover's 2009 liabilities.
+  under 550 days old. It previously accepted Dover's 2009 liabilities. It now
+  also reads IFRS filers, and 16 European listings are mapped to their SEC
+  filings. SAP.DE and QIA.DE pass on them, so with AI.PA three euro shares can
+  reach BUY. filings.xbrl.org (ESEF) did not answer from the owner's PC.
 - A risk veto on the final recheck is no longer recorded as an AI refusal (EXP-1).
 - `scripts/decision-invariants.test.ts` runs the real decision handler over
   1,500 generated worlds.

@@ -28,6 +28,8 @@ const MAX_NOTE_CHARS = 200;
  *  allowed but bounded; a connected session gets a higher cap. */
 const PAPER_AGGREGATE_CAP_ANON_EUR = 200;
 const PAPER_AGGREGATE_CAP_SESSION_EUR = 500;
+/** Guests cannot close, so they may hold only a few of the shared symbol slots. */
+const GUEST_MAX_SYMBOLS = 5;
 
 function practiceOwner(session: SessionPayload | null) {
   if (!session) return null;
@@ -193,6 +195,9 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "not_assessable", message: instrument
         ? `The practice book already holds ${MAX_HELD_SYMBOLS_ASSESSED} symbols, the most the risk checks can assess. Close one first.`
         : `${ticker} is not in the catalogue, so its risk cannot be assessed.` }, { status: 409, headers: NO_STORE });
+    const guestSymbols = owner ? [] : openPositions(book, null).map((p) => p.ticker);
+    if (guestSymbols.length >= GUEST_MAX_SYMBOLS && !guestSymbols.includes(ticker))
+      return NextResponse.json({ error: "guest_limit", message: `Guests can practise with ${GUEST_MAX_SYMBOLS} symbols at a time. Sign in for more.` }, { status: 409, headers: NO_STORE });
     const loss = assessDailyLoss({
       book, limitPct: riskLoad.risk.dailyLossLimitPct, closesBySymbol: await openCloses(book), now: new Date(),
     });
