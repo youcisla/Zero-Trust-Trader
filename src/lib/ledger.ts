@@ -42,7 +42,10 @@ export type { DecisionTrace, DecisionTraceInput };
 
 // gates-v3 (Sprint 7): risk_concentration gate added to the
 // deterministic set — rows must not pool with gates-v2 evidence.
-export const GATE_SET_VERSION = "gates-v3-2026-12";
+// gates-v4 (2026-12-25): company figures must share a currency and date and be
+// under 550 days old, and a final-recheck veto counts as a deterministic
+// refusal. v3 rows can record that veto as an AI refusal: never pool them in EXP-1.
+export const GATE_SET_VERSION = "gates-v4-2026-12";
 export const LEDGER_SCHEMA_VERSION = 1;
 export const OUTCOME_HORIZONS = [1, 5, 21, 63] as const;
 export type OutcomeHorizon = (typeof OUTCOME_HORIZONS)[number];

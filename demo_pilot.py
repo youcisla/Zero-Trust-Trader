@@ -142,12 +142,16 @@ class Rpc:
         self._errors: deque[str] = deque(maxlen=20)
         threading.Thread(target=self._read_stdout, daemon=True).start()
         threading.Thread(target=self._read_stderr, daemon=True).start()
-        self.req("initialize", {
-            "protocolVersion": "2024-11-05",
-            "capabilities": {},
-            "clientInfo": {"name": "ztt-demo-pilot", "version": "1.0"},
-        })
-        self.notify("notifications/initialized", {})
+        try:
+            self.req("initialize", {
+                "protocolVersion": "2024-11-05",
+                "capabilities": {},
+                "clientInfo": {"name": "ztt-demo-pilot", "version": "1.0"},
+            })
+            self.notify("notifications/initialized", {})
+        except BaseException:
+            self.close()  # the loop retries: a failed start must not leave a child
+            raise
 
     def _read_stdout(self) -> None:
         try:
@@ -882,9 +886,26 @@ def manage(bridge: Bridge, positions: list[dict], *, cfg: pm.Cfg,
 # Why an entry is refused by the account risk budget, or None when it fits.
 Budget = Callable[[str, str, float, float, float], str | None]
 
+def bridge_account(bridge: Bridge) -> tuple[str, str] | None:
+    """(login, server) the bridge trades on, or None if it will not say."""
+    acct = bridge.call("get_account_info", {})
+    if not isinstance(acct, dict):
+        return None
+    login = acct.get("login")
+    if not login:  # some bridge versions report it on the terminal instead
+        term = bridge.call("get_terminal_info", {})
+        login = term.get("login") if isinstance(term, dict) else None
+    server = acct.get("server")
+    return (str(login), str(server).lower()) if login and server else None
+
+
 def account_budget(symbol: str, side: str, volume: float, entry: float,
-                   stop: float) -> str | None:
-    """The real budget check: read-only terminal facts, refuse on any doubt."""
+                   stop: float, traded: tuple[str, str] | None) -> str | None:
+    """The real budget check: read-only terminal facts, refuse on any doubt.
+
+    ``traded`` is the account the bridge sends orders to. The facts come from
+    whichever terminal answers this process, so both must be the same account.
+    """
     try:
         positions, infos, account = risk_budget._load(symbol)
     except Exception as exc:  # any unread fact is an unknown book
@@ -892,6 +913,8 @@ def account_budget(symbol: str, side: str, volume: float, entry: float,
     server = str(getattr(account, "server", "") or "")
     if "demo" not in server.lower():
         return f"terminal account {server!r} is not a DEMO account"
+    if traded is None or traded != (str(getattr(account, "login", "")), server.lower()):
+        return "the terminal read here is not the account the bridge trades on"
     return risk_budget.entry_refusal(positions, infos, account, symbol=symbol,
                                      side=side, volume=volume, entry=entry,
                                      stop=stop)
@@ -957,6 +980,14 @@ def find_entries(bridge: Bridge, positions: list[dict], rows: list[dict], *,
         side = signal(bars)
         if side is None:
             continue  # no setup is not a decision worth a row
+        # One entry per signal bar. A position stopped out within the bar would
+        # otherwise reuse its idempotency key and replay the old answer.
+        bar_closed = float(bars["t"][-1]) + M15_MINUTES * 60
+        if any(row.get("event") == "placed" and row.get("symbol") == symbol
+               and parse_ts(row.get("ts")).timestamp() >= bar_closed for row in rows):
+            emit(make_row("skipped", now=now, symbol=symbol, side=side,
+                          reason="already entered on this signal bar"))
+            continue
         atr = atr14(bars)
         if atr is None:
             emit(make_row("skipped", now=now, symbol=symbol, side=side,
@@ -986,7 +1017,8 @@ def find_entries(bridge: Bridge, positions: list[dict], rows: list[dict], *,
 
         lots = _num(volume)
         why = ("unusable order volume" if lots is None or lots <= 0 else
-               (budget or account_budget)(symbol, side, lots, entry, stop))
+               budget(symbol, side, lots, entry, stop) if budget else
+               account_budget(symbol, side, lots, entry, stop, bridge_account(bridge)))
         if why:
             emit(make_row("skipped", now=now, symbol=symbol, side=side,
                           entry=entry, stop=stop, reason=f"risk budget: {why}"))

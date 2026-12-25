@@ -8,8 +8,10 @@
 // Verified-dead tickers removed 2026-12-12 (Yahoo 404, Round 1 sweep):
 // ATVI, WBA, SQ, LIBRA-USD, IMR-USD, NANO/XNO-USD (duplicate of XNO-USD).
 // ENGIE.PA and WLDO.PA were wrong symbols, corrected 2026-12-25 to ENGI.PA
-// and WLN.PA. "EUR-listed" ETFs were added the same day: dollar-priced ones
-// cannot clear the cost gate for a euro account.
+// and WLN.PA. 42 euro-listed ETFs (.DE/.PA) were added the same day:
+// dollar-priced ones cannot clear the cost gate for a euro account. They carry
+// no tag on purpose: a tag would give them their own concentration group and
+// let a book of ETFs exceed the shared 25% cap (risk-decision-gate.ts).
 
 export type Category = "forex" | "crypto" | "companies" | "etfs" | "indices" | "commodities" | "bonds";
 export type InstrumentKind =
@@ -108,6 +110,8 @@ function enrich(raw: Instrument): Instrument {
   if (i.category === "companies" && i.symbol.endsWith(".PA")) aliases.add("france");
   if (i.category === "companies" && i.symbol.endsWith(".DE")) aliases.add("germany");
   if (i.category === "companies" && i.symbol.endsWith(".L")) aliases.add("uk");
+  if (i.category === "etfs" && /\.(DE|PA)$/.test(i.symbol))
+    for (const a of ["euro etf", "ucits"]) aliases.add(a);
   if (aliases.size) i.aliases = [...aliases];
 
   if (YIELD_SYMBOLS.has(i.symbol)) {

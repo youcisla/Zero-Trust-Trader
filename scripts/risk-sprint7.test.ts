@@ -303,7 +303,7 @@ test("S7: decision route wires the gate into deterministicPass, dedupe and reche
 });
 
 test("S7: gate-set version bumped and plain reasons exist for the new gate", () => {
-  assert.equal(GATE_SET_VERSION, "gates-v3-2026-12");
+  assert.equal(GATE_SET_VERSION, "gates-v4-2026-12");
   assert.match(plainReasonForGate({ id: "risk_concentration", status: "fail" }), /concentration/i);
   assert.match(plainReasonForGate({ id: "risk_concentration", status: "pass" }), /concentration/i);
 });

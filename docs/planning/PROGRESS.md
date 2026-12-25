@@ -29,8 +29,9 @@ documentation update is incomplete.
   1,500 generated worlds.
 - **Open:** practice sells never release exposure, so the journal fills for
   good at €500; the web daily loss limit is displayed, not enforced; about 50
-  catalogue symbols return no recent Yahoo prices; a euro listing with US
-  market holidays between its dates may leave outcomes unresolved.
+  catalogue symbols return no recent Yahoo prices; an outcome whose
+  entry or exit date has no ACWI bar (a US holiday) is deferred indefinitely and
+  counts toward the 10% unresolved cap, which matters for euro listings.
 
 ## 2026-12-10 (later) — V2 adversarial re-audit: challenge pass + first fixes
 

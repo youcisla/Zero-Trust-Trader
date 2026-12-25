@@ -104,13 +104,14 @@ class AccountBudget(PilotCase):
     INFO = NS(trade_tick_value=1.0, trade_tick_size=0.00001, path="Forex\\EURUSD")
 
     def account(self, **kw):
-        return NS(**{"equity": 10_000.0, "currency": "EUR", "margin_level": 0,
+        return NS(**{"login": 42, "equity": 10_000.0, "currency": "EUR", "margin_level": 0,
                      "margin_free": 9_000.0, "server": "Broker-Demo", **kw})
 
-    def verdict(self, *, positions=(), account=None, info=INFO, volume=0.01):
+    def verdict(self, *, positions=(), account=None, info=INFO, volume=0.01,
+                traded=("42", "broker-demo")):
         book = (list(positions), {"EURUSD": info}, account or self.account())
         with mock.patch.object(rb, "_load", return_value=book):
-            return dp.account_budget("EURUSD", "long", volume, 1.10, 1.09)
+            return dp.account_budget("EURUSD", "long", volume, 1.10, 1.09, traded)
 
     def test_a_small_order_on_a_flat_demo_book_fits(self):
         self.assertIsNone(self.verdict())
@@ -121,6 +122,9 @@ class AccountBudget(PilotCase):
         cases = {
             "too large": self.verdict(volume=1.0),
             "not a demo server": self.verdict(account=self.account(server="Broker-Real")),
+            "another login": self.verdict(traded=("43", "broker-demo")),
+            "another demo server": self.verdict(traded=("42", "other-demo")),
+            "bridge account unknown": self.verdict(traded=None),
             "no contract facts": self.verdict(info=None),
             **{f"tick value {v}, size {z}": self.verdict(info=NS(
                 trade_tick_value=v, trade_tick_size=z, path="Forex"))
@@ -136,7 +140,25 @@ class AccountBudget(PilotCase):
     def test_an_unreadable_terminal_refuses(self):
         with mock.patch.object(rb, "_load", side_effect=RuntimeError("no terminal")):
             self.assertIn("unreadable",
-                          dp.account_budget("EURUSD", "long", .01, 1.1, 1.09) or "")
+                          dp.account_budget("EURUSD", "long", .01, 1.1, 1.09,
+                                            ("42", "broker-demo")) or "")
+
+    def test_the_bridge_account_is_read_from_either_answer(self):
+        server = {"server": "Broker-Demo"}
+        for acct, term, want in (({**server, "login": 42}, {}, ("42", "broker-demo")),
+                                 (server, {"login": "42"}, ("42", "broker-demo")),
+                                 (server, {}, None), ({"login": 42}, {}, None),
+                                 ({"_raw": ""}, {}, None)):
+            bridge = FakeBridge({"get_account_info": acct, "get_terminal_info": term})
+            self.assertEqual(dp.bridge_account(bridge), want)
+
+    def test_without_an_injected_budget_the_real_check_runs(self):
+        bridge = self.bridge(get_account_info={"login": 42, "server": "Broker-Demo"})
+        with mock.patch.object(rb, "_load", return_value=([], {"EURUSD": self.INFO},
+                                                          self.account(login=43))):
+            rows = self.cycle(bridge, budget=None)
+        self.assertNotIn("place_order", bridge.tools())
+        self.assertIn("not the account", rows[-1]["reason"])
 
     def test_a_refusal_places_nothing(self):
         bridge = self.bridge()
@@ -176,6 +198,15 @@ class LostAnswers(PilotCase):
         self.positions = [dict(LONG)]
         rows = self.cycle(self.bridge())
         self.assertEqual([r for r in rows if r["event"] == "placed"], [])
+
+    def test_a_position_stopped_out_within_the_bar_is_not_re_entered(self):
+        self.cycle(self.bridge())
+        self.positions = []
+        bridge = self.bridge()
+        rows = self.cycle(bridge, NOW + timedelta(minutes=5))
+        self.assertNotIn("place_order", bridge.tools())
+        self.assertEqual([r["r"] for r in rows if r["event"] == "closed"], [-1.0])
+        self.assertIn("already entered", rows[-1]["reason"])
 
     def test_a_retry_on_the_same_bar_reuses_its_key(self):
         keys = []
@@ -246,6 +277,21 @@ class RealTransport(unittest.TestCase):
         rpc = self.rpc("sys.stderr.write(('y' * 79 + '\\n') * 5000)\n"
                        "sys.stderr.flush()\n" + self.ANSWER)
         self.assertEqual(rpc.req("tools/call", {}, timeout=10), {})
+
+
+    def test_a_bridge_that_fails_to_start_leaves_no_process(self):
+        started = []
+        real = dp.subprocess.Popen
+
+        def popen(_cmd, **kw):
+            started.append(real([sys.executable, "-c", "import sys; sys.stdin.readline()"], **kw))
+            return started[0]
+        with mock.patch.object(dp.subprocess, "Popen", popen), \
+             self.assertRaises(dp.BridgeLost):
+            dp.Rpc()
+        started[0].wait(10)
+        self.assertIsNotNone(started[0].returncode)
+        self.assertTrue(started[0].stdin.closed)
 
 
 class InitialRisk(PilotCase):

@@ -95,6 +95,8 @@ Frozen bar (all must hold for the combined claim):
 - The catalogue has held 919 symbols since 2026-12-25 (42 euro-listed
   ETFs added). A trial registered from then on declares
   `universeSize: 919`, which requires **n=2,379** for one trial.
+- Rows stamped `gates-v4-2026-12` start a new EXP-1 cohort. Earlier rows can
+  record a last-second risk veto as an AI refusal, so do not pool them.
 - Horizon: primary 21 bars only; 1/5/63 are descriptive. Claiming
   on a secondary horizon is a new pre-registration.
 - Benchmark: ACWI (EUR-converted) for companies/ETFs, CASH

@@ -215,7 +215,7 @@ test("generated worlds: BUY needs every condition, and the record always matches
       jev: mostly<World["jev"]>(0.7, [0.05, 0.5, 0.55, 0.99, "other-model", "garbage", "down"]),
       kill: mostly(false, [true]), maxEur: mostly(50, [1, 10, 49]), durable: mostly(true, [false]),
       held: next() < 0.6 ? [] : Array.from({ length: 1 + Math.floor(next() * 6) }, () => ({
-        ticker: pick(["EUNL.DE", "EXSA.DE", "4GLD.DE", "AI.PA", "SAP.DE", "EUNA.DE"]), amountEur: pick([20, 50, 200]) })),
+        ticker: pick(["EUNL.DE", "EXSA.DE", "4GLD.DE", "AI.PA", "SAP.DE", "EUNA.DE", "SPY", "GLD"]), amountEur: pick([20, 50, 90, 200]) })),
       duringVotes: mostly<World["duringVotes"]>("nothing", ["kill", "lower-limit", "new-trade"]),
     };
     const { body, row, votes } = await decide(w);
@@ -233,13 +233,23 @@ test("generated worlds: BUY needs every condition, and the record always matches
     const categoryOf = (t: string) => UNIVERSE.find((u) => u.symbol === t)?.category;
     assert.ok(sum((t) => t === w.ticker) <= 50 + 1e-9, `5% per symbol — ${at}`);
     assert.ok(sum((t) => categoryOf(t) === categoryOf(w.ticker)) <= 350 + 1e-9, `35% per category — ${at}`);
+    if (categoryOf(w.ticker) === "etfs")
+      assert.ok(sum((t) => categoryOf(t) === "etfs") <= 250 + 1e-9, `25% across all ETFs, one shared group — ${at}`);
     assert.ok(sum(() => true) <= 1000 + 1e-9, `no leverage — ${at}`);
   }
   assert.ok(buys > 150 && refusals > 150, `unbalanced generator: ${buys} BUY, ${refusals} NO_TRADE`);
 });
 
+test("euro and dollar ETFs share one 25% cap, so a label cannot buy extra room", async () => {
+  const held = ["SPY", "GLD", "USO", "AGG", "XLE"].map((ticker) => ({ ticker, amountEur: 48 }));
+  const within = await decide({ ...GOOD, held: held.slice(0, 4) }); // 192 + 50 = 242 of 250
+  assert.equal(within.body.decision, "BUY", JSON.stringify(within.body.reasons));
+  const over = await decide({ ...GOOD, held }); // 240 + 50 = 290: over 25%, under the 35% category cap
+  assert.equal(over.body.decision, "NO_TRADE");
+});
+
 test("the catalogue contains a BUY cohort: euro ETFs clear cost and investability", () => {
-  const reachable = UNIVERSE.filter((i) => i.tags.includes("EUR-listed") && investability(i.category, i.kind ?? null).pass &&
+  const reachable = UNIVERSE.filter((i) => i.category === "etfs" && /\.(DE|PA)$/.test(i.symbol) && investability(i.category, i.kind ?? null).pass &&
     costGatePasses(estimateCosts({ category: i.category, kind: i.kind ?? null, symbol: i.symbol, currency: "EUR", amountEur: 1000 })));
   assert.ok(reachable.length >= 40, `only ${reachable.length} euro-listed ETFs can reach BUY`);
   assert.ok(UNIVERSE.length >= 877, "the frozen evidence bar assumes at least 877 screened symbols");

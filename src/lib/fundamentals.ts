@@ -218,7 +218,7 @@ async function secFundamentals(ticker: string, now: Date): Promise<FundamentalsR
       signal: AbortSignal.timeout(20000),
     });
     if (!factsRes.ok) return { ...base, reason: `HTTP ${factsRes.status}` };
-    const facts = ((await factsRes.json()) as { facts: { "us-gaap": Facts } }).facts["us-gaap"];
+    const facts = ((await factsRes.json()) as { facts?: { "us-gaap"?: Facts } }).facts?.["us-gaap"] ?? {};
     return assessCompanyFacts(ticker, facts, now);
   } catch {
     return { ...base, reason: "fundamentals provider unavailable (raw error not exposed)" };
