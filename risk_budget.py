@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+from types import SimpleNamespace
 
 # Conservative defaults, stated so they can be argued with.
 LIMITS = {"max_open_risk_pct": 2.0, "max_class_risk_pct": 1.0,
@@ -115,7 +116,36 @@ def assess(positions, infos: dict, account, limits: dict | None = None) -> dict:
     }
 
 
-def _load():
+def entry_refusal(positions, infos: dict, account, *, symbol: str, side: str,
+                  volume: float, entry: float, stop: float,
+                  limits: dict | None = None) -> str | None:
+    """Why one more position does not fit the budget, or None when it does.
+
+    The open book must already be within budget, and must stay within it with
+    the new position's stop risk added. Any unknown fact refuses.
+    """
+    if side not in ("long", "short") or not all(
+            math.isfinite(v) and v > 0 for v in (volume, entry, stop)):
+        return "invalid order facts"
+    if (stop >= entry) if side == "long" else (stop <= entry):
+        return "stop is not on the losing side of the entry"
+    book = assess(positions, infos, account, limits)
+    if book["state"] != "ok":
+        return book["reason"]
+    if book["breaches"]:
+        return "; ".join(book["breaches"])
+    candidate = SimpleNamespace(ticket=0, symbol=symbol, volume=volume,
+                                type=0 if side == "long" else 1,
+                                price_open=entry, sl=stop, profit=0.0)
+    after = assess([*positions, candidate], infos, account, limits)
+    # Margin was judged on the open book above. MT5 reports level 0 on a flat
+    # book, which only looks unknown once the candidate is counted as open.
+    breaches = [b for b in after.get("breaches", ["book unknown"])
+                if not b.startswith("margin level")]
+    return "with this order: " + "; ".join(breaches) if breaches else None
+
+
+def _load(extra_symbol: str | None = None):
     import marketdata as md
     md.connect()
     positions = md.mt5.positions_get()
@@ -125,6 +155,8 @@ def _load():
     for p in positions:
         if str(p.symbol) not in infos:
             infos[str(p.symbol)] = md.symbol_info(str(p.symbol))
+    if extra_symbol and extra_symbol not in infos:
+        infos[extra_symbol] = md.symbol_info(extra_symbol)
     return positions, infos, md.mt5.account_info()
 
 

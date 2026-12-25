@@ -383,7 +383,7 @@ class TestOneCycleEndToEnd(unittest.TestCase):
     def run_at(self, bridge, when):
         return dp.run_cycle(bridge, symbols=["EURUSD"], caps=dp.Caps(),
                             cfg=dp.pm.Cfg(), volume="0.01", dry_run=False,
-                            now=when, path=self.log)
+                            now=when, path=self.log, budget=lambda *_: None)
 
     def test_place_then_manage_then_close(self):
         bridge = self.bridge()

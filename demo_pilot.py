@@ -12,6 +12,8 @@ What it may do (owner-authorized, DEMO accounts only)
 
 What it may never do
 --------------------
+    act while the kill switch is set, or open a position the account risk
+    budget (``risk_budget.entry_refusal``) refuses or cannot establish,
     run against a server whose name does not contain "demo", hold more than
     HARD_MAX_OPEN positions, or move a stop away from price --
     ``position_manager.next_stop`` owns that rule and is reused, never
@@ -33,9 +35,12 @@ import argparse
 import json
 import math
 import os
+import queue
 import subprocess
+import threading
 import time
 import uuid
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -44,8 +49,10 @@ from typing import Any, Protocol
 
 import numpy as np
 
+import kill_switch
 import marketdata as md
 import position_manager as pm
+import risk_budget
 import timemachine_mt5 as tm
 
 HERE = Path(__file__).resolve().parent
@@ -94,6 +101,10 @@ FIELDS = ("ts", "event", "ticket", "symbol", "side", "entry", "stop", "exit", "r
           "reason")
 
 
+class BridgeLost(RuntimeError):
+    """No answer: silent, closed or dead. For an order, the outcome is UNKNOWN, not "refused"."""
+
+
 class Bridge(Protocol):
     """What the pilot needs from a bridge; ``Rpc`` is the real one."""
 
@@ -124,6 +135,13 @@ class Rpc:
         if self._stdin is None or self._stdout is None:
             raise RuntimeError("bridge pipes unavailable")
         self._id = 0
+        # readline() blocks, so a deadline checked between reads never fires on
+        # a silent bridge. Readers own the pipes; req() waits on a queue. stderr
+        # is drained too: a full pipe would block the bridge itself.
+        self._lines: queue.Queue[str | None] = queue.Queue()
+        self._errors: deque[str] = deque(maxlen=20)
+        threading.Thread(target=self._read_stdout, daemon=True).start()
+        threading.Thread(target=self._read_stderr, daemon=True).start()
         self.req("initialize", {
             "protocolVersion": "2024-11-05",
             "capabilities": {},
@@ -131,10 +149,28 @@ class Rpc:
         })
         self.notify("notifications/initialized", {})
 
+    def _read_stdout(self) -> None:
+        try:
+            for line in self._stdout or ():
+                self._lines.put(line)
+        except (OSError, ValueError):
+            pass  # closed under us: reported as end of stream below
+        self._lines.put(None)
+
+    def _read_stderr(self) -> None:
+        try:
+            for line in self.p.stderr or ():
+                self._errors.append(line)
+        except (OSError, ValueError):
+            pass
+
     def _send(self, obj: dict) -> None:
         assert self._stdin is not None
-        self._stdin.write(json.dumps(obj) + "\n")
-        self._stdin.flush()
+        try:
+            self._stdin.write(json.dumps(obj) + "\n")
+            self._stdin.flush()
+        except (OSError, ValueError) as exc:
+            raise BridgeLost(f"bridge pipe closed: {exc}") from exc
 
     def notify(self, method: str, params: dict) -> None:
         self._send({"jsonrpc": "2.0", "method": method, "params": params})
@@ -143,13 +179,16 @@ class Rpc:
         self._id += 1
         mid = self._id
         self._send({"jsonrpc": "2.0", "id": mid, "method": method, "params": params})
-        deadline = time.time() + timeout
-        assert self._stdout is not None
-        while time.time() < deadline:
-            line = self._stdout.readline()
-            if not line:
-                err = self.p.stderr.read()[:500] if self.p.stderr else ""
-                raise RuntimeError(f"server closed during {method}; stderr={err}")
+        deadline = time.monotonic() + timeout
+        while (left := deadline - time.monotonic()) > 0:
+            try:
+                line = self._lines.get(timeout=left)
+            except queue.Empty:
+                break
+            if line is None:
+                self._lines.put(None)  # stays closed for the next caller
+                err = "".join(self._errors)[:500]
+                raise BridgeLost(f"server closed during {method}; stderr={err}")
             line = line.strip()
             if not line:
                 continue
@@ -162,7 +201,7 @@ class Rpc:
             if "error" in msg:
                 raise RuntimeError(f"{method}: {msg['error']}")
             return msg["result"]
-        raise TimeoutError(method)
+        raise BridgeLost(f"no answer to {method} within {timeout:g}s")
 
     def call(self, tool: str, args: dict) -> Any:
         r = self.req("tools/call", {"name": tool, "arguments": args})
@@ -706,9 +745,11 @@ def _ticket(pos: dict) -> int | None:
 
 def manage(bridge: Bridge, positions: list[dict], *, cfg: pm.Cfg,
            dry_run: bool, now: datetime, emit: Emit,
-           session_close: str = SESSION_CLOSE) -> None:
+           session_close: str = SESSION_CLOSE,
+           rows: list[dict] | None = None) -> None:
     """Flatten at session end, otherwise trail/break-even through next_stop."""
     due = pm.close_due(now, session_close, now.weekday())
+    placed = open_tickets(rows or [])
     for pos in positions:
         ticket, symbol = _ticket(pos), str(pos.get("symbol") or "")
         kind = pos.get("type")
@@ -744,7 +785,12 @@ def manage(bridge: Bridge, positions: list[dict], *, cfg: pm.Cfg,
                               reason=f"session close refused: {result}"))
                 continue
             exit_ = _num(result.get("price_filled")) or _num(pos.get("price_current"))
-            stop = _num(pos.get("sl"))
+            # 1R is the distance risked at entry. The broker's current stop has
+            # been trailed: at break-even it makes R unreadable, beyond it R is
+            # inflated, and the daily stop and the ladder both read this number.
+            stop = _num(placed.get(ticket, {}).get("stop"))
+            if stop is None:
+                stop = _num(pos.get("sl"))
             r = (r_multiple(side_name, entry, exit_, stop)
                  if exit_ is not None and stop is not None else None)
             emit(make_row("closed", now=now, ticket=ticket, symbol=symbol,
@@ -802,11 +848,64 @@ def manage(bridge: Bridge, positions: list[dict], *, cfg: pm.Cfg,
                           reason=f"stop update refused: {result}"))
 
 
+# Why an entry is refused by the account risk budget, or None when it fits.
+Budget = Callable[[str, str, float, float, float], str | None]
+
+UNKNOWN_ORDER = "order outcome unknown"
+
+
+def account_budget(symbol: str, side: str, volume: float, entry: float,
+                   stop: float) -> str | None:
+    """The real budget check: read-only terminal facts, refuse on any doubt."""
+    try:
+        positions, infos, account = risk_budget._load(symbol)
+    except Exception as exc:  # any unread fact is an unknown book
+        return f"account book unreadable ({type(exc).__name__}: {exc})"
+    server = str(getattr(account, "server", "") or "")
+    if "demo" not in server.lower():
+        return f"terminal account {server!r} is not a DEMO account"
+    return risk_budget.entry_refusal(positions, infos, account, symbol=symbol,
+                                     side=side, volume=volume, entry=entry,
+                                     stop=stop)
+
+
+def order_key(symbol: str, side: str, bar_time: float) -> str:
+    """One key per signal bar, so a retry cannot become a second order."""
+    return str(uuid.uuid5(uuid.NAMESPACE_URL,
+                          f"{COMMENT}/{symbol}/{side}/{int(bar_time)}"))
+
+
+def adopt_unknown_orders(rows: list[dict], positions: list[dict], *,
+                         now: datetime) -> list[dict]:
+    """Book a fill whose answer never arrived, so the caps can see it."""
+    waiting: dict[str, dict] = {}
+    for row in rows:
+        symbol = str(row.get("symbol") or "")
+        if str(row.get("reason") or "").startswith(UNKNOWN_ORDER):
+            waiting[symbol] = row
+        elif row.get("event") == "placed":
+            waiting.pop(symbol, None)
+    known = open_tickets(rows)
+    out = []
+    for pos in positions:
+        row, ticket = waiting.get(str(pos.get("symbol") or "")), _ticket(pos)
+        side = {"buy": "long", "sell": "short"}.get(str(pos.get("type")))
+        if row is None or ticket is None or ticket in known or side != row.get("side"):
+            continue
+        out.append(make_row("placed", now=now, ticket=ticket,
+                            symbol=row["symbol"], side=side,
+                            entry=_num(pos.get("price_open")) or _num(row.get("entry")),
+                            stop=_num(row.get("stop")),
+                            reason="found at broker after an unanswered order"))
+    return out
+
+
 def find_entries(bridge: Bridge, positions: list[dict], rows: list[dict], *,
                  symbols: list[str], caps: Caps, volume: str, dry_run: bool,
                  now: datetime, emit: Emit,
                  atr_k: float = STOP_ATR, session_open: str = SESSION_OPEN,
-                 session_close: str = SESSION_CLOSE) -> None:
+                 session_close: str = SESSION_CLOSE,
+                 budget: Budget | None = None) -> None:
     """One new position per symbol at most, and only while caps allow."""
     refusal = session_refusal(now, session_open, session_close)
     if refusal:
@@ -858,6 +957,18 @@ def find_entries(bridge: Bridge, positions: list[dict], rows: list[dict], *,
             open_count += 1
             continue
 
+        lots = _num(volume)
+        why = ("unusable order volume" if lots is None or lots <= 0 else
+               (budget or account_budget)(symbol, side, lots, entry, stop))
+        if why:
+            emit(make_row("skipped", now=now, symbol=symbol, side=side,
+                          entry=entry, stop=stop, reason=f"risk budget: {why}"))
+            continue
+        killed = kill_switch.active()  # last look: a human may have just set it
+        if killed:
+            emit(make_row("skipped", now=now, symbol=symbol, side=side,
+                          reason=f"kill switch: {killed}"))
+            return
         try:
             result = bridge.call("place_order", {
                 "symbol": symbol,
@@ -865,8 +976,15 @@ def find_entries(bridge: Bridge, positions: list[dict], rows: list[dict], *,
                 "type": "market", "volume": volume,
                 "sl": price_str(stop, digits), "deviation": 10,
                 "comment": COMMENT,
-                "idempotency_key": str(uuid.uuid4()),
+                "idempotency_key": order_key(symbol, side, float(bars["t"][-1])),
             })
+        except BridgeLost as exc:
+            # The order may be live. Stop adding risk; the next cycle reads the
+            # book and adopts the position if it is there.
+            emit(make_row("skipped", now=now, symbol=symbol, side=side,
+                          entry=entry, stop=stop,
+                          reason=f"{UNKNOWN_ORDER}: {exc}"))
+            return
         except RuntimeError as exc:
             emit(make_row("skipped", now=now, symbol=symbol, side=side,
                           entry=entry, stop=stop,
@@ -912,7 +1030,8 @@ def run_cycle(bridge: Bridge, *, symbols: list[str], caps: Caps, cfg: pm.Cfg,
               path: Path | None = None, atr_k: float = STOP_ATR,
               session_open: str = SESSION_OPEN,
               session_close: str = SESSION_CLOSE,
-              adaptive: bool = False) -> list[dict]:
+              adaptive: bool = False,
+              budget: Budget | None = None) -> list[dict]:
     """Settle/manage, then look for entries. One pass, one ledger append."""
     now = now or datetime.now(timezone.utc)
     target = path or LOG
@@ -924,6 +1043,11 @@ def run_cycle(bridge: Bridge, *, symbols: list[str], caps: Caps, cfg: pm.Cfg,
         rows.append(row)
         out.append(row)
 
+    killed = kill_switch.active()
+    if killed:
+        # Frozen means nothing is sent. Broker-side stops stay in force.
+        emit(make_row("skipped", now=now, reason=f"kill switch: {killed}"))
+        return out
     positions = positions_state(bridge.call("get_positions", {}))
     if positions is None:
         # Blind is not flat: neither manage nor enter on an unread state.
@@ -931,10 +1055,13 @@ def run_cycle(bridge: Bridge, *, symbols: list[str], caps: Caps, cfg: pm.Cfg,
                       reason="get_positions unavailable - no management or "
                              "entries this cycle"))
         return out
+    if not dry_run:
+        for row in adopt_unknown_orders(rows, positions, now=now):
+            emit(row)
     for row in settle_rows(rows, positions, now=now, dry_run=dry_run):
         emit(row)
     manage(bridge, positions, cfg=cfg, dry_run=dry_run, now=now, emit=emit,
-           session_close=session_close)
+           session_close=session_close, rows=rows)
     if adaptive:
         level = current_level(rows)
         stats = realized_r(rows)
@@ -949,7 +1076,7 @@ def run_cycle(bridge: Bridge, *, symbols: list[str], caps: Caps, cfg: pm.Cfg,
     find_entries(bridge, positions, rows, symbols=symbols, caps=caps,
                  volume=volume, dry_run=dry_run, now=now, emit=emit,
                  atr_k=atr_k, session_open=session_open,
-                 session_close=session_close)
+                 session_close=session_close, budget=budget)
     return out
 
 
@@ -1024,7 +1151,11 @@ def main(argv: list[str] | None = None) -> int:
                     daily_loss_r=args.daily_loss_r,
                     daily_closed=args.daily_trades)
 
-    bridge = Rpc(python=args.bridge_python)
+    killed = kill_switch.active()
+    if killed:
+        print(f"KILLED {killed}")
+        return kill_switch.EXIT_KILLED
+    bridge: Bridge = Rpc(python=args.bridge_python)
     cfg = pm.Cfg()
     try:
         ok, detail = preflight(bridge)
@@ -1038,14 +1169,29 @@ def main(argv: list[str] | None = None) -> int:
               f"trades/day={caps.max_trades_per_day} "
               f"loss={caps.daily_loss_r}R closed={caps.daily_closed}"
               f"{' | adaptive ladder' if args.adaptive else ''}")
+        connected = True
         while True:
+            killed = kill_switch.active()
+            if killed:
+                print(f"KILLED {killed}")
+                return kill_switch.EXIT_KILLED
             try:
+                if not connected:
+                    # A dead or silent bridge never recovers by itself, and an
+                    # unmanaged position is the worst state this loop can be in.
+                    bridge.close()
+                    bridge = Rpc(python=args.bridge_python)
+                    ok, detail = preflight(bridge)
+                    if not ok:
+                        raise RuntimeError(f"preflight after reconnect: {detail}")
+                    connected = True
                 run_cycle(bridge, symbols=symbols, caps=caps, cfg=cfg,
                           volume=args.volume, dry_run=dry_run,
                           atr_k=args.atr_k, session_open=args.session_open,
                           session_close=args.session_close,
                           adaptive=args.adaptive)
-            except RuntimeError as exc:
+            except (RuntimeError, OSError) as exc:
+                connected = False
                 print(f"cycle failed: {exc}")
                 if not args.loop:
                     return 1
