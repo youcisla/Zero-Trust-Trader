@@ -131,6 +131,14 @@ export type PaperTrade = {
   side: "buy" | "sell";
   amountEur: number;
   price?: number | null;
+  /** Last market price when recorded, from the price source and never from the
+   *  request: in the instrument's currency, and in EUR. */
+  marketPrice?: number | null;
+  marketPriceEur?: number | null;
+  /** Sells only: the buys this closes, at entry value, and the net result
+   *  after estimated costs. Absent on sells recorded before 2026-12-25. */
+  closes?: { id: string; eur: number }[];
+  realizedEur?: number | null;
   stopPct?: number | null;
   targetPct?: number | null;
   estimatedRoundTripCostEur: number | null;

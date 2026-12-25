@@ -27,9 +27,12 @@ documentation update is incomplete.
 - A risk veto on the final recheck is no longer recorded as an AI refusal (EXP-1).
 - `scripts/decision-invariants.test.ts` runs the real decision handler over
   1,500 generated worlds.
-- **Open:** practice sells never release exposure, so the journal fills for
-  good at €500; the web daily loss limit is displayed, not enforced; about 50
-  catalogue symbols return no recent Yahoo prices; an outcome whose
+- Practice sells now close the owner's oldest open buys and record a net result.
+  Sells already in a journal keep their old meaning, so its hash chain still
+  replays. The daily loss limit is a decision gate and blocks practice buys. It
+  counts results closed today and today's moves on open positions, as a share of
+  a €1,000 practice account, and refuses when any part is unknown.
+- **Open:** the practice journal holds 500 records in total; about 50 catalogue symbols return no recent Yahoo prices; an outcome whose
   entry or exit date has no ACWI bar (a US holiday) is deferred indefinitely and
   counts toward the 10% unresolved cap, which matters for euro listings.
 

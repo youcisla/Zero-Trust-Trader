@@ -6,10 +6,11 @@ export type JournalQuery = (sql: string, args?: unknown[]) => Promise<{ rows: Re
 type Event = { trade: PaperTrade; owner: string | null; submittedPrice?: number };
 const digest = (prior: string, payload: string) => createHash("sha256").update(prior + ":" + payload).digest("hex");
 
-// Memo accounts only. Paper sells are independent records, never releases of exposure.
+// Memo accounts only. Which buys a sell closes is in its payload, so the
+// digest chain covers it and replay re-derives it (paper-book.ts).
 export function postings(t: PaperTrade) {
   const cents = Math.round(t.amountEur * 100);
-  if (!Number.isSafeInteger(cents) || cents < 100 || cents / 100 !== t.amountEur ||
+  if (!Number.isSafeInteger(cents) || cents < (t.closes ? 1 : 100) || cents / 100 !== t.amountEur ||
       t.mode !== "paper" || !["buy", "sell"].includes(t.side) || !t.ticker || !t.id ||
       !Number.isFinite(Date.parse(t.ts))) throw new Error("invalid_practice_record");
   return [
@@ -42,7 +43,8 @@ export async function replayJournal(query: JournalQuery) {
 }
 
 // Called inside one READ COMMITTED transaction on one connection.
-export async function recordJournal(query: JournalQuery, event: Event, cap: number, allowed: () => Promise<boolean>) {
+export async function recordJournal(query: JournalQuery, event: Event, cap: number,
+  allowed: (book: readonly PaperTrade[]) => Promise<boolean | "book_changed">) {
   await query("SELECT seq FROM ztt_practice_head WHERE singleton FOR UPDATE");
   const { book, prior } = await replayJournal(query);
   const { trade, owner, submittedPrice } = event;
@@ -51,7 +53,8 @@ export async function recordJournal(query: JournalQuery, event: Event, cap: numb
   const [debit, credit] = postings(trade);
   const payload = JSON.stringify(event);
   const hash = digest(prior, payload);
-  if (!(await allowed())) return "risk_changed";
+  const verdict = await allowed(book.slice(0, -1));
+  if (verdict !== true) return verdict || "risk_changed";
   await query("INSERT INTO ztt_practice_events (seq,trade_id,retry_key,payload,digest,debit_cents,credit_cents) VALUES ($1,$2,$3,$4,$5,$6,$7)",
     [book.length, trade.id, trade.idempotencyKey, payload, hash, debit.cents, -credit.cents]);
   await query("UPDATE ztt_practice_head SET seq=$1,digest=$2 WHERE singleton", [book.length, hash]);

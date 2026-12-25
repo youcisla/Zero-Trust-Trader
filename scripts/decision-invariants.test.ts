@@ -39,6 +39,7 @@ type World = {
   jev: number | "other-model" | "garbage" | "down";
   kill: boolean; maxEur: number; durable: boolean; held: { ticker: string; amountEur: number }[];
   duringVotes: "nothing" | "kill" | "lower-limit" | "new-trade";
+  lostTodayEur?: number;
 };
 const GOOD: World = {
   ticker: "EUNL.DE", amount: 50, trend: "up", currency: "EUR", news: "good", benchmark: "calm",
@@ -101,9 +102,14 @@ async function decide(w: World) {
   process.env.ALLOW_EPHEMERAL_PAPER_RESEARCH = w.durable ? "1" : "";
   state.risk = { dailyLossLimitPct: 3, maxPositionEur: w.maxEur, maxPositionPct: 5, killSwitch: w.kill, killSwitchReason: "" };
   const trade = (ticker: string, amountEur: number, i: number) => ({
-    id: `t${i}`, ts: new Date(NOW).toISOString(), mode: "paper" as const, ticker, side: "buy" as const, amountEur,
+    id: `t${i}`, ts: new Date(NOW - 5 * 86_400_000).toISOString(), mode: "paper" as const, ticker, side: "buy" as const, amountEur,
+    marketPrice: 1e9, // far above any later price, so only the day's own move counts
   });
   state.paperTrades = w.held.map((h, i) => trade(h.ticker, h.amountEur, i)) as typeof state.paperTrades;
+
+  if (w.lostTodayEur) state.paperTrades.push({
+    ...trade("GLD", 1, 98), ts: new Date(NOW).toISOString(), side: "sell", closes: [{ id: "t0", eur: 1 }], realizedEur: -w.lostTodayEur,
+  } as (typeof state.paperTrades)[number]);
 
   let votes = 0;
   const realFetch = globalThis.fetch;
@@ -246,6 +252,15 @@ test("euro and dollar ETFs share one 25% cap, so a label cannot buy extra room",
   assert.equal(within.body.decision, "BUY", JSON.stringify(within.body.reasons));
   const over = await decide({ ...GOOD, held }); // 240 + 50 = 290: over 25%, under the 35% category cap
   assert.equal(over.body.decision, "NO_TRADE");
+});
+
+test("the daily loss limit refuses a BUY that every other check allows", async () => {
+  const held = [{ ticker: "GLD", amountEur: 48 }];
+  assert.equal((await decide({ ...GOOD, held })).body.decision, "BUY");
+  const over = await decide({ ...GOOD, held, lostTodayEur: 40 });
+  assert.equal(over.body.decision, "NO_TRADE");
+  assert.deepEqual(over.row?.reasons, ["daily_loss"]);
+  assert.equal(over.votes, 0);
 });
 
 test("the catalogue contains a BUY cohort: euro ETFs clear cost and investability", () => {

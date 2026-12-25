@@ -12,9 +12,11 @@ export async function readPractice() {
 }
 
 export async function savePractice(trade: PaperTrade, owner: string | null, cap: number,
-  submittedPrice: number | undefined, allowed: (client?: PoolClient) => Promise<boolean>) {
+  submittedPrice: number | undefined, 
+  allowed: (book: readonly PaperTrade[], client?: PoolClient) => Promise<boolean | "book_changed">) {
   if (practiceStorage === "memory") {
-    if (!(await allowed())) return "risk_changed";
+    const verdict = await allowed(state.paperTrades);
+    if (verdict !== true) return verdict || "risk_changed";
     return appendPractice(state.paperTrades, trade, owner, 500, cap, submittedPrice);
   }
   const client = await database().connect();
@@ -22,7 +24,7 @@ export async function savePractice(trade: PaperTrade, owner: string | null, cap:
   try {
     await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
     const result = await recordJournal((sql, params) => client.query(sql, params),
-      { trade, owner, submittedPrice }, cap, () => allowed(client));
+      { trade, owner, submittedPrice }, cap, (book) => allowed(book, client));
     await client.query("COMMIT");
     return result;
   } catch (error) {
