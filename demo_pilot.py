@@ -374,14 +374,32 @@ def r_multiple(side: str, entry: float, exit_: float, stop: float) -> float | No
     return (exit_ - entry) / risk if side == "long" else (entry - exit_) / risk
 
 
+UNKNOWN_ORDER = "order outcome unknown"
+
+
+def unresolved_orders(rows: list[dict]) -> dict[str, dict]:
+    """Orders sent whose outcome was never seen, by symbol."""
+    out: dict[str, dict] = {}
+    for row in rows:
+        symbol = str(row.get("symbol") or "")
+        if str(row.get("reason") or "").startswith(UNKNOWN_ORDER):
+            out[symbol] = row
+        elif row.get("event") == "placed":
+            out.pop(symbol, None)
+    return out
+
+
 def day_stats(rows: list[dict], day) -> tuple[int, int, float | None]:
     """(placed today, closed today, realised R today).
 
     R is None when a closed row cannot be read: that row could be hiding a
     loss, so the caller must refuse rather than understate the day.
+
+    An order whose answer never came counts as a trade at -1R until the broker
+    shows its position: it may have filled and stopped out between two reads.
     """
     placed = closed = 0
-    total = 0.0
+    total: float | None = 0.0
     for row in rows:
         if not str(row.get("ts") or "").startswith(day.isoformat()):
             continue
@@ -394,7 +412,9 @@ def day_stats(rows: list[dict], day) -> tuple[int, int, float | None]:
                 total = None
             elif total is not None:
                 total += r
-    return placed, closed, total
+    waiting = sum(str(row.get("ts") or "").startswith(day.isoformat())
+                  for row in unresolved_orders(rows).values())
+    return placed + waiting, closed, None if total is None else total - waiting
 
 
 @dataclass(frozen=True)
@@ -750,6 +770,13 @@ def manage(bridge: Bridge, positions: list[dict], *, cfg: pm.Cfg,
     """Flatten at session end, otherwise trail/break-even through next_stop."""
     due = pm.close_due(now, session_close, now.weekday())
     placed = open_tickets(rows or [])
+
+    def frozen() -> bool:
+        killed = kill_switch.active()
+        if killed:
+            emit(make_row("skipped", now=now, reason=f"kill switch: {killed}"))
+        return killed is not None
+
     for pos in positions:
         ticket, symbol = _ticket(pos), str(pos.get("symbol") or "")
         kind = pos.get("type")
@@ -768,6 +795,8 @@ def manage(bridge: Bridge, positions: list[dict], *, cfg: pm.Cfg,
                               stop=_num(pos.get("sl")),
                               reason=f"dry-run: would close at the {session_close} UTC session end"))
                 continue
+            if frozen():
+                return
             try:
                 result = bridge.call("close_position", {"ticket": ticket})
             except RuntimeError as exc:
@@ -827,6 +856,8 @@ def manage(bridge: Bridge, positions: list[dict], *, cfg: pm.Cfg,
                           side=side_name, entry=entry, stop=new,
                           reason=f"dry-run: would move stop {stop} -> {new} ({why})"))
             continue
+        if frozen():
+            return
         try:
             result = bridge.call("modify_order",
                                  {"ticket": ticket, "sl": price_str(new, digits)})
@@ -850,9 +881,6 @@ def manage(bridge: Bridge, positions: list[dict], *, cfg: pm.Cfg,
 
 # Why an entry is refused by the account risk budget, or None when it fits.
 Budget = Callable[[str, str, float, float, float], str | None]
-
-UNKNOWN_ORDER = "order outcome unknown"
-
 
 def account_budget(symbol: str, side: str, volume: float, entry: float,
                    stop: float) -> str | None:
@@ -878,13 +906,7 @@ def order_key(symbol: str, side: str, bar_time: float) -> str:
 def adopt_unknown_orders(rows: list[dict], positions: list[dict], *,
                          now: datetime) -> list[dict]:
     """Book a fill whose answer never arrived, so the caps can see it."""
-    waiting: dict[str, dict] = {}
-    for row in rows:
-        symbol = str(row.get("symbol") or "")
-        if str(row.get("reason") or "").startswith(UNKNOWN_ORDER):
-            waiting[symbol] = row
-        elif row.get("event") == "placed":
-            waiting.pop(symbol, None)
+    waiting = unresolved_orders(rows)
     known = open_tickets(rows)
     out = []
     for pos in positions:
@@ -917,6 +939,11 @@ def find_entries(bridge: Bridge, positions: list[dict], rows: list[dict], *,
         if symbol in held:
             emit(make_row("skipped", now=now, symbol=symbol,
                           reason="position already open on symbol"))
+            continue
+        lost = unresolved_orders(rows).get(symbol)
+        if lost and str(lost.get("ts") or "").startswith(now.date().isoformat()):
+            emit(make_row("skipped", now=now, symbol=symbol,
+                          reason="an earlier order on this symbol is unresolved today"))
             continue
         why = entries_allowed(rows, open_count, caps, now.date())
         if why:

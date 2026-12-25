@@ -81,6 +81,19 @@ class KillSwitch(PilotCase):
         self.assertNotIn("place_order", bridge.tools())
         self.assertIn("kill switch", rows[-1]["reason"])
 
+    def test_a_switch_set_mid_cycle_stops_management_writes_too(self):
+        real = dp.kill_switch.active
+        for hour in (10, 17):  # a trailing move, then the session close
+            with self.subTest(hour=hour):
+                self.positions = [dict(LONG, sl="1.09")]
+                bridge = self.bridge(get_quote={"bid": "1.1199", "ask": "1.1201"})
+                looks = iter([None])  # clear at the start of the cycle only
+                with mock.patch.object(dp.kill_switch, "active",
+                                       lambda *a: next(looks, "set by hand")):
+                    self.cycle(bridge, NOW.replace(hour=hour, minute=30))
+                self.assertFalse(WRITES & set(bridge.tools()))
+        self.assertIs(dp.kill_switch.active, real)
+
     def test_main_exits_78_without_starting_a_bridge(self):
         with mock.patch.dict("os.environ", {"ZTT_KILL_SWITCH": "1"}), \
              mock.patch.object(dp, "Rpc", side_effect=AssertionError("started")):
@@ -109,6 +122,10 @@ class AccountBudget(PilotCase):
             "too large": self.verdict(volume=1.0),
             "not a demo server": self.verdict(account=self.account(server="Broker-Real")),
             "no contract facts": self.verdict(info=None),
+            **{f"tick value {v}, size {z}": self.verdict(info=NS(
+                trade_tick_value=v, trade_tick_size=z, path="Forex"))
+               for v, z in ((float("nan"), 1e-5), (float("inf"), 1e-5),
+                            (1.0, float("inf")), (1.0, float("nan")))},
             "unreadable equity": self.verdict(account=self.account(equity=float("nan"))),
             "open position without a stop": self.verdict(positions=[no_stop]),
         }
@@ -146,6 +163,14 @@ class LostAnswers(PilotCase):
         self.positions = []  # now its loss reaches the daily cap
         rows = self.cycle(self.bridge(), NOW + timedelta(minutes=2))
         self.assertEqual([r["r"] for r in rows if r["event"] == "closed"], [-1.0])
+
+    def test_an_unresolved_order_blocks_its_symbol_and_uses_up_the_day(self):
+        self.cycle(self.bridge(place_order=self.lost))
+        bridge = self.bridge()  # it never shows up at the broker
+        rows = self.cycle(bridge, NOW + timedelta(minutes=30))
+        self.assertNotIn("place_order", bridge.tools())
+        self.assertIn("unresolved", rows[-1]["reason"])
+        self.assertEqual(dp.day_stats(dp.read_rows(self.log), NOW.date()), (1, 0, -1.0))
 
     def test_a_position_the_pilot_never_ordered_is_not_adopted(self):
         self.positions = [dict(LONG)]
@@ -272,8 +297,8 @@ class Invariants(PilotCase):
     def test_no_accepted_entry_leaves_the_book_over_budget(self):
         rng = random.Random(7)
         accepted = 0
-        for case in range(4000):
-            infos = {s: NS(trade_tick_value=rng.choice([1.0, .5, 0.0]),
+        for case in range(8000):
+            infos = {s: NS(trade_tick_value=rng.choice([1.0, .5, 0.0, float("nan")]),
                            trade_tick_size=.00001, path=f"{c}\\{s}")
                      for s, c in (("A", "Forex"), ("B", "Forex"), ("C", "Metals"))}
             book = [NS(ticket=i, symbol=rng.choice("ABC"), type=0, price_open=1.1,
