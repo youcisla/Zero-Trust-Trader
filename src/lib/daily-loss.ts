@@ -15,7 +15,10 @@ export type DailyLoss = {
   /** Today's result in EUR, or null when any part of it is unknown. */
   resultEur: number | null;
   limitEur: number;
+  /** Contains the result. Only for the journal's own operator. */
   detail: string;
+  /** Same verdict without the figure, for shared or anonymous responses. */
+  publicDetail: string;
 };
 
 /** Today (UTC) = results realised today + today's price move on open lots.
@@ -30,6 +33,7 @@ export function assessDailyLoss(input: {
   const unknown = (why: string): DailyLoss => ({
     blocked: true, resultEur: null, limitEur,
     detail: `Today's practice result is unknown (${why}), so the daily loss limit cannot be checked. New buys are blocked.`,
+    publicDetail: "Today's practice result cannot be worked out, so the daily loss limit cannot be checked — unknown = fail.",
   });
   if (!Number.isFinite(limitEur) || limitEur <= 0) return unknown("invalid limit");
   const today = input.now.toISOString().slice(0, 10);
@@ -62,6 +66,9 @@ export function assessDailyLoss(input: {
   return {
     blocked, resultEur, limitEur,
     detail: `Today's practice result is €${resultEur.toFixed(2)} against a daily loss limit of −€${limitEur.toFixed(2)} (${input.limitPct}% of €${MEASUREMENT_NOTIONAL_EUR})${blocked ? ". New buys are blocked until tomorrow (UTC)." : "."}`,
+    publicDetail: blocked
+      ? `Today's practice losses have reached the daily limit of ${input.limitPct}%. New buys are blocked until tomorrow (UTC).`
+      : `Today's practice result is within the daily limit of ${input.limitPct}%.`,
   };
 }
 

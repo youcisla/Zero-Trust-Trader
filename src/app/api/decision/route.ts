@@ -393,9 +393,10 @@ async function decide(req: Request, ticker: string, params: URLSearchParams, not
     name: "Daily loss limit (practice book)",
     applicable: true,
     status: !dailyLoss.blocked ? "pass" : dailyLoss.resultEur === null ? "unknown" : "fail",
-    value: dailyLoss.resultEur,
-    threshold: -dailyLoss.limitEur,
-    detail: dailyLoss.detail,
+    // This response is public and the practice book is private: no figure.
+    value: null,
+    threshold: null,
+    detail: dailyLoss.publicDetail,
   });
 
   addGate({

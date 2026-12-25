@@ -98,12 +98,11 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
 
   const held = data?.positions?.find((p) => p.ticker === ticker)?.openEur ?? 0;
   const selling = side === "sell";
-  // Guests see no positions, so the server is the only judge of their sells.
-  const ticketLimit = selling && !data?.anonymous ? held : Math.min(MAX_EUR, data?.maxPositionEur ?? MAX_EUR);
+  const ticketLimit = selling ? held : Math.min(MAX_EUR, data?.maxPositionEur ?? MAX_EUR);
   const amt = Number(amount);
   const amountError =
-    selling && data && !data.anonymous && held === 0
-      ? `You have no open ${ticker} practice position to close.`
+    selling && data && held === 0
+      ? data.anonymous ? "Sign in to close practice positions." : `You have no open ${ticker} practice position to close.`
       : amount.trim() === "" || !Number.isFinite(amt)
       ? "Enter an amount in euros."
       : amt < (selling ? 0.01 : 1)
@@ -111,7 +110,7 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
         : Math.abs(amt * 100 - Math.round(amt * 100)) > 1e-9
           ? "Use whole cents, like €10.50."
           : amt > ticketLimit
-            ? selling && !data?.anonymous
+            ? selling
               ? `You hold €${held.toFixed(2)} of ${ticker} at entry value. Lower the amount to close part of it.`
               : `This ticket is capped at €${ticketLimit}. Lower the amount to record it.`
             : null;
@@ -183,7 +182,7 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
           </div>
           <div className="space-y-1">
             <label htmlFor="paper-amount" className="block text-xs font-medium text-muted-foreground">
-              {selling && !data?.anonymous ? `Entry value to close (EUR, you hold €${held.toFixed(2)})` : `Amount (EUR, max €${ticketLimit})`}
+              {selling ? `Entry value to close (EUR, you hold €${held.toFixed(2)})` : `Amount (EUR, max €${ticketLimit})`}
             </label>
             <input
               id="paper-amount"
@@ -223,7 +222,7 @@ export function PaperTicket({ symbol }: { symbol?: string } = {}) {
           </div>
           <div>
             <dt className="text-xs font-medium text-muted-foreground">{selling ? "Left open" : "If it fell 10%"}</dt>
-            <dd className="mt-0.5 font-medium leading-6 tnum">{selling ? (amountError || data?.anonymous ? "—" : `€${(held - amt).toFixed(2)}`) : amountError ? "—" : `−€${(amt * 0.1).toFixed(2)} on paper`}</dd>
+            <dd className="mt-0.5 font-medium leading-6 tnum">{selling ? (amountError ? "—" : `€${(held - amt).toFixed(2)}`) : amountError ? "—" : `−€${(amt * 0.1).toFixed(2)} on paper`}</dd>
           </div>
           <div>
             <dt className="text-xs font-medium text-muted-foreground">Estimated cost</dt>

@@ -12,9 +12,9 @@ import { estimateCosts } from "@/lib/costs";
 import { fetchCloses, priceIsStale } from "@/lib/yahoo";
 import type { PaperTrade } from "@/lib/types";
 import { practiceStorage, readPractice, savePractice } from "@/lib/practice-store";
-import { openPositions, sessionHistory } from "@/lib/paper-book";
+import { openLots, openPositions, sessionHistory } from "@/lib/paper-book";
 import { assessDailyLoss, eurPerUnit, openCloses } from "@/lib/daily-loss";
-import { paperBookFingerprint } from "@/lib/risk-decision-gate";
+import { MAX_HELD_SYMBOLS_ASSESSED, paperBookFingerprint } from "@/lib/risk-decision-gate";
 import { createHash, randomBytes } from "node:crypto";
 
 export const dynamic = "force-dynamic";
@@ -166,10 +166,16 @@ export async function POST(req: Request) {
       { status: 400, headers: NO_STORE },
     );
   const instrument = findInstrument(ticker);
+  // Guests share one anonymous book, so none of them owns a position in it.
+  if (side === "sell" && !owner)
+    return NextResponse.json({ error: "sign_in_to_close", message: "Sign in to close practice positions. Guest records belong to nobody in particular." }, { status: 403, headers: NO_STORE });
   const book = await readPractice().catch(() => null);
   if (!book) return unavailable();
-  const { closes, currency, priceAsOf } = await fetchCloses(ticker).catch(() => ({ closes: [], currency: null, priceAsOf: null }));
-  const marketPrice = closes.length && !priceIsStale(priceAsOf) ? closes[closes.length - 1] : null;
+  const { closes, currency, priceAsOf, error: priceError } = await fetchCloses(ticker)
+    .catch(() => ({ closes: [], currency: null, priceAsOf: null, error: "unavailable" }));
+  // A buy needs the same clean history the daily loss check will ask for, or
+  // one unusable symbol would block every later buy. A sell needs only a price.
+  const marketPrice = closes.length && !priceIsStale(priceAsOf) && (side === "sell" || !priceError) ? closes[closes.length - 1] : null;
   const rate = marketPrice === null ? null : await eurPerUnit(currency);
   // A retry of a ticket already recorded skips the checks below: the journal
   // answers "duplicate", whatever has changed since.
@@ -180,11 +186,18 @@ export async function POST(req: Request) {
       { status: 503, headers: NO_STORE },
     );
   if (!retry && side === "buy") {
+    // The risk checks label and price every open position. One they cannot
+    // assess would block every later BUY, so it is refused here instead.
+    const open = new Set(openLots(book).map((l) => l.trade.ticker));
+    if (!instrument || (!open.has(ticker) && open.size >= MAX_HELD_SYMBOLS_ASSESSED))
+      return NextResponse.json({ error: "not_assessable", message: instrument
+        ? `The practice book already holds ${MAX_HELD_SYMBOLS_ASSESSED} symbols, the most the risk checks can assess. Close one first.`
+        : `${ticker} is not in the catalogue, so its risk cannot be assessed.` }, { status: 409, headers: NO_STORE });
     const loss = assessDailyLoss({
       book, limitPct: riskLoad.risk.dailyLossLimitPct, closesBySymbol: await openCloses(book), now: new Date(),
     });
     if (loss.blocked)
-      return NextResponse.json({ error: "daily_loss_limit", message: loss.detail }, { status: 403, headers: NO_STORE });
+      return NextResponse.json({ error: "daily_loss_limit", message: practiceStorage === "postgres" ? loss.detail : loss.publicDetail }, { status: 403, headers: NO_STORE });
   }
   const assessedBook = paperBookFingerprint(book);
   const cost = estimateCosts({

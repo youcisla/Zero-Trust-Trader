@@ -10,7 +10,7 @@ import { assessDailyLoss, eurPerUnit, openCloses } from "../src/lib/daily-loss.t
 import { estimateCosts } from "../src/lib/costs.ts";
 import { appendPractice, openLots, openPositions, sessionHistory } from "../src/lib/paper-book.ts";
 import { recordJournal, replayJournal } from "../src/lib/practice-journal.ts";
-import { evaluateConcentrationGate, paperBookFingerprint, paperBookPositions } from "../src/lib/risk-decision-gate.ts";
+import { evaluateConcentrationGate, MAX_HELD_SYMBOLS_ASSESSED, paperBookFingerprint, paperBookPositions } from "../src/lib/risk-decision-gate.ts";
 import { riskRecheckVeto } from "../src/lib/risk-store.ts";
 import type { PaperTrade } from "../src/lib/types.ts";
 import { findInstrument } from "../src/lib/universe.ts";
@@ -163,17 +163,17 @@ const source = readFileSync(new URL("../src/app/api/paper-trades/route.ts", impo
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
 function api() {
   const book: PaperTrade[] = [];
-  const world = { price: 100 as number | null, currency: "EUR" as string | null, kill: false, maxEur: 50, beforeCommit: () => {} };
+  const world = { signedIn: true, historyError: null as string | null, price: 100 as number | null, currency: "EUR" as string | null, kill: false, maxEur: 50, beforeCommit: () => {} };
   const load = () => ({ durability: "durable", buyAllowed: true, revision: "1",
     risk: { killSwitch: world.kill, maxPositionEur: world.maxEur, maxPositionPct: 5, dailyLossLimitPct: 3 } });
-  const closes = async () => world.price === null ? { closes: [], currency: null, priceAsOf: null } :
-    { closes: [100, world.price], currency: world.currency, priceAsOf: new Date().toISOString() };
+  const closes = async () => world.price === null ? { closes: [], currency: null, priceAsOf: null, error: "HTTP 404" } :
+    { closes: [100, world.price], currency: world.currency, priceAsOf: new Date().toISOString(), error: world.historyError };
   const today = new Date().toISOString().slice(0, 10);
   const mocks = {
     NextResponse: Response, cookies: () => ({ getAll: () => [] }), createHash, randomBytes, assembleSessionCookie: () => "",
-    readSession: () => ({ u: "me", t: "me" }), practiceStorage: "memory", readPractice: async () => book, originAllowed: () => true,
+    readSession: () => (world.signedIn ? { u: "me", t: "me" } : null), practiceStorage: "memory", readPractice: async () => book, originAllowed: () => true,
     rateLimit: () => ({ ok: true }), loadRiskState: load, riskRecheckVeto, logActivity: () => {}, validTicker, findInstrument, estimateCosts,
-    fetchCloses: closes, priceIsStale, sessionHistory, openPositions, paperBookFingerprint, assessDailyLoss,
+    fetchCloses: closes, priceIsStale, sessionHistory, openLots, openPositions, MAX_HELD_SYMBOLS_ASSESSED, paperBookFingerprint, assessDailyLoss,
     eurPerUnit: async (c: string | null) => (c === "EUR" ? 1 : null),
     openCloses: async () => (world.price === null ? {} : Object.fromEntries(openLots(book).map((l) =>
       [l.trade.ticker, { dates: ["2000-01-01", today], closes: [100, world.price!] }]))),
@@ -186,9 +186,9 @@ function api() {
   const handlers = {} as { GET(): Promise<Response>; POST(r: Request): Promise<Response> };
   runInNewContext(outputText, { exports: handlers, require: () => mocks, process: { env: {} }, Date, fetch: () => assert.fail("no network") });
   let key = 0;
-  const post = async (side: string, amount_eur: number, idempotency_key = `r${++key}`) => {
+  const post = async (side: string, amount_eur: number, idempotency_key = `r${++key}`, ticker = "EUNL.DE") => {
     const res = await handlers.POST(new Request("http://localhost/api/paper-trades", {
-      method: "POST", body: JSON.stringify({ ticker: "EUNL.DE", side, amount_eur, confirm_understand: true, idempotency_key }) }));
+      method: "POST", body: JSON.stringify({ ticker, side, amount_eur, confirm_understand: true, idempotency_key }) }));
     return { status: res.status, body: await res.json() };
   };
   return { book, world, post, get: async () => (await handlers.GET()).json() };
@@ -229,6 +229,30 @@ test("route: no price means no record, but a retry of a recorded ticket still an
   world.price = 100; world.currency = "XXX";
   assert.equal((await post("buy", 10)).body.error, "price_unavailable");
   assert.equal(book.length, 1);
+});
+
+test("route: a guest cannot close, or learn about, another guest's position", async () => {
+  const { book, world, post, get } = api();
+  world.signedIn = false;
+  assert.equal((await post("buy", 50)).body.status, "recorded");
+  const r = await post("sell", 10);
+  assert.deepEqual([r.status, r.body.error], [403, "sign_in_to_close"]);
+  assert.doesNotMatch(JSON.stringify(r.body), /50/);
+  assert.deepEqual((await get()).positions, []);
+  assert.equal(book.length, 1);
+});
+
+test("route: one symbol the risk checks cannot assess is refused, not left to block everyone", async () => {
+  const { book, world, post } = api();
+  world.historyError = "too few bars";
+  assert.equal((await post("buy", 10)).body.error, "price_unavailable");
+  world.historyError = null;
+  assert.equal((await post("buy", 10, "x1", "ZZZZ")).body.error, "not_assessable");
+  for (let i = 0; i < MAX_HELD_SYMBOLS_ASSESSED; i++) add(book, rec("buy", 1, { ticker: `S${i}`, ts: new Date().toISOString() }));
+  assert.equal((await post("buy", 10)).body.error, "not_assessable");
+  world.historyError = "too few bars"; // still sellable
+  add(book, rec("buy", 10), createHash("sha256").update("me").digest("hex"));
+  assert.equal((await post("sell", 10)).body.status, "recorded");
 });
 
 test("route: a book that changed while the ticket was checked is not bought into", async () => {

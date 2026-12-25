@@ -261,6 +261,10 @@ test("the daily loss limit refuses a BUY that every other check allows", async (
   assert.equal(over.body.decision, "NO_TRADE");
   assert.deepEqual(over.row?.reasons, ["daily_loss"]);
   assert.equal(over.votes, 0);
+  // Anyone can call this route. The size of the loss is the operator's business.
+  const gate = over.body.gates.find((g: { id: string }) => g.id === "daily_loss");
+  assert.equal(gate.value, null);
+  assert.doesNotMatch(JSON.stringify([gate, over.body.reasons, over.body.plain_reasons]), /40/);
 });
 
 test("the catalogue contains a BUY cohort: euro ETFs clear cost and investability", () => {
