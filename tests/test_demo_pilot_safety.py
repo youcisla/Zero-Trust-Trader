@@ -104,7 +104,7 @@ class AccountBudget(PilotCase):
     INFO = NS(trade_tick_value=1.0, trade_tick_size=0.00001, path="Forex\\EURUSD")
 
     def account(self, **kw):
-        return NS(**{"login": 42, "equity": 10_000.0, "currency": "EUR", "margin_level": 0,
+        return NS(**{"login": 42, "trade_mode": 0, "equity": 10_000.0, "currency": "EUR", "margin_level": 0,
                      "margin_free": 9_000.0, "server": "Broker-Demo", **kw})
 
     def verdict(self, *, positions=(), account=None, info=INFO, volume=0.01,
@@ -122,6 +122,7 @@ class AccountBudget(PilotCase):
         cases = {
             "too large": self.verdict(volume=1.0),
             "not a demo server": self.verdict(account=self.account(server="Broker-Real")),
+            "real trade mode behind a demo name": self.verdict(account=self.account(trade_mode=2)),
             "another login": self.verdict(traded=("43", "broker-demo")),
             "another demo server": self.verdict(traded=("42", "other-demo")),
             "bridge account unknown": self.verdict(traded=None),

@@ -913,6 +913,8 @@ def account_budget(symbol: str, side: str, volume: float, entry: float,
     server = str(getattr(account, "server", "") or "")
     if "demo" not in server.lower():
         return f"terminal account {server!r} is not a DEMO account"
+    if getattr(account, "trade_mode", None) != 0:  # MT5: 0 = demo, 1 = contest, 2 = real
+        return "the terminal does not report a demo trade mode"
     if traded is None or traded != (str(getattr(account, "login", "")), server.lower()):
         return "the terminal read here is not the account the bridge trades on"
     return risk_budget.entry_refusal(positions, infos, account, symbol=symbol,
