@@ -17,7 +17,7 @@ function route(durability: string, killSwitch: boolean, operator = true, count =
     NextResponse: Response, cookies: () => ({ getAll: () => [] }), createHash,
     readSession: () => operator ? { u: "test" } : null, assembleSessionCookie: () => "",
     practiceStorage: "postgres", readPractice: () => Promise.resolve(Array(count).fill({ ticker: "TEST" })),
-    sessionHistory: (book: unknown[]) => book, originAllowed: () => true, rateLimit: () => ({ ok: true }),
+    sessionHistory: (book: unknown[]) => book, openPositions: () => [], originAllowed: () => true, rateLimit: () => ({ ok: true }),
     loadRiskState: () => ({ durability, risk: { killSwitch, maxPositionEur: 20 }, buyAllowed: true, revision: "5" }),
   };
   runInNewContext(outputText, { exports: handlers, require: () => mocks, process: { env: { OWNER_ETORO_SUB: "test" } } });

@@ -12,6 +12,33 @@ before it is considered done: `docs/planning/PROGRESS.md` after each work packag
 `docs/audit/`; research decisions in `docs/research/`. A work package without its
 documentation update is incomplete.
 
+## 2026-12-25 — BUY reachability, pilot safety, company figures
+
+- **BUY was reachable for 1 of 877 symbols (AI.PA).** USD instruments cost an
+  estimated 165–185 bps against the 150 bps limit (150 of them currency
+  conversion), and euro shares lack company figures. The limit is unchanged.
+  42 euro-listed ETFs were added (owner decision, 2026-12-25), one per
+  exposure, each with two years of EUR bars on Yahoo. On 2026-12-25, 23 of
+  them cleared the price and news checks. Catalogue: 919.
+- `demo_pilot.py` now obeys the kill switch and the account risk budget, and
+  handles a silent bridge, a lost order answer and R after a trailed stop.
+- The company gate requires one currency, one balance-sheet date and figures
+  under 550 days old. It previously accepted Dover's 2009 liabilities. It now
+  also reads IFRS filers, and 16 European listings are mapped to their SEC
+  filings. SAP.DE and QIA.DE pass on them, so with AI.PA three euro shares can
+  reach BUY. filings.xbrl.org (ESEF) did not answer from the owner's PC.
+- A risk veto on the final recheck is no longer recorded as an AI refusal (EXP-1).
+- `scripts/decision-invariants.test.ts` runs the real decision handler over
+  1,500 generated worlds.
+- Practice sells now close the owner's oldest open buys and record a net result.
+  Sells already in a journal keep their old meaning, so its hash chain still
+  replays. The daily loss limit is a decision gate and blocks practice buys. It
+  counts results closed today and today's moves on open positions, as a share of
+  a €1,000 practice account, and refuses when any part is unknown.
+- **Open:** the practice journal holds 500 records in total; about 50 catalogue symbols return no recent Yahoo prices; an outcome whose
+  entry or exit date has no ACWI bar (a US holiday) is deferred indefinitely and
+  counts toward the 10% unresolved cap, which matters for euro listings.
+
 ## 2026-12-10 (later) — V2 adversarial re-audit: challenge pass + first fixes
 
 **Independent challenge of prior claims (all re-verified in source, corrections

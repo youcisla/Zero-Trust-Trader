@@ -17,6 +17,12 @@ below is the generous domain-level v0.1 view retained for continuity; the rubric
 supersedes it as the official measure.** Weights are frozen at v1; criterion set
 grows per sprint (29 domains not yet seeded — reported UNVERIFIED, never scored).
 
+**2026-12-25:** SG-06 moves from UNVERIFIED to PARTIAL (the demo pilot now asks
+the risk budget before each order, and so does the owner's
+local, untracked `place_and_close.py`; not yet run
+against a real demo terminal). Aggregate 56.0. The safety gate still
+reads BLOCKED on the same five criteria.
+
 ## What the criterion pass corrected
 
 - Testing 90 → 30: test *count* is not test *effectiveness*; mutation/differential

@@ -64,7 +64,7 @@ adoption remain). Tests 94 → 157.
 | ARCH-04 | High | partial | Durable storage is optional, Redis-list-shaped, unbounded, unpaginated, and has no backup/restore/retention story | product-architecture.md |
 | ARCH-05 | High | partial | The only cron job persists nothing; outcome marking is unscheduled; UI polling recomputes scans | product-architecture.md |
 | ARCH-06 | High | partial | Paper trading is not a ledger: anonymous, global, client-priced, flat-cost, no positions or P&L | product-architecture.md |
-| ARCH-07 | Medium | partial | Controls that do not control: strategy selection, daily-loss limit, max-position-% are decorative | product-architecture.md |
+| ARCH-07 | Medium | partial | Controls that do not control: strategy selection is decorative (the daily-loss limit and max-position-% are gates since 2026-12-25) | product-architecture.md |
 | ARCH-08 | Medium | partial | Freshness/provenance is inconsistent: `as_of` usually means "response time", caches are invisible | product-architecture.md |
 | ARCH-09 | Medium | deferred | Universe catalogue has no provenance, version, lifecycle, or eToro mapping; counts already drift across docs/code | product-architecture.md |
 | ARCH-10 | Medium | partial | API contracts are unversioned, inconsistently validated, and error/headers drift per route | product-architecture.md |
@@ -149,7 +149,7 @@ adoption remain). Tests 94 → 157.
 | REG-14 | Medium | partial | Open-source / IP inventory: no licence for own code, no SBOM/notices file | regulatory-docs.md |
 | REG-15 | Medium | deferred | Financial promotion / performance presentation. Sprint 7 DOCS: prohibited-claims list in `legal-labelling.md` §6 (no AMF/MiCA/AI-Act compliance, guarantee or win claims; edge = 0, research mode); remainder: promotion review with REG-01 (counsel) | regulatory-docs.md |
 | RISK-01 | — | partial | Kill-switch and limits are per-instance, global across users, and reset on cold start | finance-execution-risk.md |
-| RISK-02 | — | partial | Headline limits are unenforced: daily loss, max-position-%, stop/target, aggregate exposure | finance-execution-risk.md |
+| RISK-02 | — | partial | Stop/target are recorded but not acted on (daily loss, max-position-% and aggregate exposure are enforced since 2026-12-25) | finance-execution-risk.md |
 | RISK-03 | — | fixed | Scan gate can pass on 30 bars labelled "12m momentum / above 200-day average"; unadjusted closes; no liquidity/volatility gate | finance-execution-risk.md |
 | RISK-04 | — | fixed | Risk input validation: NaN limit fails open; silent-ignore updates; type coercion | finance-execution-risk.md |
 | RISK-05 | — | partial | Fail-closed gaps: ephemeral ledger still allows BUY; downgrade leaves counterfactuals claiming BUY cohorts | finance-execution-risk.md |

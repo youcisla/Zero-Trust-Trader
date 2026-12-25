@@ -54,8 +54,8 @@ Pages `/`, `/markets`, `/decide/[symbol]`, `/portfolio`, `/evidence`,
 in this sprint). API routes under `src/app/api/` (decision, scan, universe,
 history, news, status, connect, risk, paper-trades, activity, strategy,
 agents, ledger + evidence/export/mark-outcomes, etoro/health, stream; Sprint 4 adds csp-report, client-errors).
-Domain logic in `src/lib/`. Universe: **877 symbols** (forex 97, crypto 167,
-companies 444, ETFs 109, indices 28, commodities 24, bonds 8) —
+Domain logic in `src/lib/`. Universe: **919 symbols** (forex 97, crypto 167,
+companies 444, ETFs 151, indices 28, commodities 24, bonds 8) —
 `/api/universe` counts are authoritative. Baseline tests 73/73.
 
 ## Scorecard (frozen rubric — do not re-weight to flatter a release)

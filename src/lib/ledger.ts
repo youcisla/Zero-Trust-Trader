@@ -42,7 +42,10 @@ export type { DecisionTrace, DecisionTraceInput };
 
 // gates-v3 (Sprint 7): risk_concentration gate added to the
 // deterministic set — rows must not pool with gates-v2 evidence.
-export const GATE_SET_VERSION = "gates-v3-2026-12";
+// gates-v4 (2026-12-25): company figures must share a currency and date and be
+// under 550 days old, the daily loss limit is a gate, and a final-recheck veto counts as a deterministic
+// refusal. v3 rows can record that veto as an AI refusal: never pool them in EXP-1.
+export const GATE_SET_VERSION = "gates-v4-2026-12";
 export const LEDGER_SCHEMA_VERSION = 1;
 export const OUTCOME_HORIZONS = [1, 5, 21, 63] as const;
 export type OutcomeHorizon = (typeof OUTCOME_HORIZONS)[number];
@@ -298,6 +301,7 @@ const PLAIN_FAIL: Record<string, string> = {
   risk: "Your risk limits block this (kill-switch on, or the amount is over your maximum).",
   risk_state_durability: "The safety-switch settings are not stored durably and could silently reset, so no buy suggestion is allowed yet.",
   risk_concentration: "The concentration check blocks this: the paper book would be too concentrated or too correlated, the market regime is stressed, or the data needed to prove otherwise is missing — missing data counts as a fail.",
+  daily_loss: "Today's practice losses have reached your daily limit, or today's result cannot be worked out — unknown counts as a fail.",
   investability: "This kind of instrument is measured only — the bot never suggests buying it.",
   cost: "Estimated trading costs are too high, or cannot be estimated fully, so a buy would start too far behind.",
   deepseek: "DeepSeek, one of the two AI voters, did not vote BUY.",
@@ -310,6 +314,7 @@ const PLAIN_PASS: Record<string, string> = {
   risk: "Your risk limits allow this amount.",
   risk_state_durability: "The safety-switch settings are stored durably.",
   risk_concentration: "The concentration, correlation and market-regime check passed against the pinned paper book and benchmark. That is not a buy signal on its own.",
+  daily_loss: "Today's practice result is within your daily loss limit.",
   investability: "This is a kind of instrument the bot may suggest buying.",
   cost: "Estimated trading costs are under the limit (fees are estimates, not verified).",
   deepseek: "DeepSeek voted BUY (one vote only — not proof).",

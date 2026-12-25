@@ -39,9 +39,8 @@ export type RiskOpts = {
 
 /** The Risk gate, pure and testable. Vetoes on kill-switch, a
  *  non-positive/non-finite amount, or amount above max position.
- *  The daily-loss % limit cannot be enforced without a portfolio value
- *  and realised P&L (neither exists server-side), so it is stated, not
- *  silently claimed as enforced. */
+ *  The daily loss limit needs the practice book and prices, so it is its
+ *  own gate (daily-loss.ts); this one only refuses an invalid limit. */
 export function evaluateRisk(
   amountEur: number,
   opts: RiskOpts,
@@ -67,7 +66,7 @@ export function evaluateRisk(
   }
   return {
     vetoed: false,
-    detail: `Amount €${amountEur} within max position €${opts.maxPositionEur}; kill-switch OFF; daily loss limit -${opts.dailyLossLimitPct}% (stated — no server-side P&L to enforce it against yet).`,
+    detail: `Amount €${amountEur} within max position €${opts.maxPositionEur}; kill-switch OFF; daily loss limit -${opts.dailyLossLimitPct}% (checked by its own gate).`,
   };
 }
 

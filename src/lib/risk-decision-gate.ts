@@ -21,9 +21,8 @@
 //   intersection, and the benchmark is trimmed to end on the same
 //   date (same vintage) or the gate vetoes.
 // - the book is the server instance paper book (state.paperTrades
-//   buys, aggregated GROSS per symbol; paper sells are records that
-//   do not close a tracked position, so they never reduce gross —
-//   conservative/tightening) measured against the pinned
+//   buys still open, per symbol; a paper sell reduces exposure only
+//   for the buys it names, and older sells name none) measured against the pinned
 //   €1,000 measurement equity (MEASUREMENT_NOTIONAL_EUR, the same
 //   notional the cost gate uses). This is explicitly NOT the Real
 //   eToro account (Real stays read-only and is never read here),
@@ -50,6 +49,7 @@ import {
   type ConcentrationRiskInput,
   type ConcentrationRiskLimits,
 } from "./risk-concentration";
+import { openLots } from "./paper-book";
 import { findInstrument } from "./universe";
 import type { PaperTrade } from "./types";
 
@@ -65,7 +65,7 @@ export const MAX_HELD_SYMBOLS_ASSESSED = 24;
 export const MAX_ALIGNED_RETURNS = 252;
 
 export const CONCENTRATION_BOOK_LABEL =
-  "instance paper book (shared per server instance, resets on cold start; buys counted gross, paper sells do not close positions) vs pinned €1,000 measurement equity — not your Real eToro account (read-only, never read here)";
+  "instance paper book (shared per server instance, resets on cold start; open buys at entry value, net of the paper sells that closed them) vs pinned €1,000 measurement equity — not your Real eToro account (read-only, never read here)";
 
 /** Category/group pinned from universe metadata, or null when the
  *  symbol is not in the catalogue (unknown bucket = fail closed).
@@ -88,13 +88,13 @@ export function pinnedLabels(
 export type PaperBook = {
   positions: ConcentrationPositionInput[];
   buyRecords: number;
-  /** Paper sells never close a tracked position; counted so the
-   *  gate detail can say they were not netted away. */
+  /** Sells recorded before they could close a position; counted so
+   *  the gate detail can say they were not netted away. */
   sellRecordsIgnored: number;
   grossBuyEur: number;
 };
 
-/** Aggregate the instance paper book gross per symbol with pinned
+/** Aggregate the open instance paper book per symbol with pinned
  *  labels. Returns an error code (never a caller string) when a
  *  held symbol cannot be labelled or an amount is unusable. */
 export function paperBookPositions(
@@ -105,17 +105,17 @@ export function paperBookPositions(
   let sellRecordsIgnored = 0;
   for (const trade of trades) {
     if (trade.side === "sell") {
-      sellRecordsIgnored++;
-      continue;
-    }
-    if (trade.side !== "buy") return { ok: false, code: "paper_book_unknown_side" };
+      if (!trade.closes) sellRecordsIgnored++;
+    } else if (trade.side !== "buy") return { ok: false, code: "paper_book_unknown_side" };
+  }
+  for (const { trade, eur } of openLots(trades)) {
     const symbol = typeof trade.ticker === "string" ? trade.ticker.trim().toUpperCase() : "";
     if (!symbol || !pinnedLabels(symbol))
       return { ok: false, code: "paper_book_unlabelled_symbol" };
-    if (!Number.isFinite(trade.amountEur) || trade.amountEur <= 0)
+    if (!Number.isFinite(trade.amountEur) || trade.amountEur <= 0 || !Number.isFinite(eur))
       return { ok: false, code: "paper_book_invalid_amount" };
     buyRecords++;
-    grossBySymbol.set(symbol, (grossBySymbol.get(symbol) ?? 0) + trade.amountEur);
+    grossBySymbol.set(symbol, (grossBySymbol.get(symbol) ?? 0) + eur);
   }
   const positions: ConcentrationPositionInput[] = [];
   let grossBuyEur = 0;
@@ -403,7 +403,7 @@ export function evaluateConcentrationGate(input: {
   return {
     vetoed: assessment.vetoed,
     reasons: assessment.reasons,
-    detail: `${assessment.detail} Book: ${CONCENTRATION_BOOK_LABEL}; benchmark pinned to ${PINNED_BENCHMARK_SYMBOL}; held symbols ${counts.held} (${counts.buys} paper buy records, ${counts.sells} paper sell records not netted).`,
+    detail: `${assessment.detail} Book: ${CONCENTRATION_BOOK_LABEL}; benchmark pinned to ${PINNED_BENCHMARK_SYMBOL}; held symbols ${counts.held} (${counts.buys} open paper buys, ${counts.sells} older paper sells that closed nothing).`,
     plain: assessment.vetoed ? PLAIN_VETO : PLAIN_PASS,
     value: assessment.metrics?.largestSymbol.pctOfEquity ?? null,
     threshold: limits.maxSingleSymbolPctOfEquity,

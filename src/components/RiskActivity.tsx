@@ -185,13 +185,13 @@ export function RiskPanel() {
             <SectionHeader
               id="risk-limits-heading"
               title="Limits"
-              description="The position cap is enforced. The daily loss limit is informational."
+              description="Both limits block new buys. Closing a position is always allowed unless the kill-switch is on."
             />
             <div className="grid gap-4 sm:grid-cols-2">
               <Stat
                 label="Daily loss limit"
                 value={`−${risk.dailyLossLimitPct}%`}
-                hint="Stated, not yet enforced: there is no server-side paper P&L to measure it against, so this limit alone does not stop buys today."
+                hint="Enforced: percentage of a €1,000 practice account. Counts results closed today and today's price moves on open positions. If a price is missing, new buys wait."
               />
               <Stat
                 label="Max paper position"

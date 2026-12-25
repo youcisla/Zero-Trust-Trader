@@ -24,6 +24,8 @@ import {
   paperBookFingerprint,
   PINNED_BENCHMARK_SYMBOL, type DatedCloses,
 } from "@/lib/risk-decision-gate";
+import { assessDailyLoss } from "@/lib/daily-loss";
+import { openLots } from "@/lib/paper-book";
 import { readPractice } from "@/lib/practice-store";
 import { logActivity, selectedStrategyId } from "@/lib/state";
 import { loadRiskState, riskRecheckVeto } from "@/lib/risk-store";
@@ -58,7 +60,7 @@ import type { Gate } from "@/lib/types";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-// Ten gates, ALL applicable gates must pass for a BUY suggestion —
+// Eleven gates, ALL applicable gates must pass for a BUY suggestion —
 // otherwise NO_TRADE: scan (on-demand, any universe symbol),
 // fundamentals (companies only, explicit N/A otherwise), news
 // (0 headlines = fail), Risk veto (kill-switch / max position — a real
@@ -66,6 +68,7 @@ export const maxDuration = 60;
 // (RISK-06, server-pinned: universe labels, ACWI benchmark, instance
 // paper book vs €1,000 measurement equity — tightening-only, can
 // only veto, missing data fails closed; see risk-decision-gate.ts),
+// daily loss (today's practice result; unknown fails closed),
 // investability (indices/FX/commodities/bonds measured-only), cost
 // (labelled estimate at the €1,000 measurement notional; incomplete
 // estimate = fail closed), DeepSeek jury, Jev probability
@@ -181,7 +184,7 @@ async function decide(req: Request, ticker: string, params: URLSearchParams, not
   // symbols come from the instance paper book, never the request.
   const bookFingerprintAtGate = paperBookFingerprint(paperTrades);
   const heldSymbols = [...new Set(
-    paperTrades.filter((t) => t.side === "buy").map((t) => t.ticker.trim().toUpperCase()),
+    openLots(paperTrades).map((l) => l.trade.ticker.trim().toUpperCase()),
   )];
   const [
     { value: scanLeg, latency_ms: scanLatencyMs },
@@ -331,6 +334,7 @@ async function decide(req: Request, ticker: string, params: URLSearchParams, not
   const preConcentrationPass =
     scanLeg.pass && (!fundApplicable || fund.pass) && newsOk &&
     !risk.vetoed && riskLoad.buyAllowed && inv.pass && costGatePasses(costMeasurement);
+  const closesBySymbol: Record<string, DatedCloses> = scanLeg.dated ? { [ticker]: scanLeg.dated } : {};
   const concentration = preConcentrationPass
     ? await (async () => {
         const [benchmarkLeg, heldLegs] = await Promise.all([
@@ -348,16 +352,14 @@ async function decide(req: Request, ticker: string, params: URLSearchParams, not
             return out;
           })(),
         ]);
+        Object.assign(closesBySymbol, heldLegs);
         return evaluateConcentrationGate({
           candidateSymbol: ticker,
           amountEur,
           paperTrades,
           maxPositionPct: riskState.maxPositionPct,
           asOf: new Date().toISOString().slice(0, 10),
-          closesBySymbol: {
-            ...heldLegs,
-            ...(scanLeg.dated ? { [ticker]: scanLeg.dated } : {}),
-          },
+          closesBySymbol,
           benchmarkCloses: benchmarkLeg,
         });
       })()
@@ -379,6 +381,22 @@ async function decide(req: Request, ticker: string, params: URLSearchParams, not
     threshold: concentration.threshold,
     detail: concentration.detail,
     plain: concentration.plain,
+  });
+
+  // Uses the prices fetched just above. When they were not fetched, another
+  // gate already failed and an open position reads as unknown here.
+  const dailyLoss = assessDailyLoss({
+    book: paperTrades, limitPct: riskState.dailyLossLimitPct, closesBySymbol, now: new Date(),
+  });
+  addGate({
+    id: "daily_loss",
+    name: "Daily loss limit (practice book)",
+    applicable: true,
+    status: !dailyLoss.blocked ? "pass" : dailyLoss.resultEur === null ? "unknown" : "fail",
+    // This response is public and the practice book is private: no figure.
+    value: null,
+    threshold: null,
+    detail: dailyLoss.publicDetail,
   });
 
   addGate({
@@ -570,7 +588,9 @@ async function decide(req: Request, ticker: string, params: URLSearchParams, not
     currency: scanLeg.currency,
     bars: scanLeg.bars,
     gates: records,
-    deterministic_pass: deterministicPass,
+    // A veto on the final recheck is a deterministic refusal. Recording it as
+    // a pass would credit the AI votes with a trade the risk rules blocked (EXP-1).
+    deterministic_pass: deterministicPass && riskRecheckNote === null,
     deepseek: {
       verdict: String(deepseek.verdict ?? "not_run"),
       model: `${DEEPSEEK_MODEL}@${DEEPSEEK_COHORT}`,
