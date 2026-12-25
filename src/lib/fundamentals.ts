@@ -7,7 +7,7 @@
 //    revenue (or vice versa) is rejected, not mixed.
 // 2. Manual EU rows (from the annual report, with source + date) for CAC 40
 //    names EDGAR does not cover. Unknown = FAIL (fail closed), including
-//    unknown debt/equity for a company.
+//    unknown debt/equity for a company, and figures that are out of date.
 // 3. Non-company asset classes (ETF/index/crypto/forex/commodity/bond):
 //    this gate is explicitly NOT APPLICABLE (applicable:false) — that is
 //    different from "unknown company data", which fails.
@@ -32,7 +32,7 @@ const UA = {
 // incomplete on purpose: unknown stays FAIL, never a pass.
 const MANUAL: Record<
   string,
-  { roePct: number | null; profitMarginPct: number | null; debtEquity: number | null; source: string; date: string }
+  { roePct: number | null; profitMarginPct: number | null; debtEquity: number | null; source: string; date: string; periodEnd: string }
 > = {
   "AI.PA": {
     roePct: 13.4,
@@ -40,6 +40,7 @@ const MANUAL: Record<
     debtEquity: 0.48,
     source: "Air Liquide FY2025 — ROE 13.4%, net margin 13.1%, debt/equity 0.48x",
     date: "2025-FY",
+    periodEnd: "2025-12-31",
   },
   "TTE.PA": {
     roePct: 11.37,
@@ -47,6 +48,7 @@ const MANUAL: Record<
     debtEquity: 0.52,
     source: "TotalEnergies Form 20-F FY2025 via firmsworld — ROE 11.37%, PAT margin 7.33%, Debt/Equity 0.52x",
     date: "2025-FY",
+    periodEnd: "2025-12-31",
   },
   "SW.PA": {
     roePct: null,
@@ -54,67 +56,136 @@ const MANUAL: Record<
     debtEquity: null,
     source: "not yet added — add from annual report",
     date: "",
+    periodEnd: "",
   },
 };
 
 type FactEntry = { val?: number; start?: string; end?: string; form?: string };
 type Facts = Record<string, unknown>;
 
-function entries(facts: Facts, tag: string): FactEntry[] {
-  try {
-    const units = (facts[tag] as { units: Record<string, FactEntry[]> })?.units;
-    if (!units) return [];
-    return Object.values(units)
-      .flat()
-      .filter(
-        (v) =>
-          typeof v.val === "number" &&
-          Number.isFinite(v.val) &&
-          (v.form === "10-K" || v.form === "10-Q" || v.form === "20-F"),
-      );
-  } catch {
-    return [];
-  }
+/** Annual figures older than this no longer describe the company. A year
+ *  between reports plus the slowest filing deadline (Form 20-F, four months)
+ *  is about 16 months; 18 leaves room for a late filer, not a missed year. */
+export const MAX_FUNDAMENTALS_AGE_DAYS = 550;
+const DAY_MS = 86_400_000;
+
+/** Usable entries for a tag in ONE unit. Foreign filers report the same line
+ *  in CNY and USD; pooling them divides one currency by another. */
+function entries(facts: Facts, tag: string, unit: string): FactEntry[] {
+  const units = (facts[tag] as { units?: Record<string, unknown> } | undefined)?.units;
+  const list = units && Object.hasOwn(units, unit) ? units[unit] : null;
+  if (!Array.isArray(list)) return [];
+  return (list as FactEntry[]).filter(
+    (v) =>
+      typeof v?.val === "number" &&
+      Number.isFinite(v.val) &&
+      (v.form === "10-K" || v.form === "10-Q" || v.form === "20-F"),
+  );
+}
+
+function unitsOf(facts: Facts, tag: string): string[] {
+  const units = (facts[tag] as { units?: Record<string, unknown> } | undefined)?.units;
+  return units && typeof units === "object" ? Object.keys(units) : [];
 }
 
 function durationDays(e: FactEntry): number | null {
   if (!e.start || !e.end) return null;
   const ms = Date.parse(e.end) - Date.parse(e.start);
-  return Number.isFinite(ms) ? ms / 86_400_000 : null;
+  return Number.isFinite(ms) ? ms / DAY_MS : null;
 }
 
-/** Latest period-matched annual/TTM NI+revenue pair (same start+end,
- *  300–400 day duration). Exported for unit tests. */
-export function periodMatchedAnnual(
-  facts: Facts,
-): { ni: number; rev: number; start: string; end: string } | null {
+/** False for a missing, unparseable, future or too old date. */
+function isCurrent(end: string, now: Date): boolean {
+  const age = (now.getTime() - Date.parse(end)) / DAY_MS;
+  return Number.isFinite(age) && age >= 0 && age <= MAX_FUNDAMENTALS_AGE_DAYS;
+}
+
+type AnnualPair = { ni: number; rev: number; start: string; end: string; unit: string };
+
+/** Latest period-matched annual/TTM NI+revenue pair: same currency, same
+ *  start+end, 300–400 day duration. Exported for unit tests. */
+export function periodMatchedAnnual(facts: Facts): AnnualPair | null {
   const annual = (list: FactEntry[]) =>
     list.filter((e) => {
       const d = durationDays(e);
-      return d != null && d >= 300 && d <= 400 && e.start && e.end;
+      return d != null && d >= 300 && d <= 400;
     });
-  const niList = annual(entries(facts, "NetIncomeLoss"));
-  const revList = [
-    ...annual(entries(facts, "Revenues")),
-    ...annual(entries(facts, "RevenueFromContractWithCustomerExcludingAssessedTax")),
-  ];
-  let best: { ni: number; rev: number; start: string; end: string } | null = null;
-  for (const ni of niList) {
-    const rev = revList.find((r) => r.start === ni.start && r.end === ni.end);
-    if (!rev) continue;
-    if (!best || (ni.end ?? "") > best.end) {
-      best = { ni: ni.val!, rev: rev.val!, start: ni.start!, end: ni.end! };
+  let best: AnnualPair | null = null;
+  // USD first, so equal period ends resolve the same way every time.
+  const units = unitsOf(facts, "NetIncomeLoss").sort(
+    (a, b) => Number(b === "USD") - Number(a === "USD") || a.localeCompare(b),
+  );
+  for (const unit of units) {
+    const revList = [
+      ...annual(entries(facts, "Revenues", unit)),
+      ...annual(entries(facts, "RevenueFromContractWithCustomerExcludingAssessedTax", unit)),
+    ];
+    for (const ni of annual(entries(facts, "NetIncomeLoss", unit))) {
+      const rev = revList.find((r) => r.start === ni.start && r.end === ni.end);
+      if (rev && (!best || ni.end! > best.end))
+        best = { ni: ni.val!, rev: rev.val!, start: ni.start!, end: ni.end!, unit };
     }
   }
   return best;
 }
 
-/** Latest point-in-time (balance-sheet) value for a tag. */
-function latestInstant(facts: Facts, tag: string): number | null {
-  const vals = entries(facts, tag).filter((e) => e.end && (!e.start || e.start === e.end));
-  if (!vals.length) return null;
-  vals.sort((a, b) => (a.end ?? "").localeCompare(b.end ?? ""));
-  return vals[vals.length - 1].val!;
+/** Latest balance sheet that states equity AND liabilities on the same date.
+ *  A company can stop filing one tag: Dover's last `Liabilities` entry is from
+ *  2009, which passed as low debt against 2026 equity. */
+function latestBalanceSheet(
+  facts: Facts, unit: string,
+): { equity: number; liabilities: number | null; end: string } | null {
+  const byDate = (tag: string) =>
+    new Map(
+      entries(facts, tag, unit)
+        .filter((e) => e.end && (!e.start || e.start === e.end))
+        .map((e) => [e.end!, e.val!]),
+    );
+  const equity = byDate("StockholdersEquity");
+  const direct = byDate("Liabilities");
+  const total = byDate("LiabilitiesAndStockholdersEquity");
+  const dates = [...equity.keys()].sort().reverse();
+  for (const end of dates) {
+    const eq = equity.get(end)!;
+    const liabilities = direct.get(end) ?? (total.has(end) ? total.get(end)! - eq : null);
+    if (liabilities != null) return { equity: eq, liabilities, end };
+  }
+  return dates.length ? { equity: equity.get(dates[0])!, liabilities: null, end: dates[0] } : null;
+}
+
+const SEC_SOURCE = "SEC EDGAR companyfacts (period-matched annual/TTM)";
+const round = (n: number, places: number) => Math.round(n * 10 ** places) / 10 ** places;
+
+/** The company gate on one filer's us-gaap facts. Pure; unknown never passes. */
+export function assessCompanyFacts(ticker: string, facts: Facts, now: Date): FundamentalsResult {
+  const unknown = (reason: string): FundamentalsResult => ({
+    ticker, source: "SEC EDGAR", status: "unknown", pass: false, applicable: true, reason,
+  });
+  const pair = periodMatchedAnnual(facts);
+  if (!pair)
+    return unknown("no period-matched annual/TTM net income + revenue in SEC filings — unknown = fail");
+  if (!isCurrent(pair.end, now))
+    return unknown(`latest comparable annual figures end ${pair.end} — too old to describe the company today, unknown = fail`);
+  const sheet = latestBalanceSheet(facts, pair.unit);
+  if (!sheet || sheet.equity === 0 || pair.rev === 0)
+    return unknown("missing equity/revenue — unknown = fail");
+  if (!isCurrent(sheet.end, now) || sheet.end < pair.end)
+    return unknown(`latest complete balance sheet is dated ${sheet.end} — older than the ${pair.end} results or out of date, unknown = fail`);
+  const roePct = (pair.ni / sheet.equity) * 100;
+  const profitMarginPct = (pair.ni / pair.rev) * 100;
+  const shown = {
+    ticker, source: SEC_SOURCE, applicable: true,
+    roePct: round(roePct, 1), profitMarginPct: round(profitMarginPct, 1),
+    period: `${pair.start}..${pair.end}`,
+  };
+  if (sheet.liabilities == null)
+    return {
+      ...shown, status: "fail", pass: false, debtEquity: null,
+      reason: "debt/equity unknown in SEC filings — unknown = fail for a company",
+    };
+  const debtEquity = sheet.liabilities / sheet.equity;
+  const pass = roePct > 10 && profitMarginPct > 10 && debtEquity >= 0 && debtEquity < 1.5;
+  return { ...shown, status: pass ? "pass" : "fail", debtEquity: round(debtEquity, 2), pass };
 }
 
 // SEC ticker→CIK map is large and static: fetch once per instance.
@@ -136,7 +207,7 @@ async function cikFor(ticker: string): Promise<number | null> {
 const fundCache = new Map<string, { ts: number; value: FundamentalsResult }>();
 const FUND_CACHE_MS = 6 * 60 * 60 * 1000;
 
-async function secFundamentals(ticker: string): Promise<FundamentalsResult> {
+async function secFundamentals(ticker: string, now: Date): Promise<FundamentalsResult> {
   const base: FundamentalsResult = { ticker, source: "SEC EDGAR", status: "unknown", pass: false, applicable: true };
   try {
     const cikNum = await cikFor(ticker);
@@ -148,63 +219,21 @@ async function secFundamentals(ticker: string): Promise<FundamentalsResult> {
     });
     if (!factsRes.ok) return { ...base, reason: `HTTP ${factsRes.status}` };
     const facts = ((await factsRes.json()) as { facts: { "us-gaap": Facts } }).facts["us-gaap"];
-    const pair = periodMatchedAnnual(facts);
-    const eq = latestInstant(facts, "StockholdersEquity");
-    let liab = latestInstant(facts, "Liabilities");
-    if (liab == null && eq != null) {
-      // Derive total liabilities from LiabilitiesAndStockholdersEquity − equity.
-      const lse = latestInstant(facts, "LiabilitiesAndStockholdersEquity");
-      if (lse != null) liab = lse - eq;
-    }
-    if (!pair) {
-      return {
-        ...base,
-        reason: "no period-matched annual/TTM net income + revenue in SEC filings — unknown = fail",
-      };
-    }
-    if (eq == null || eq === 0 || pair.rev === 0) {
-      return { ...base, reason: "missing equity/revenue — unknown = fail" };
-    }
-    const roePct = (pair.ni / eq) * 100;
-    const profitMarginPct = (pair.ni / pair.rev) * 100;
-    const debtEquity = liab != null ? liab / eq : null;
-    const period = `${pair.start}..${pair.end}`;
-    if (debtEquity == null) {
-      return {
-        ticker,
-        source: "SEC EDGAR companyfacts (period-matched annual/TTM)",
-        status: "fail",
-        reason: "debt/equity unknown in SEC filings — unknown = fail for a company",
-        roePct: Math.round(roePct * 10) / 10,
-        profitMarginPct: Math.round(profitMarginPct * 10) / 10,
-        debtEquity: null,
-        pass: false,
-        applicable: true,
-        period,
-      };
-    }
-    const pass = roePct > 10 && profitMarginPct > 10 && debtEquity < 1.5;
-    return {
-      ticker,
-      source: "SEC EDGAR companyfacts (period-matched annual/TTM)",
-      status: pass ? "pass" : "fail",
-      roePct: Math.round(roePct * 10) / 10,
-      profitMarginPct: Math.round(profitMarginPct * 10) / 10,
-      debtEquity: Math.round(debtEquity * 100) / 100,
-      pass,
-      applicable: true,
-      period,
-    };
+    return assessCompanyFacts(ticker, facts, now);
   } catch {
     return { ...base, reason: "fundamentals provider unavailable (raw error not exposed)" };
   }
 }
 
-function manualFundamentals(ticker: string): FundamentalsResult | null {
+/** Exported for unit tests. */
+export function manualFundamentals(ticker: string, now = new Date()): FundamentalsResult | null {
   const row = MANUAL[ticker.toUpperCase()];
   if (!row) return null;
   if (row.roePct == null || row.profitMarginPct == null) {
     return { ticker, source: "manual", status: "unknown", reason: "incomplete manual row", pass: false, applicable: true };
+  }
+  if (!isCurrent(row.periodEnd, now)) {
+    return { ticker, source: "manual", status: "unknown", reason: `manual figures end ${row.periodEnd || "at an unknown date"} — out of date, unknown = fail`, pass: false, applicable: true };
   }
   if (row.debtEquity == null) {
     return {
@@ -257,7 +286,7 @@ export async function getFundamentals(
   if (hit && Date.now() - hit.ts < FUND_CACHE_MS) return hit.value;
   let value: FundamentalsResult;
   if (!ticker.includes(".")) {
-    const sec = await secFundamentals(ticker);
+    const sec = await secFundamentals(ticker, new Date());
     value = sec.status !== "unknown" ? sec : (manualFundamentals(ticker) ?? sec);
   } else {
     value =

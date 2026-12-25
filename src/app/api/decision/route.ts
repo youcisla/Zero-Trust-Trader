@@ -570,7 +570,9 @@ async function decide(req: Request, ticker: string, params: URLSearchParams, not
     currency: scanLeg.currency,
     bars: scanLeg.bars,
     gates: records,
-    deterministic_pass: deterministicPass,
+    // A veto on the final recheck is a deterministic refusal. Recording it as
+    // a pass would credit the AI votes with a trade the risk rules blocked (EXP-1).
+    deterministic_pass: deterministicPass && riskRecheckNote === null,
     deepseek: {
       verdict: String(deepseek.verdict ?? "not_run"),
       model: `${DEEPSEEK_MODEL}@${DEEPSEEK_COHORT}`,

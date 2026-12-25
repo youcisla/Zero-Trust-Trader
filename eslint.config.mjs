@@ -31,6 +31,11 @@ const eslintConfig = [
       "next-env.d.ts",
       ".fast/**",
       "fast-anything/**",
+      // Local, gitignored folders: without these `npm run lint`, and so
+      // `npm run ship`, fails on any machine that has a Python venv.
+      ".venv/**",
+      ".remember/**",
+      "x_research/**",
     ],
   },
 ];

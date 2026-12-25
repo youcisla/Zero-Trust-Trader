@@ -16,8 +16,8 @@ A decision-first dashboard that helps a non-technical person understand
 markets, AI decisions, and their own eToro portfolio — in plain language,
 with the evidence shown for every claim.
 
-- **Universe browser** — a searchable catalogue of **877 symbols** at last
-  count (2026-12-12: Forex 97, Crypto 167, Companies 444, ETFs 109,
+- **Universe browser** — a searchable catalogue of **919 symbols** at last
+  count (2026-12-25: Forex 97, Crypto 167, Companies 444, ETFs 151,
   Indices 28, Commodities 24, Bonds/rates 8). The count can change slightly
   as dead tickers are removed; `/api/universe` `counts` is authoritative.
   Listing is not a promise of a live price, and the catalogue is broad, not
@@ -72,13 +72,13 @@ not the live app. Do not add new features to it.
 | Route | What it does |
 |---|---|
 | `GET /` | Overview: decision strip, universe orb (catalogue coverage), portfolio summary + chart |
-| `GET /markets` | Universe browser (877 symbols) + momentum + strategy library |
+| `GET /markets` | Universe browser (919 symbols) + momentum + strategy library |
 | `GET /decide/[symbol]` | Decide: chart + AI verdict + paper ticket + symbol news (explicit Ask-AI only) |
 | `GET /portfolio` | eToro balance/positions/trades (OAuth success lands here: `/portfolio?connected=1`) |
 | `GET /evidence` | Measurement-ledger evidence (honest n / empty state until outcomes resolve) |
 | `GET /risk` | Risk limits, kill-switch, activity, setup checklist |
 | `GET /login` | Dedicated eToro sign-in portal (Real read-only by default, Demo optional; OAuth errors land here: `/login?error=<code>`) |
-| `GET /api/universe?q=&category=&page=` | Searchable 877-symbol catalogue + counts; `withPrices=1` adds Yahoo prices for the page |
+| `GET /api/universe?q=&category=&page=` | Searchable 919-symbol catalogue + counts; `withPrices=1` adds Yahoo prices for the page |
 | `GET /api/scan` | Cross-asset momentum scan (batched sample, honestly reported as scanned N of M), paper-only |
 | `GET /api/status` | Mode, configured flags, risk limits (never secret values) |
 | `GET /api/etoro/health` | eToro setup health: configured flags, scopes/endpoints used, no secrets |

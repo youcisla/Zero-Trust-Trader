@@ -7,6 +7,9 @@
 // shown as unavailable, never with an invented price.
 // Verified-dead tickers removed 2026-12-12 (Yahoo 404, Round 1 sweep):
 // ATVI, WBA, SQ, LIBRA-USD, IMR-USD, NANO/XNO-USD (duplicate of XNO-USD).
+// ENGIE.PA and WLDO.PA were wrong symbols, corrected 2026-12-25 to ENGI.PA
+// and WLN.PA. "EUR-listed" ETFs were added the same day: dollar-priced ones
+// cannot clear the cost gate for a euro account.
 
 export type Category = "forex" | "crypto" | "companies" | "etfs" | "indices" | "commodities" | "bonds";
 export type InstrumentKind =

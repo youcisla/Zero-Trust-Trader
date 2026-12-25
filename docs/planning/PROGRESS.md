@@ -12,6 +12,26 @@ before it is considered done: `docs/planning/PROGRESS.md` after each work packag
 `docs/audit/`; research decisions in `docs/research/`. A work package without its
 documentation update is incomplete.
 
+## 2026-12-25 — BUY reachability, pilot safety, company figures
+
+- **BUY was reachable for 1 of 877 symbols (AI.PA).** USD instruments cost an
+  estimated 165–185 bps against the 150 bps limit (150 of them currency
+  conversion), and euro shares lack company figures. The limit is unchanged.
+  42 euro-listed ETFs were added (owner decision, 2026-12-25), one per
+  exposure, each with two years of EUR bars on Yahoo. On 2026-12-25, 23 of
+  them cleared the price and news checks. Catalogue: 919.
+- `demo_pilot.py` now obeys the kill switch and the account risk budget, and
+  handles a silent bridge, a lost order answer and R after a trailed stop.
+- The company gate requires one currency, one balance-sheet date and figures
+  under 550 days old. It previously accepted Dover's 2009 liabilities.
+- A risk veto on the final recheck is no longer recorded as an AI refusal (EXP-1).
+- `scripts/decision-invariants.test.ts` runs the real decision handler over
+  1,500 generated worlds.
+- **Open:** practice sells never release exposure, so the journal fills for
+  good at €500; the web daily loss limit is displayed, not enforced; about 50
+  catalogue symbols return no recent Yahoo prices; a euro listing with US
+  market holidays between its dates may leave outcomes unresolved.
+
 ## 2026-12-10 (later) — V2 adversarial re-audit: challenge pass + first fixes
 
 **Independent challenge of prior claims (all re-verified in source, corrections

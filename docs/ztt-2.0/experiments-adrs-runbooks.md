@@ -92,6 +92,9 @@ Frozen bar (all must hold for the combined claim):
   for a hand-crafted registry record claiming a smaller screened
   universe**, so the Bonferroni bar can never drop below the
   877-symbol screen at registration.
+- The catalogue has held 919 symbols since 2026-12-25 (42 euro-listed
+  ETFs added). A trial registered from then on declares
+  `universeSize: 919`, which requires **n=2,379** for one trial.
 - Horizon: primary 21 bars only; 1/5/63 are descriptive. Claiming
   on a secondary horizon is a new pre-registration.
 - Benchmark: ACWI (EUR-converted) for companies/ETFs, CASH
